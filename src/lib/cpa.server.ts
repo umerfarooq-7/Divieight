@@ -4,6 +4,7 @@
  * first asks the database (is_property_cpa) whether this person is the ACTIVE designated CPA of THIS property, on every call, so rescinding
  * ends access at once and a CPA can never read another property. Nothing here writes anything except audit rows.
  */
+import { sendEmail } from "@/lib/authorization.notify.server";
 import { renderStatementPdf } from "@/lib/statement-pdf";
 import { statementFileName } from "@/lib/statements.server";
 import type { StatementSnapshot } from "@/lib/statements";
@@ -65,9 +66,28 @@ export async function designateCpa(db: Db, p: DesignateParams): Promise<{ id: st
     if (authUser) {
       await db.auth?.admin?.updateUserById(authUser, { ban_duration: "none" });
     } else {
-      const { data: made, error } = await db.auth.admin.inviteUserByEmail(email, { data: { account_type: "cpa", full_name: p.name.trim() }, redirectTo: `${p.origin.replace(/\/$/, "")}/cpa/login` });
-      if (error || !made?.user?.id) throw new Error(error?.message?.includes("already") ? "That email already has a divieight login. Use the CPA's own email." : "The invite could not be sent.");
+      // The login is made here and the link goes out through the app's own mail (the same sender as every other divieight email),
+      // so it does not depend on Supabase's built-in mailer, which only delivers to the project's own team and a few an hour.
+      const { data: made, error } = await db.auth.admin.generateLink({ type: "invite", email, options: { data: { account_type: "cpa", full_name: p.name.trim() } } });
+      const token = made?.properties?.hashed_token as string | undefined;
+      if (error || !made?.user?.id || !token) {
+        if (error?.message?.includes("already")) throw new Error("That email already has a divieight login. Use the CPA's own email.");
+        throw new Error(`The invite could not be created${error?.message ? `: ${error.message}` : "."}`);
+      }
       authUser = made.user.id as string;
+      const link = `${p.origin.replace(/\/$/, "")}/cpa/login?token_hash=${encodeURIComponent(token)}&type=invite`;
+      const emailed = await sendEmail(
+        email,
+        "You have been designated as CPA on divieight",
+        `${p.name.trim()}, the Manager of an LLC on divieight has designated you as its CPA. Open the link below to sign in and set your password. You will have read-only access to that LLC's books, statements and year-end packet.`,
+        link,
+        "Open the CPA portal",
+      ).catch(() => false);
+      if (!emailed) {
+        // Leave nothing half-made: without this the same email would be refused as "already registered" on the next try.
+        await db.auth.admin.deleteUser?.(authUser).catch(() => undefined);
+        throw new Error("The invite could not be sent: the email did not go out. Check the mail settings (SMTP) and try again.");
+      }
       invited = true;
     }
     await call(db, "attach_cpa_login", { _id: id, _auth_user: authUser });

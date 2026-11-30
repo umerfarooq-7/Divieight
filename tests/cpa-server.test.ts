@@ -16,6 +16,9 @@ const DIGITS = "123456789";
 let calls: Array<[string, Record<string, any>]> = [];
 const invite = vi.fn();
 const update = vi.fn();
+const removeUser = vi.fn();
+const mail = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("@/lib/mailer.server", () => ({ sendMail: mail.send }));
 
 const designations = () => db().table("cpa_designations") as any[];
 const audits = (action: string) => (db().table("audit_log") as any[]).filter((a) => a.action_type === action);
@@ -65,9 +68,11 @@ beforeEach(() => {
   vi.stubEnv("W9_TIN_ENCRYPTION_KEY", KEY);
   seedPod(db());
   calls = [];
-  invite.mockReset().mockResolvedValue({ data: { user: { id: CPA } }, error: null });
+  invite.mockReset().mockResolvedValue({ data: { user: { id: CPA }, properties: { hashed_token: "tok-1" } }, error: null });
   update.mockReset().mockResolvedValue({ data: {}, error: null });
-  db().auth = { admin: { inviteUserByEmail: invite, updateUserById: update } };
+  removeUser.mockReset().mockResolvedValue({ data: {}, error: null });
+  mail.send.mockReset().mockResolvedValue(true);
+  db().auth = { admin: { generateLink: invite, updateUserById: update, deleteUser: removeUser } };
   db().seed("cpa_designations", []);
   db().seed("user_roles", [{ user_id: USERS.admin, role: "admin" }]);
   db().seed("cap_table_entries", [
@@ -132,7 +137,11 @@ describe("designating", () => {
   it("sends the invite as a CPA login (existing auth), attaches it, and marks the login a CPA's", async () => {
     const r = await designate({ licenseNo: "CPA-1" });
     expect(r).toMatchObject({ invited: true });
-    expect(invite).toHaveBeenCalledWith("pat@accountant.example", expect.objectContaining({ data: { account_type: "cpa", full_name: "Pat Accountant" }, redirectTo: "https://divieight.vercel.app/cpa/login" }));
+    expect(invite).toHaveBeenCalledWith({ type: "invite", email: "pat@accountant.example", options: { data: { account_type: "cpa", full_name: "Pat Accountant" } } });
+    // The link goes out through the app's own mail and signs the CPA in on the CPA login page.
+    expect(mail.send).toHaveBeenCalledTimes(1);
+    expect(mail.send.mock.calls[0][0]).toMatchObject({ to: "pat@accountant.example" });
+    expect(mail.send.mock.calls[0][0].html).toContain("https://divieight.vercel.app/cpa/login?token_hash=tok-1&amp;type=invite");
     expect(calls.find(([f]) => f === "attach")![1]).toMatchObject({ _auth_user: CPA });
     expect(db().table("user_roles").some((x: any) => x.user_id === CPA && x.role === "cpa")).toBe(true);
     expect(calls.find(([f]) => f === "designate_cpa")![1]).toMatchObject({ _email: "pat@accountant.example", _license: "CPA-1", _actor: USERS.admin });
@@ -150,11 +159,17 @@ describe("designating", () => {
   });
 
   it("if the invite can't be sent the designation is rescinded again, so the LLC is not stuck", async () => {
-    invite.mockResolvedValue({ data: null, error: { message: "smtp down" } });
-    await expect(designate()).rejects.toThrow("invite could not be sent");
+    invite.mockResolvedValue({ data: null, error: { message: "Database error saving new user" } });
+    await expect(designate()).rejects.toThrow("invite could not be created: Database error saving new user");
     expect(designations()[0]).toMatchObject({ status: "rescinded" });
     expect(designations()[0].reason).toContain("invite could not be completed");
-    invite.mockResolvedValue({ data: { user: { id: CPA } }, error: null });
+    // The login was made but the email did not go out: the login is removed so the same address can be invited again.
+    invite.mockResolvedValue({ data: { user: { id: CPA }, properties: { hashed_token: "tok-2" } }, error: null });
+    mail.send.mockResolvedValue(false);
+    await expect(designate()).rejects.toThrow("invite could not be sent");
+    expect(removeUser).toHaveBeenCalledWith(CPA);
+    expect(designations()[1]).toMatchObject({ status: "rescinded" });
+    mail.send.mockResolvedValue(true);
     await expect(designate()).resolves.toMatchObject({ invited: true });
   });
 });

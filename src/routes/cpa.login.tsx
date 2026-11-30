@@ -1,5 +1,5 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { AuthCard } from "@/components/AuthCard";
@@ -33,6 +33,20 @@ function CpaLoginPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [newPassword, setNewPassword] = useState("");
+  const [opening, setOpening] = useState(false);
+
+  // The invitation link carries a one-time token: it signs the CPA in here, once.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const tokenHash = q.get("token_hash");
+    if (!tokenHash || q.get("type") !== "invite") return;
+    setOpening(true);
+    supabase.auth.verifyOtp({ token_hash: tokenHash, type: "invite" }).then(({ error }) => {
+      setOpening(false);
+      window.history.replaceState(null, "", "/cpa/login");
+      if (error) toast.error("This invitation link has expired or was already used. Sign in with your password, or ask the Manager to invite you again.");
+    });
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -79,6 +93,14 @@ function CpaLoginPage() {
         <button type="button" onClick={() => router.history.push("/cpa")} className="mt-3 w-full text-sm font-medium text-muted-foreground hover:text-foreground">
           Continue without changing it
         </button>
+      </AuthCard>
+    );
+  }
+
+  if (opening) {
+    return (
+      <AuthCard eyebrow="CPA" title="Opening your invitation" description="One moment while we sign you in.">
+        <p className="text-sm text-muted-foreground">Signing you in…</p>
       </AuthCard>
     );
   }
