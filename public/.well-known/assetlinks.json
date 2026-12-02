@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ameer_mavia.DiviEightApp",
+      "sha256_cert_fingerprints": ["51:D9:C4:A1:A9:61:99:60:55:99:CB:83:B5:54:1D:EF:60:9C:6A:38:0A:87:B1:69:50:28:4F:2A:52:5E:0D:36"]
+    }
+  }
+]
