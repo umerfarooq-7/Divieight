@@ -279,11 +279,21 @@ function AdminPropertyInsurance() {
           </label>
           <label className="block text-xs text-muted-foreground">
             Effective date (must cover closing)
-            <input type="date" value={form.effectiveDate} onChange={set("effectiveDate")} className={input} />
+            <input
+              type="date"
+              value={form.effectiveDate}
+              onChange={(e) => {
+                // A policy runs a year: fill the renewal date in, one year on. It can still be changed.
+                const v = e.target.value;
+                const next = /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${Number(v.slice(0, 4)) + 1}${v.slice(4)}` : "";
+                setForm((f) => ({ ...f, effectiveDate: v, renewsAt: !f.renewsAt || f.renewsAt <= v ? next : f.renewsAt }));
+              }}
+              className={input}
+            />
           </label>
           <label className="block text-xs text-muted-foreground">
-            Renews on
-            <input type="date" value={form.renewsAt} onChange={set("renewsAt")} className={input} />
+            Renews on (after the effective date, usually one year later)
+            <input type="date" value={form.renewsAt} min={form.effectiveDate || undefined} onChange={set("renewsAt")} className={input} />
           </label>
         </div>
         {check ? (

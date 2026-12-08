@@ -120,7 +120,17 @@ describe("Manager procurement and the Disbursement Check gate", () => {
   it("coverage effective AFTER closing does not satisfy the gate", async () => {
     seed();
     await recordAndBind({ effectiveDate: "2026-10-20" });
-    expect((await insuranceGate(db(), IDS.property)).ok).toBe(false);
+    const gate = await insuranceGate(db(), IDS.property);
+    expect(gate.ok).toBe(false);
+    // and the message says why, not "no bound policy"
+    expect(gate.message).toContain("A policy is bound, but it takes effect on 2026-10-20, after the closing date");
+  });
+
+  it("a renewal date on or before the effective date is refused when the policy is recorded", async () => {
+    seed();
+    as(USERS.admin);
+    await expect(recordInsurancePolicy({ data: { ...POLICY, effectiveDate: "2026-09-01", renewsAt: "2026-09-01" } })).rejects.toThrow("renewal date must be after the effective date");
+    await expect(recordInsurancePolicy({ data: { ...POLICY, effectiveDate: "2026-09-01", renewsAt: "2027-09-01" } })).resolves.toMatchObject({ id: expect.any(String) });
   });
 
   it("records procured_by=manager, Block 2 authority and the LLC operating account as premium source", async () => {

@@ -42,6 +42,24 @@ export async function insuranceGate(
     (p) => p.effective_date.slice(0, 10) <= closing && (!p.renews_at || p.renews_at.slice(0, 10) > closing),
   );
   if (valid) return { ok: true, policyId: valid.id, message: "Bound coverage is effective at closing." };
+  // A policy is bound but its dates don't cover the closing date: say which, so the Manager knows what to change.
+  const bound = (policies ?? []) as Array<{ id: string; effective_date: string; renews_at: string | null }>;
+  const late = bound.find((p) => p.effective_date.slice(0, 10) > closing);
+  if (late) {
+    return {
+      ok: false,
+      policyId: null,
+      message: `A policy is bound, but it takes effect on ${late.effective_date.slice(0, 10)}, after the closing date (${closing}). Coverage must already be in force on the closing date: record the policy with an effective date on or before ${closing}, or move the closing date.`,
+    };
+  }
+  const lapsed = bound.find((p) => p.renews_at && p.renews_at.slice(0, 10) <= closing);
+  if (lapsed) {
+    return {
+      ok: false,
+      policyId: null,
+      message: `A policy is bound, but it is due for renewal on ${lapsed.renews_at!.slice(0, 10)}, on or before the closing date (${closing}). Renew it so coverage runs past the closing date.`,
+    };
+  }
   return {
     ok: false,
     policyId: null,

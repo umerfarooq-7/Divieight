@@ -150,6 +150,9 @@ export interface RecordPolicyInput {
 export async function recordPolicy(db: Db, actorId: string, input: RecordPolicyInput) {
   const prop = await property(db, input.propertyId);
   if (!prop) throw new Error("Property not found");
+  // A renewal date on or before the effective date means the policy covers no time at all, and it would never count at closing.
+  if (input.renewsAt && input.effectiveDate && input.renewsAt.slice(0, 10) <= input.effectiveDate.slice(0, 10))
+    throw new Error("The renewal date must be after the effective date. A policy usually renews one year after it starts.");
   const req = await activeRequirements(db);
   if (!req) throw new Error("No active coverage requirements — save a version first.");
   const use: DeclaredUse = declaredUseFor(prop.usage_tag);
