@@ -54,6 +54,8 @@ function CoBuyerPortal() {
   const [showCheckout, setShowCheckout] = useState(false);
   const [agree, setAgree] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Set the moment the server confirms the payment, so the fee step closes whatever the page's own load was doing at the time.
+  const [paidNow, setPaidNow] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -74,10 +76,13 @@ function CoBuyerPortal() {
       else {
         toast.success("Payment received.");
         setShowCheckout(false);
-        // Shown at once, then confirmed against the server: the step turns done without a refresh.
+        setPaidNow(true);
+        // The page's first load may still be running, and it read the account before the payment was recorded. A refetch asked for now would
+        // just join that load and get its stale answer, so it is stopped first and a fresh one is made.
+        await qc.cancelQueries({ queryKey: ["co-buyer-self"] });
+        await qc.cancelQueries({ queryKey: ["co-buyer-members"] });
         qc.setQueryData(["co-buyer-self", user.id], (old: typeof self.data) => (old ? { ...old, feePaid: true } : old));
-        await qc.invalidateQueries({ queryKey: ["co-buyer-self"] });
-        await qc.invalidateQueries({ queryKey: ["co-buyer-members"] });
+        await Promise.all([qc.refetchQueries({ queryKey: ["co-buyer-self"] }), qc.refetchQueries({ queryKey: ["co-buyer-members"] })]);
       }
       navigate({ to: "/buyer/co/dashboard", search: {}, replace: true });
     })();
@@ -102,7 +107,7 @@ function CoBuyerPortal() {
 
   // Every step in order, with where each one is done. The consents and the fee are done right here.
   const doneOf = (key: string) => Boolean(me?.checklist.find((c) => c.key === key)?.done);
-  const rows = COBUYER_STEPS.map((s) => ({ ...s, done: s.key === "fee" ? Boolean(d?.feePaid) : doneOf(s.key) }));
+  const rows = COBUYER_STEPS.map((s) => ({ ...s, done: s.key === "fee" ? Boolean(d?.feePaid) || paidNow : doneOf(s.key) }));
   const current = rows.findIndex((r) => !r.done);
   const doneCount = rows.filter((r) => r.done).length;
   const ready = Boolean(d && me);
