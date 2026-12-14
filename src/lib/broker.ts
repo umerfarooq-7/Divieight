@@ -156,6 +156,12 @@ export async function uploadTaxForm(
   return { path };
 }
 
+/** Keeps the broker's own signed form (the uploaded copy) with their record. The payout gate reads the validated form, not this. */
+export async function saveTaxFormCopy(brokerId: string, formType: TaxFormType, path: string): Promise<{ error?: string }> {
+  const { error } = await db.from("brokers").update({ w9_or_w8_type: formType, w9_or_w8_url: path, w9_or_w8_uploaded_at: new Date().toISOString() }).eq("id", brokerId);
+  return error ? { error: error.message } : {};
+}
+
 export interface BankingSubmission {
   brokerId: string;
   accountHolder: string;

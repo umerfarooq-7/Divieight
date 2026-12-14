@@ -1,20 +1,20 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { Banknote, FileText, Loader2, Upload } from "lucide-react";
+import { Banknote, CheckCircle2, FileText, Loader2 } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { CredentialStepper } from "@/components/credentialing/CredentialStepper";
 import { Field } from "@/components/Field";
 import { logAudit } from "@/lib/audit";
+import { BrokerTaxFormFields, emptyTaxForm, taxFormPayload, taxFormProblem, taxFormTypeOf, type TaxFormValue } from "@/components/BrokerTaxFormFields";
+import { getBrokerTaxFormStatus, submitBrokerTaxFormFn } from "@/lib/tax-forms.functions";
 import {
   completeBrokerOnboarding,
   getBrokerProfile,
   submitBankingDetails,
   uploadTaxForm,
-  TAX_FORM_DESCRIPTIONS,
-  TAX_FORM_TYPES,
   type BrokerRow,
-  type TaxFormType,
 } from "@/lib/broker";
 
 export const Route = createFileRoute("/broker/onboarding/banking")({
@@ -51,7 +51,11 @@ function BrokerBankingPage() {
   const [accountHolder, setAccountHolder] = useState("");
   const [routing, setRouting] = useState("");
   const [account, setAccount] = useState("");
-  const [taxType, setTaxType] = useState<TaxFormType>("W-9");
+  const loadTax = useServerFn(getBrokerTaxFormStatus);
+  const submitTax = useServerFn(submitBrokerTaxFormFn);
+  const [tax, setTax] = useState<TaxFormValue>(emptyTaxForm());
+  // Set when a valid tax form is already on file (the broker came back to this step): it is not asked for twice.
+  const [taxOnFile, setTaxOnFile] = useState<{ formType: string | null; last4: string | null } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,12 +67,17 @@ function BrokerBankingPage() {
       if (cancelled || !row) return;
       setBroker(row);
       setAccountHolder(row.bank_account_holder ?? row.brokerage_name);
-      if (row.w9_or_w8_type) setTaxType(row.w9_or_w8_type);
+      setTax((t) => (t.legalName ? t : { ...t, legalName: row.brokerage_name ?? "" }));
     });
+    loadTax()
+      .then((s) => {
+        if (!cancelled && s.allowed) setTaxOnFile({ formType: s.formType, last4: s.last4 });
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, loadTax]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -84,9 +93,19 @@ function BrokerBankingPage() {
       return;
     }
 
+    if (!taxOnFile) {
+      const problem = taxFormProblem(tax, file);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    }
+
     setSubmitting(true);
     let path = broker.w9_or_w8_url;
-    if (file) {
+    let taxType = broker.w9_or_w8_type ?? "W-9";
+    if (!taxOnFile && file) {
+      taxType = taxFormTypeOf(tax);
       const uploaded = await uploadTaxForm(broker.auth_user_id, file);
       if (uploaded.error) {
         setSubmitting(false);
@@ -94,6 +113,16 @@ function BrokerBankingPage() {
         return;
       }
       path = uploaded.path ?? null;
+      // The form itself: checked on the server, the tax ID sealed. This is what releases payouts, so nothing is asked again on the dashboard.
+      try {
+        const r = await submitTax({ data: taxFormPayload(tax) });
+        setTax((t) => ({ ...t, tin: "" }));
+        setTaxOnFile({ formType: r.formType, last4: r.last4 });
+      } catch (err) {
+        setSubmitting(false);
+        setError(err instanceof Error ? err.message : "The tax form could not be saved.");
+        return;
+      }
     }
 
     const saved = await submitBankingDetails({
@@ -200,39 +229,21 @@ function BrokerBankingPage() {
             <FileText className="h-5 w-5 text-accent" />
             <h2 className="font-display text-lg font-semibold text-foreground">Tax form</h2>
           </div>
-          <div className="space-y-3">
-            {TAX_FORM_TYPES.map((t) => (
-              <label
-                key={t}
-                className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-4 text-sm"
-              >
-                <input
-                  type="radio"
-                  name="taxType"
-                  className="mt-1 h-4 w-4 accent-[var(--color-accent)]"
-                  checked={taxType === t}
-                  onChange={() => setTaxType(t)}
-                />
-                <span>
-                  <span className="block font-medium text-foreground">{t}</span>
-                  <span className="block text-muted-foreground">{TAX_FORM_DESCRIPTIONS[t]}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-
-          <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-            <Upload className="h-4 w-4 text-accent" />
-            <span className="[overflow-wrap:anywhere]">
-              {file ? file.name : `Upload completed ${taxType} (PDF or image)`}
-            </span>
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp"
-              className="sr-only"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
+          {taxOnFile ? (
+            <p className="flex items-start gap-2 text-sm text-foreground">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span>
+                Your {taxOnFile.formType ?? "tax form"} is on file{taxOnFile.last4 ? ` (tax ID ending ${taxOnFile.last4})` : ""}. Nothing more is needed here.
+              </span>
+            </p>
+          ) : (
+            <>
+              <p className="mb-4 text-sm text-muted-foreground">
+                No payout is released to a Broker of Record until a valid tax form is on file. You complete it once, here.
+              </p>
+              <BrokerTaxFormFields value={tax} onChange={setTax} file={file} onFile={setFile} />
+            </>
+          )}
         </section>
 
         {error ? (
