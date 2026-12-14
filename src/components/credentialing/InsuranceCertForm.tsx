@@ -29,6 +29,9 @@ export function InsuranceCertForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** A broker must upload the proof AND affirm it; an agent does one or the other. */
+  const needsBoth = entityType === "broker";
+
   const affirmationLabel =
     entityType === "broker"
       ? "My brokerage carries firm-level E&O coverage and I affirm it on the firm's behalf"
@@ -40,7 +43,17 @@ export function InsuranceCertForm({
     setError(null);
 
     const hasExistingProof = Boolean(entity.eo_insurance_url) || Boolean(entity.eo_broker_affirmed);
-    if (!brokerAffirmed && !file && !hasExistingProof) {
+    if (needsBoth) {
+      // A Broker of Record gives both: the proof itself and the firm's affirmation.
+      if (!file && !entity.eo_insurance_url) {
+        setError("Upload proof of your firm's E&O coverage. It is required.");
+        return;
+      }
+      if (!brokerAffirmed) {
+        setError("Check the box to affirm your firm's E&O coverage. It is required.");
+        return;
+      }
+    } else if (!brokerAffirmed && !file && !hasExistingProof) {
       setError("Upload proof of E&O coverage, or check the affirmation box instead.");
       return;
     }
@@ -59,7 +72,7 @@ export function InsuranceCertForm({
 
     setSubmitting(true);
     let path: string | null = entity.eo_insurance_url;
-    if (!brokerAffirmed && file) {
+    if (file && (needsBoth || !brokerAffirmed)) {
       const uploaded = await uploadEoInsurance(entity.auth_user_id, file);
       if (uploaded.error) {
         setSubmitting(false);
@@ -119,13 +132,13 @@ export function InsuranceCertForm({
         <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
           <Upload className="h-4 w-4 text-accent" />
           <span className="[overflow-wrap:anywhere]">
-            {file ? file.name : "Upload proof of E&O coverage (PDF or image, max 10MB)"}
+            {file ? file.name : needsBoth ? "Upload proof of E&O coverage (PDF or image, max 10MB). Required." : "Upload proof of E&O coverage (PDF or image, max 10MB)"}
           </span>
           <input
             type="file"
             accept={ACCEPTED}
             className="sr-only"
-            disabled={brokerAffirmed}
+            disabled={!needsBoth && brokerAffirmed}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
         </label>
@@ -137,10 +150,10 @@ export function InsuranceCertForm({
             checked={brokerAffirmed}
             onChange={() => {
               setBrokerAffirmed((v) => !v);
-              setFile(null);
+              if (!needsBoth) setFile(null);
             }}
           />
-          <span className="text-muted-foreground">{affirmationLabel}</span>
+          <span className="text-muted-foreground">{affirmationLabel}{needsBoth ? " (required)" : ""}</span>
         </label>
 
         <label className="mt-4 block text-sm">

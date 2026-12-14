@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useAdmin } from "@/lib/admin";
 import { getBuyerAccount } from "@/lib/buyer";
 import { getAgentProfile } from "@/lib/agent";
+import { getBrokerProfile } from "@/lib/broker";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { NotificationsBell } from "./NotificationsBell";
@@ -18,7 +19,7 @@ export function NavBar() {
   const { isAdmin } = useAdmin();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const [portal, setPortal] = useState<"buyer" | "seller" | "agent" | "cobuyer" | null>(null);
+  const [portal, setPortal] = useState<"buyer" | "seller" | "agent" | "broker" | "cobuyer" | null>(null);
   const [isCoOwner, setIsCoOwner] = useState(false);
   const loadOwnership = useServerFn(getMyOwnership);
   const [isOwner, setIsOwner] = useState(false);
@@ -64,6 +65,10 @@ export function NavBar() {
       setPortal("agent");
       return;
     }
+    if (metadataRole === "broker") {
+      setPortal("broker");
+      return;
+    }
     if (metadataRole === "co_buyer") {
       setPortal("cobuyer");
       return;
@@ -76,15 +81,18 @@ export function NavBar() {
     Promise.all([
       getBuyerAccount(user.id),
       getAgentProfile(user.id),
+      getBrokerProfile(user.id),
       // A co-buyer has no buyer account of their own: they are a limited member of someone else's.
       (supabase as any).from("account_members").select("id").eq("auth_user_id", user.id).eq("status", "active").maybeSingle(),
     ]).then(
-      ([buyer, agent, asMember]) => {
+      ([buyer, agent, broker, asMember]) => {
         if (cancelled) return;
         setPortal(
           agent
             ? "agent"
-            : buyer
+            : broker
+              ? "broker"
+              : buyer
               ? "buyer"
               : asMember?.data
                 ? "cobuyer"
@@ -173,7 +181,9 @@ export function NavBar() {
                     to={
                       portal === "agent"
                         ? "/agent/dashboard"
-                        : portal === "cobuyer"
+                        : portal === "broker"
+                          ? "/broker/dashboard"
+                          : portal === "cobuyer"
                           ? "/buyer/co/dashboard"
                           : portal === "buyer"
                             ? "/buyer/dashboard"
@@ -184,7 +194,9 @@ export function NavBar() {
                     <LayoutDashboard className="h-4 w-4" />
                     {portal === "agent"
                       ? "Professional Portal"
-                      : portal === "cobuyer"
+                      : portal === "broker"
+                        ? "Broker dashboard"
+                        : portal === "cobuyer"
                         ? "Co-buyer dashboard"
                         : portal === "buyer"
                         ? isCoOwner

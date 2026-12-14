@@ -1,10 +1,10 @@
 import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertOctagon, Building2, FileText, LayoutDashboard, LifeBuoy, ListChecks, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { getBrokerProfile, type BrokerRow } from "@/lib/broker";
+import { brokerRedirect, getBrokerProfile, type BrokerRow } from "@/lib/broker";
 
 export const Route = createFileRoute("/broker")({
   head: () => ({
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/broker")({
 });
 
 const NAV = [
-  { to: "/broker/dashboard", label: "Overview", icon: LayoutDashboard },
+  { to: "/broker/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/broker/onboarding/license-check", label: "Onboarding", icon: ListChecks },
   { to: "/broker/tax-form", label: "Tax form", icon: FileText },
   { to: "/broker/closing-holds", label: "Closing holds", icon: AlertOctagon },
@@ -43,27 +43,40 @@ function BrokerPortalLayout() {
   const { user, loading } = useAuth();
   const [broker, setBroker] = useState<BrokerRow | null>(null);
   const [checking, setChecking] = useState(true);
+  /** The user whose broker row is already loaded, so later navigations refresh it without blanking the page. */
+  const knownFor = useRef<string | null>(null);
 
   const isPublic = PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
 
   useEffect(() => {
     let cancelled = false;
     if (loading) return;
+    // On the register and sign-in pages nothing is checked. Right after registration the session exists a moment before the
+    // broker's row does, so a check made there finds nothing; it is made when the broker lands on a portal page instead.
+    if (isPublic) {
+      knownFor.current = null;
+      setChecking(true);
+      return;
+    }
     if (!user) {
+      knownFor.current = null;
       setBroker(null);
       setChecking(false);
       return;
     }
-    setChecking(true);
+    // Re-read on every navigation, so finishing onboarding is reflected in the header at once. The page is only held back the
+    // first time; after that the refresh is silent.
+    if (knownFor.current !== user.id) setChecking(true);
     getBrokerProfile(user.id).then((row) => {
       if (cancelled) return;
+      knownFor.current = row ? user.id : null;
       setBroker(row);
       setChecking(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [user, loading]);
+  }, [user, loading, isPublic, pathname]);
 
   useEffect(() => {
     if (isPublic || loading || checking) return;
@@ -107,10 +120,12 @@ function BrokerPortalLayout() {
           </Link>
 
           <nav className="hidden items-center gap-6 md:flex">
-            {NAV.map(({ to, label, icon: Icon }) => (
+            {/* Onboarding is only a destination while there is onboarding left to do. */}
+            {NAV.filter((n) => n.label !== "Onboarding" || broker.onboarding_status !== "active").map(({ to, label, icon: Icon }) => (
               <Link
                 key={to}
-                to={to}
+                // "Onboarding" opens the step the broker is on, not the first one.
+                to={label === "Onboarding" ? (brokerRedirect(broker.onboarding_status) as typeof to) : to}
                 className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
                 activeProps={{ className: "text-foreground" }}
               >

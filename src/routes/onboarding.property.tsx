@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { OnboardingStepper } from "@/components/OnboardingStepper";
 import { Field } from "@/components/Field";
+import { StateSelect } from "@/components/StateSelect";
 import { cn } from "@/lib/utils";
 import { logAudit } from "@/lib/audit";
 import { markListingStep } from "@/lib/listing-progress";
@@ -254,13 +255,12 @@ function PropertyScreen() {
               onChange={(e) => setAddr((s) => ({ ...s, city: e.target.value }))}
               error={errors.city}
             />
-            <Field
+            <StateSelect
               label="State"
               name="state"
               value={addr.state}
-              onChange={(e) => setAddr((s) => ({ ...s, state: e.target.value }))}
+              onChange={(code) => setAddr((s) => ({ ...s, state: code }))}
               error={errors.state}
-              placeholder="CA"
             />
             <Field
               label="ZIP"

@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StateSelect } from "@/components/StateSelect";
 import { Textarea } from "@/components/ui/textarea";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { submitListingForApproval } from "@/lib/listing-approval.functions";
@@ -261,14 +262,7 @@ function EditPropertyScreen() {
               onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
             />
           </div>
-          <div>
-            <label className="text-sm font-medium text-foreground">State</label>
-            <Input
-              className="mt-1"
-              value={form.state}
-              onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))}
-            />
-          </div>
+          <StateSelect label="State" name="state" className="h-9" value={form.state} onChange={(code) => setForm((f) => ({ ...f, state: code }))} />
           <div>
             <label className="text-sm font-medium text-foreground">ZIP</label>
             <Input

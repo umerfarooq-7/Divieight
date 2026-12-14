@@ -90,6 +90,11 @@ export async function submitInsuranceAndCertification(
   if (input.brokerAffirmed) {
     patch.eo_broker_affirmed = true;
     patch.eo_broker_affirmed_at = now;
+    // A Broker of Record gives the proof as well as the affirmation: keep the document.
+    if (input.entityType === "broker" && input.eoInsurancePath) {
+      patch.eo_insurance_url = input.eoInsurancePath;
+      patch.eo_insurance_uploaded_at = now;
+    }
   } else {
     patch.eo_insurance_url = input.eoInsurancePath ?? null;
     patch.eo_insurance_uploaded_at = now;

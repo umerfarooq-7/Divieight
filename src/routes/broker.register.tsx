@@ -7,6 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { signInWithGoogle } from "@/lib/google-auth";
 import { AuthCard, GoogleButton, Divider } from "@/components/AuthCard";
 import { Field } from "@/components/Field";
+import { StateSelect } from "@/components/StateSelect";
+import { isStateCode } from "@/lib/us-states";
 import { isExistingUserSignup, mapSignupError } from "@/lib/signup-errors";
 import { brokerRedirect, createBrokerProfile, getInvitation } from "@/lib/broker";
 
@@ -41,11 +43,7 @@ const schema = z.object({
   phone: z.string().trim().min(7, { message: "Enter a valid phone number" }).max(32),
   password: z.string().min(8, { message: "Password must be at least 8 characters" }).max(72),
   licenseNumber: z.string().trim().min(3, { message: "Enter the broker license number" }).max(64),
-  licenseState: z
-    .string()
-    .trim()
-    .min(2, { message: "Enter the two-letter state" })
-    .max(2, { message: "Use the two-letter state code" }),
+  licenseState: z.string().refine(isStateCode, { message: "Choose the license state" }),
 });
 
 function BrokerRegisterPage() {
@@ -82,7 +80,7 @@ function BrokerRegisterPage() {
     setValues((v) => ({ ...v, [k]: e.target.value }));
 
   function validate() {
-    const parsed = schema.safeParse({ ...values, licenseState: values.licenseState.toUpperCase() });
+    const parsed = schema.safeParse(values);
     if (!parsed.success) {
       const fieldErrors: Record<string, string> = {};
       for (const issue of parsed.error.issues) fieldErrors[issue.path[0] as string] = issue.message;
@@ -232,13 +230,11 @@ function BrokerRegisterPage() {
             error={errors.licenseNumber}
             required
           />
-          <Field
+          <StateSelect
             label="License state"
             name="licenseState"
-            placeholder="CA"
-            maxLength={2}
             value={values.licenseState}
-            onChange={set("licenseState")}
+            onChange={(code) => setValues((v) => ({ ...v, licenseState: code }))}
             error={errors.licenseState}
             required
           />

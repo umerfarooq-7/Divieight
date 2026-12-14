@@ -8,6 +8,8 @@ import { mapSignupError, isExistingUserSignup } from "@/lib/signup-errors";
 import { signInWithGoogle } from "@/lib/google-auth";
 import { AuthCard, GoogleButton, Divider } from "@/components/AuthCard";
 import { Field } from "@/components/Field";
+import { StateSelect } from "@/components/StateSelect";
+import { isStateCode } from "@/lib/us-states";
 import { agentRedirect, createAgentProfile, saveAgentDraft } from "@/lib/agent";
 
 export const Route = createFileRoute("/agent/register")({
@@ -38,7 +40,7 @@ const schema = z.object({
   email: z.string().trim().email({ message: "Enter a valid email address" }).max(255),
   phone: z.string().trim().regex(phoneRegex, { message: "Enter a valid phone number" }),
   licenseNumber: z.string().trim().min(3, { message: "Enter your license number" }).max(60),
-  licenseState: z.string().trim().min(2, { message: "Enter your license state" }).max(60),
+  licenseState: z.string().refine(isStateCode, { message: "Choose your license state" }),
   markets: z
     .array(z.string().trim().min(2).max(120))
     .min(1, { message: "Add at least one market you're licensed and active in" }),
@@ -253,12 +255,11 @@ function AgentRegisterPage() {
             error={errors.licenseNumber}
             required
           />
-          <Field
+          <StateSelect
             label="License state"
             name="licenseState"
-            placeholder="Florida"
             value={values.licenseState}
-            onChange={set("licenseState")}
+            onChange={(code) => setValues((v) => ({ ...v, licenseState: code }))}
             error={errors.licenseState}
             required
           />

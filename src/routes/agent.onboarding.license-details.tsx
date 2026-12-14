@@ -6,6 +6,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { getAgentProfile, type AgentRow } from "@/lib/agent";
 import { AgentOnboardingStepper } from "@/components/AgentOnboardingStepper";
 import { Field } from "@/components/Field";
+import { StateSelect } from "@/components/StateSelect";
+import { toStateCode } from "@/lib/us-states";
 
 export const Route = createFileRoute("/agent/onboarding/license-details")({
   head: () => ({
@@ -54,8 +56,9 @@ function LicenseDetailsPage() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!agent) return;
-    if (!licenseNumber.trim() || !licenseState.trim()) {
-      toast.error("License number and state are both required.");
+    const stateCode = toStateCode(licenseState);
+    if (!licenseNumber.trim() || !stateCode) {
+      toast.error("Enter the license number and choose the state.");
       return;
     }
     setSaving(true);
@@ -63,7 +66,7 @@ function LicenseDetailsPage() {
       .from("agents")
       .update({
         license_number: licenseNumber.trim(),
-        license_state: licenseState.trim().toUpperCase(),
+        license_state: stateCode,
         license_verified: false,
         onboarding_status: "arello_pending",
         arello_pending_since: null,
@@ -98,12 +101,7 @@ function LicenseDetailsPage() {
           onChange={(e) => setLicenseNumber(e.target.value)}
           placeholder="e.g. 02012345"
         />
-        <Field
-          label="License state"
-          value={licenseState}
-          onChange={(e) => setLicenseState(e.target.value)}
-          placeholder="e.g. CA"
-        />
+        <StateSelect label="License state" name="licenseState" value={licenseState} onChange={setLicenseState} />
         <button
           type="submit"
           disabled={saving}
