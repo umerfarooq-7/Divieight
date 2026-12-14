@@ -43,6 +43,13 @@ interface LinkedAgent {
   id: string;
   full_name: string;
   markets: string[] | null;
+  email: string | null;
+  phone: string | null;
+  license_number: string | null;
+  license_state: string | null;
+  license_verified: boolean | null;
+  eo_expires_at: string | null;
+  eo_lapsed: boolean | null;
   onboarding_status: string;
   relationship_status: string | null;
 }
@@ -68,7 +75,7 @@ function BrokerDashboard() {
       const db = supabase as unknown as { from: (t: string) => any };
       const { data } = await db
         .from("agents")
-        .select("id, full_name, markets, onboarding_status, relationship_status")
+        .select("id, full_name, email, phone, markets, license_number, license_state, license_verified, eo_expires_at, eo_lapsed, onboarding_status, relationship_status")
         .eq("broker_id", row.id);
       if (cancelled) return;
       setAgents((data as LinkedAgent[]) ?? []);
@@ -85,7 +92,7 @@ function BrokerDashboard() {
     const db = supabase as unknown as { from: (t: string) => any };
     const { data } = await db
       .from("agents")
-      .select("id, full_name, markets, onboarding_status, relationship_status")
+      .select("id, full_name, email, phone, markets, license_number, license_state, license_verified, eo_expires_at, eo_lapsed, onboarding_status, relationship_status")
       .eq("broker_id", brokerId);
     setAgents((data as LinkedAgent[]) ?? []);
     setRequests(await listPendingRequestsForBroker(brokerId));
@@ -269,16 +276,26 @@ function BrokerDashboard() {
         ) : (
           <ul className="space-y-2 text-sm">
             {agents.map((a) => (
-              <li
-                key={a.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3"
-              >
-                <span className="font-medium text-foreground [overflow-wrap:anywhere]">
-                  {a.full_name}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {formatMarkets(a.markets)} · {a.onboarding_status}
-                </span>
+              <li key={a.id} className="rounded-lg border border-border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-foreground [overflow-wrap:anywhere]">{a.full_name}</span>
+                  <span className="flex flex-wrap gap-2 text-xs">
+                    <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">Onboarding: {label(a.onboarding_status)}</span>
+                    <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">Relationship: {label(a.relationship_status ?? "not verified")}</span>
+                  </span>
+                </div>
+                <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs text-muted-foreground sm:grid-cols-2">
+                  <div className="[overflow-wrap:anywhere]">Email: <span className="text-foreground">{a.email || "—"}</span></div>
+                  <div>Phone: <span className="text-foreground">{a.phone || "—"}</span></div>
+                  <div>
+                    License: <span className="text-foreground">{a.license_number ? `${a.license_number}${a.license_state ? ` (${a.license_state})` : ""}` : "—"}</span>
+                    {a.license_number ? <span> · {a.license_verified ? "verified" : "not verified yet"}</span> : null}
+                  </div>
+                  <div>
+                    E&O insurance: <span className="text-foreground">{a.eo_lapsed ? "Lapsed" : a.eo_expires_at ? `valid to ${new Date(a.eo_expires_at).toLocaleDateString()}` : "—"}</span>
+                  </div>
+                  <div className="sm:col-span-2 [overflow-wrap:anywhere]">Markets: <span className="text-foreground">{formatMarkets(a.markets)}</span></div>
+                </dl>
               </li>
             ))}
           </ul>
@@ -286,6 +303,12 @@ function BrokerDashboard() {
       </section>
     </div>
   );
+}
+
+/** "identity_pending" reads as "Identity pending". */
+function label(v: string) {
+  const t = v.replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function Card({
