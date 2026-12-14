@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { logAudit } from "@/lib/audit";
 import { markListingStep } from "@/lib/listing-progress";
 import { submitListingForApproval, getListingAgentTagState } from "@/lib/listing-approval.functions";
+import { checkSellerW9ForProperty } from "@/lib/seller-w9.functions";
 
 export const Route = createFileRoute("/onboarding/agreement")({
   // Optional ?property=<id> scopes the agreement to one existing listing.
@@ -55,6 +56,8 @@ function AgreementScreen() {
   const [signedName, setSignedName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  // Set when this is a hybrid-exit home and the seller's W-9 is not on file yet: signing waits for it.
+  const [w9Block, setW9Block] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -76,6 +79,15 @@ function AgreementScreen() {
         : query.order("created_at", { ascending: false }).limit(1);
       const { data: p } = await query.maybeSingle();
       setProperty(p ?? null);
+
+      if (p?.id) {
+        try {
+          const w9 = await checkSellerW9ForProperty({ data: { propertyId: p.id } });
+          setW9Block(w9.ok ? null : w9.message);
+        } catch {
+          /* the server checks again when the listing is submitted */
+        }
+      }
 
       // A Listing Agent must be tagged or invited before the agreement step.
       if (p?.id) {
@@ -223,11 +235,19 @@ function AgreementScreen() {
             />
           </div>
 
+          {w9Block ? (
+            <div role="alert" className="mt-6 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-foreground">
+              <p>{w9Block}</p>
+              <Link to="/onboarding/w9" className="mt-2 inline-block font-medium text-primary underline">
+                Complete your W-9
+              </Link>
+            </div>
+          ) : null}
           <div className="mt-8 flex flex-col items-center gap-3">
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              disabled={!scrolledEnd || loading || !seller}
+              disabled={!scrolledEnd || loading || !seller || Boolean(w9Block)}
               className="inline-flex h-11 items-center justify-center rounded-md bg-primary px-8 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               Sign Agreement

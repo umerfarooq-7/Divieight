@@ -82,9 +82,11 @@ function IntentScreen() {
     navigate({
       to: feeDue
         ? "/onboarding/fee"
-        : identityDone
-          ? "/onboarding/property"
-          : "/onboarding/identity",
+        : !identityDone
+          ? "/onboarding/identity"
+          : selected === "hybrid_exit"
+            ? "/onboarding/w9"
+            : "/onboarding/property",
     });
   }
 

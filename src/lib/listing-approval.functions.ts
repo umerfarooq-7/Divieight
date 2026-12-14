@@ -610,6 +610,8 @@ export const submitListingForApproval = createServerFn({ method: "POST" })
       .eq("id", data.propertyId)
       .maybeSingle();
     if (!property || property.seller_id !== context.userId) throw new Error("Property not found.");
+    // A seller who keeps shares becomes a member of the LLC: their W-9 must be on file before the home goes for approval.
+    await (await import("@/lib/seller-w9.server")).assertSellerW9ForProperty(db as never, { userId: context.userId, propertyId: property.id });
 
     const { data: media } = await db
       .from("property_media")

@@ -18,6 +18,16 @@ import { formatMarkets } from "@/lib/markets";
 import { AgentChoice, PLATFORM_CHOICE_EXPLANATION } from "@/components/AgentChoice";
 import { budgetBucketLabel } from "@/lib/budget-buckets";
 import { useAuth } from "@/hooks/use-auth";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/reserve/$id")({
   head: () => ({
@@ -58,8 +68,11 @@ function ReservePage() {
   const cancelAssignment = useServerFn(cancelAgentAssignment);
 
   const [submitting, setSubmitting] = useState(false);
-  // With a co-buyer on the account: buy this share alone (default) or together with them.
-  const [together, setTogether] = useState(false);
+  // With a co-buyer on the account: buy this share alone or together with them. Nothing is chosen for the buyer: they must pick.
+  const [together, setTogether] = useState<boolean | null>(null);
+  const [whoError, setWhoError] = useState(false);
+  // The last open share locks the pod, and after that nobody can withdraw: the buyer is told before it is taken.
+  const [lastShareOpen, setLastShareOpen] = useState(false);
   const [done, setDone] = useState<{ systemLocked: boolean; agentChange: ReservationResult["agentChange"] } | null>(null);
   // Set when the buyer's agent holds this listing: nothing is reserved until
   // they pick a different agent for this property (or let divieight choose).
@@ -110,7 +123,7 @@ function ReservePage() {
 
   async function confirm(agent?: { replacementAgentId?: string; autoAssignAgent?: boolean }) {
     setSubmitting(true);
-    const result = await reserve({ data: { propertyId: id, ...agent, withCoBuyer: together } });
+    const result = await reserve({ data: { propertyId: id, ...agent, withCoBuyer: together === true } });
     setSubmitting(false);
     if (!result.ok && result.reason === "dual_agency_conflict") {
       setConflict(result.conflict ?? null);
@@ -148,8 +161,49 @@ function ReservePage() {
     if (result.coBuyerError) toast.error("Your co-buyer wasn't added", { description: result.coBuyerError });
   }
 
+  /** The button: a choice of who is buying first, then the last-share warning when it applies, then the reservation. */
+  async function onConfirmClick() {
+    if (eligibility?.coBuyer && together === null) {
+      setWhoError(true);
+      toast.error("Choose who is buying this share.");
+      return;
+    }
+    // Read the pod again: someone else may have reserved since this page opened.
+    setSubmitting(true);
+    const fresh = await refetch();
+    setSubmitting(false);
+    const open = fresh.data?.composition?.availableShares ?? composition?.availableShares ?? null;
+    if (open === 1) {
+      setLastShareOpen(true);
+      return;
+    }
+    void confirm();
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
+      <AlertDialog open={lastShareOpen} onOpenChange={setLastShareOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>This is the last share of this home</AlertDialogTitle>
+            <AlertDialogDescription>
+              Once you reserve it, all eight shares are taken and the pod is locked. After that you will not be able to withdraw your
+              reservation, and neither will the other members. Reserve it only if you are ready to go through to closing.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Go back</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setLastShareOpen(false);
+                void confirm();
+              }}
+            >
+              Reserve the last share
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Link
         to="/properties/$id"
         params={{ id }}
@@ -325,14 +379,14 @@ function ReservePage() {
 
           {/* 3. Confirm */}
           {eligibility?.coBuyer ? (
-            <fieldset className="mt-6 rounded-xl border border-border bg-card p-5">
-              <legend className="px-1 text-sm font-semibold text-foreground">Who is buying this share?</legend>
+            <fieldset className={`mt-6 rounded-xl border bg-card p-5 ${whoError && together === null ? "border-destructive" : "border-border"}`}>
+              <legend className="px-1 text-sm font-semibold text-foreground">Who is buying this share? (choose one)</legend>
               <label className="mt-2 flex cursor-pointer items-start gap-3 text-sm">
-                <input type="radio" name="who" className="mt-0.5" checked={!together} onChange={() => setTogether(false)} />
+                <input type="radio" name="who" className="mt-0.5" checked={together === false} onChange={() => setTogether(false)} />
                 <span>Just me</span>
               </label>
               <label className={`mt-2 flex items-start gap-3 text-sm ${eligibility.coBuyer.available ? "cursor-pointer" : "opacity-60"}`}>
-                <input type="radio" name="who" className="mt-0.5" disabled={!eligibility.coBuyer.available} checked={together} onChange={() => setTogether(true)} />
+                <input type="radio" name="who" className="mt-0.5" disabled={!eligibility.coBuyer.available} checked={together === true} onChange={() => setTogether(true)} />
                 <span>
                   Me with {eligibility.coBuyer.name}
                   <span className="block text-xs text-muted-foreground">
@@ -342,6 +396,7 @@ function ReservePage() {
                   </span>
                 </span>
               </label>
+              {whoError && together === null ? <p className="mt-3 text-xs text-destructive">Choose one to continue.</p> : null}
             </fieldset>
           ) : null}
           <div className="mt-6 rounded-xl border border-accent/40 bg-accent/5 p-6">
@@ -353,7 +408,7 @@ function ReservePage() {
             <button
               type="button"
               disabled={submitting}
-              onClick={() => void confirm()}
+              onClick={() => void onConfirmClick()}
               className="mt-5 w-full rounded-md bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
             >
               {submitting ? "Reserving…" : "Confirm and secure my priority rank"}

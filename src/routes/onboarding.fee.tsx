@@ -137,7 +137,7 @@ function FeeScreen() {
   const noFeeDue = !checking && (exitType !== "hybrid_exit" || shares === 0);
 
   function goNext() {
-    navigate({ to: identityDone ? "/onboarding/property" : "/onboarding/identity" });
+    navigate({ to: !identityDone ? "/onboarding/identity" : exitType === "hybrid_exit" ? "/onboarding/w9" : "/onboarding/property" });
   }
 
   return (

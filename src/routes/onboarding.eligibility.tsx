@@ -106,7 +106,7 @@ function SellerEligibilityScreen() {
           ) : null}
           {state.current?.status === "complete" ? (
             <Button asChild className="mt-6">
-              <Link to="/onboarding/property">Continue</Link>
+              <Link to="/onboarding/w9">Continue</Link>
             </Button>
           ) : null}
         </>

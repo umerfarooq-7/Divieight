@@ -97,6 +97,8 @@
   "saga_step_executions",
   "saga_test_log",
   "seller_eligibility_declarations",
+  "seller_w9",
+  "seller_w9_tin_secrets",
   "sellers",
   "settlement_documents",
   "signed_documents",

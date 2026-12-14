@@ -42,7 +42,7 @@ export const Route = createFileRoute("/broker/dashboard")({
 interface LinkedAgent {
   id: string;
   full_name: string;
-  role: string;
+  markets: string[] | null;
   onboarding_status: string;
   relationship_status: string | null;
 }
@@ -68,7 +68,7 @@ function BrokerDashboard() {
       const db = supabase as unknown as { from: (t: string) => any };
       const { data } = await db
         .from("agents")
-        .select("id, full_name, role, onboarding_status, relationship_status")
+        .select("id, full_name, markets, onboarding_status, relationship_status")
         .eq("broker_id", row.id);
       if (cancelled) return;
       setAgents((data as LinkedAgent[]) ?? []);
@@ -85,7 +85,7 @@ function BrokerDashboard() {
     const db = supabase as unknown as { from: (t: string) => any };
     const { data } = await db
       .from("agents")
-      .select("id, full_name, role, onboarding_status, relationship_status")
+      .select("id, full_name, markets, onboarding_status, relationship_status")
       .eq("broker_id", brokerId);
     setAgents((data as LinkedAgent[]) ?? []);
     setRequests(await listPendingRequestsForBroker(brokerId));
@@ -277,7 +277,7 @@ function BrokerDashboard() {
                   {a.full_name}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {formatMarkets((a as { markets?: unknown }).markets)} · {a.onboarding_status}
+                  {formatMarkets(a.markets)} · {a.onboarding_status}
                 </span>
               </li>
             ))}
