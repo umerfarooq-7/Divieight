@@ -200,7 +200,7 @@ export function NavBar() {
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
-                    <Link to="/buyer/login">Sign in</Link>
+                    <Link to="/get-started" search={{ mode: "signin" }}>Sign in</Link>
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -283,13 +283,15 @@ export function NavBar() {
           ) : (
             <>
               <Link
-                to="/buyer/login"
+                to="/get-started"
+                search={{ mode: "signin" }}
                 className="hidden whitespace-nowrap rounded-full border border-foreground/15 px-5 py-2 text-sm font-semibold text-foreground transition-colors hover:border-accent hover:text-accent sm:inline-flex"
               >
                 Sign in
               </Link>
               <Link
-                to="/buyer/register"
+                to="/get-started"
+                search={{ mode: "signup" }}
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 py-2 text-sm font-semibold text-ink-foreground shadow-sm transition-colors hover:bg-accent"
               >
                 Get started
