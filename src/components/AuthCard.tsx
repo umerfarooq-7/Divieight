@@ -4,14 +4,13 @@ import { Link } from "@tanstack/react-router";
 export type AuthRole = "buyer" | "seller" | "agent" | "broker";
 export type AuthMode = "signin" | "signup";
 
-/** Where each kind of account signs in and signs up. One screen to the visitor: the tabs move between these. */
+/** Where each kind of account signs in and signs up. The account type is chosen on /get-started; here only sign in and create account switch. */
 const AUTH_ROUTES = {
   buyer: { label: "Buyer", signin: "/buyer/login", signup: "/buyer/register" },
   seller: { label: "Seller", signin: "/login", signup: "/register" },
   agent: { label: "Agent", signin: "/agent/login", signup: "/agent/register" },
   broker: { label: "Broker", signin: "/broker/login", signup: "/broker/register" },
 } as const;
-const ROLES: AuthRole[] = ["buyer", "seller", "agent", "broker"];
 
 interface Props {
   eyebrow: string;
@@ -19,14 +18,14 @@ interface Props {
   description: string;
   footer?: ReactNode;
   children: ReactNode;
-  /** With both set, the card carries the account-type tabs and the sign in / create account switch. */
+  /** With both set, the card carries the sign in / create account switch for that account type. */
   role?: AuthRole;
   mode?: AuthMode;
 }
 
 function AuthTabs({ role, mode }: { role: AuthRole; mode: AuthMode }) {
   return (
-    <div className="mb-8 space-y-4">
+    <div className="mb-8">
       <div className="mx-auto grid w-fit grid-cols-2 rounded-full border border-border bg-card p-1 text-sm font-medium shadow-sm">
         {(["signin", "signup"] as const).map((m) => (
           <Link
@@ -39,18 +38,6 @@ function AuthTabs({ role, mode }: { role: AuthRole; mode: AuthMode }) {
           </Link>
         ))}
       </div>
-      <nav aria-label="Account type" className="grid grid-cols-4 border-b border-border text-sm font-medium">
-        {ROLES.map((r) => (
-          <Link
-            key={r}
-            to={AUTH_ROUTES[r][mode]}
-            aria-current={r === role ? "page" : undefined}
-            className={`-mb-px border-b-2 px-2 py-3 text-center transition-colors ${r === role ? "border-accent text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-          >
-            {AUTH_ROUTES[r].label}
-          </Link>
-        ))}
-      </nav>
     </div>
   );
 }
