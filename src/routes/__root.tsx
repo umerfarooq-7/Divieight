@@ -161,7 +161,8 @@ function RootComponent() {
   usePasswordRecoveryRedirect();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // Agent/Broker portals render their own header + footer.
-  const isPortal = pathname.startsWith("/agent") || pathname.startsWith("/broker");
+  const isPortalAuth = ["/agent/login", "/agent/register", "/broker/login", "/broker/register"].some((p) => pathname.startsWith(p));
+  const isPortal = (pathname.startsWith("/agent") || pathname.startsWith("/broker")) && !isPortalAuth;
   // Embeds go on other sites: the page holds the player and nothing of ours.
   const isEmbed = pathname.startsWith("/embed/");
   // The Eligibility Decision Page carries only its own wordmark: no site navigation.

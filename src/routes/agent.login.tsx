@@ -82,6 +82,8 @@ function AgentLoginPage() {
 
   return (
     <AuthCard
+      role="agent"
+      mode="signin"
       eyebrow="Professional Portal"
       title="Agent sign in"
       description="Licensed agents and brokers only."

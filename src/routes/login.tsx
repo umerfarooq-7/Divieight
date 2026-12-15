@@ -75,6 +75,8 @@ function LoginPage() {
 
   return (
     <AuthCard
+      role="seller"
+      mode="signin"
       eyebrow="Seller Account"
       title="Sign in"
       description="Access your seller dashboard and property listings."

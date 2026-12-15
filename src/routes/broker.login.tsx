@@ -76,6 +76,8 @@ function BrokerLoginPage() {
 
   return (
     <AuthCard
+      role="broker"
+      mode="signin"
       eyebrow="Broker of Record"
       title="Broker sign in"
       description="Brokerage principals and designated brokers only."

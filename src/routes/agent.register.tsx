@@ -189,6 +189,8 @@ function AgentRegisterPage() {
 
   return (
     <AuthCard
+      role="agent"
+      mode="signup"
       eyebrow="Professional Portal"
       title="Agent registration"
       description="For licensed real estate professionals representing buyers or sellers in 1/8th share transactions."

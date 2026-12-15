@@ -46,7 +46,9 @@ function BrokerPortalLayout() {
   /** The user whose broker row is already loaded, so later navigations refresh it without blanking the page. */
   const knownFor = useRef<string | null>(null);
 
-  const isPublic = PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
+  // While the visitor is leaving for another part of the site this layout is still mounted for a moment with the new address: it must not
+  // treat that address as a protected portal page and bounce them to the sign-in.
+  const isPublic = !pathname.startsWith("/broker") || PUBLIC_PREFIXES.some((p) => pathname.startsWith(p));
 
   useEffect(() => {
     let cancelled = false;

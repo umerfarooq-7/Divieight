@@ -143,6 +143,8 @@ function BuyerRegisterPage() {
 
   return (
     <AuthCard
+      role="buyer"
+      mode="signup"
       eyebrow="Buyer Account"
       title="Create your buyer account"
       description="Browse vetted homes and reserve a 1/8th ownership share."

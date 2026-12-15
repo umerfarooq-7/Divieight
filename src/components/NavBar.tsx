@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { UserCircle2, LogOut, LayoutDashboard, KeyRound, ChevronDown, Settings } from "lucide-react";
+import { UserCircle2, LogOut, LayoutDashboard, KeyRound, ChevronDown, Settings, Menu, ArrowRight } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { useAdmin } from "@/lib/admin";
@@ -13,6 +13,10 @@ import { NotificationsBell } from "./NotificationsBell";
 import { useServerFn } from "@tanstack/react-start";
 import { getMyOwnership } from "@/lib/ownership.functions";
 import { getOwnerNavState } from "@/lib/owner.functions";
+
+const NAV_LINK =
+  "relative whitespace-nowrap py-2 text-[13px] font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:scale-x-0 after:bg-gold after:transition-transform after:duration-300 hover:after:scale-x-100";
+const NAV_LINK_ACTIVE = "!text-foreground after:!scale-x-100";
 
 export function NavBar() {
   const { user, loading } = useAuth();
@@ -114,7 +118,7 @@ export function NavBar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/85 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/85 shadow-[0_1px_0_0_color-mix(in_oklab,var(--gold)_35%,transparent)] backdrop-blur-xl">
       <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <Link to="/" className="mr-6 flex shrink-0 items-center">
           <img
@@ -125,22 +129,22 @@ export function NavBar() {
         </Link>
 
         <nav className="hidden items-center gap-8 md:flex">
-          <Link to="/properties" className="whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeProps={{ className: "text-foreground" }}>
+          <Link to="/properties" className={NAV_LINK} activeProps={{ className: NAV_LINK_ACTIVE }}>
             Properties
           </Link>
-          <Link to="/library" className="whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeProps={{ className: "text-foreground" }}>
+          <Link to="/library" className={NAV_LINK} activeProps={{ className: NAV_LINK_ACTIVE }}>
             Library
           </Link>
           {portal === "buyer" ? (
-            <Link to="/resale" className="whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeProps={{ className: "text-foreground" }}>
+            <Link to="/resale" className={NAV_LINK} activeProps={{ className: NAV_LINK_ACTIVE }}>
               Resale
             </Link>
           ) : null}
-          <Link to="/support" className="whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeProps={{ className: "text-foreground" }}>
+          <Link to="/support" className={NAV_LINK} activeProps={{ className: NAV_LINK_ACTIVE }}>
             Support
           </Link>
           <DropdownMenu>
-            <DropdownMenuTrigger className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-muted-foreground transition-colors hover:text-foreground outline-none">
+            <DropdownMenuTrigger className="inline-flex items-center gap-1 whitespace-nowrap py-2 text-[13px] font-medium tracking-wide text-muted-foreground outline-none transition-colors hover:text-foreground">
               More <ChevronDown className="h-3.5 w-3.5" aria-hidden />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -164,13 +168,51 @@ export function NavBar() {
 
 
         <div className="flex items-center gap-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger aria-label="Menu" className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground outline-none transition-colors hover:bg-secondary md:hidden">
+              <Menu className="h-5 w-5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[220px]">
+              <DropdownMenuItem asChild>
+                <Link to="/properties">Properties</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/library">Library</Link>
+              </DropdownMenuItem>
+              {portal === "buyer" ? (
+                <DropdownMenuItem asChild>
+                  <Link to="/resale">Resale</Link>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem asChild>
+                <Link to="/support">Support</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/about">About</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/contact">Contact</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/terms">Terms</Link>
+              </DropdownMenuItem>
+              {!loading && !user ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link to="/buyer/login">Sign in</Link>
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
           {loading ? null : user ? (
             <>
               {!isAdmin && <NotificationsBell />}
               {isAdmin ? (
                 <Link
                   to="/admin"
-                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:-translate-y-0.5"
+                  className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 py-2 text-sm font-semibold text-ink-foreground shadow-sm transition-colors hover:bg-accent"
                 >
                   <LayoutDashboard className="h-4 w-4" />
                   Admin console
@@ -189,7 +231,7 @@ export function NavBar() {
                             ? "/buyer/dashboard"
                             : "/dashboard"
                     }
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:-translate-y-0.5"
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 py-2 text-sm font-semibold text-ink-foreground shadow-sm transition-colors hover:bg-accent"
                   >
                     <LayoutDashboard className="h-4 w-4" />
                     {portal === "agent"
@@ -242,28 +284,16 @@ export function NavBar() {
             <>
               <Link
                 to="/buyer/login"
-                className="hidden text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
+                className="hidden whitespace-nowrap rounded-full border border-foreground/15 px-5 py-2 text-sm font-semibold text-foreground transition-colors hover:border-accent hover:text-accent sm:inline-flex"
               >
-                Buyer sign in
-              </Link>
-              <Link
-                to="/login"
-                className="hidden text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
-              >
-                Seller sign in
-              </Link>
-              <Link
-                to="/agent/login"
-                className="hidden text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex"
-              >
-                Agent sign in
+                Sign in
               </Link>
               <Link
                 to="/buyer/register"
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground shadow-sm transition-transform hover:-translate-y-0.5"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 py-2 text-sm font-semibold text-ink-foreground shadow-sm transition-colors hover:bg-accent"
               >
-                <UserCircle2 className="h-4 w-4" />
                 Get started
+                <ArrowRight className="h-4 w-4" />
               </Link>
             </>
 

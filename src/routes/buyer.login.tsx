@@ -84,6 +84,8 @@ function BuyerLoginPage() {
 
   return (
     <AuthCard
+      role="buyer"
+      mode="signin"
       eyebrow="Buyer Account"
       title="Buyer sign in"
       description="Access your reservations, vetting status, and saved homes."

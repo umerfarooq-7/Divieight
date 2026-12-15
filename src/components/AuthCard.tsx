@@ -1,29 +1,73 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 
+export type AuthRole = "buyer" | "seller" | "agent" | "broker";
+export type AuthMode = "signin" | "signup";
+
+/** Where each kind of account signs in and signs up. One screen to the visitor: the tabs move between these. */
+const AUTH_ROUTES = {
+  buyer: { label: "Buyer", signin: "/buyer/login", signup: "/buyer/register" },
+  seller: { label: "Seller", signin: "/login", signup: "/register" },
+  agent: { label: "Agent", signin: "/agent/login", signup: "/agent/register" },
+  broker: { label: "Broker", signin: "/broker/login", signup: "/broker/register" },
+} as const;
+const ROLES: AuthRole[] = ["buyer", "seller", "agent", "broker"];
+
 interface Props {
   eyebrow: string;
   title: string;
   description: string;
   footer?: ReactNode;
   children: ReactNode;
+  /** With both set, the card carries the account-type tabs and the sign in / create account switch. */
+  role?: AuthRole;
+  mode?: AuthMode;
 }
 
-export function AuthCard({ eyebrow, title, description, footer, children }: Props) {
+function AuthTabs({ role, mode }: { role: AuthRole; mode: AuthMode }) {
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-8rem)] max-w-md items-center px-4 py-12">
+    <div className="mb-8 space-y-4">
+      <div className="mx-auto grid w-fit grid-cols-2 rounded-full border border-border bg-card p-1 text-sm font-medium shadow-sm">
+        {(["signin", "signup"] as const).map((m) => (
+          <Link
+            key={m}
+            to={AUTH_ROUTES[role][m]}
+            aria-current={m === mode ? "page" : undefined}
+            className={`rounded-full px-5 py-2 text-center transition-colors ${m === mode ? "bg-ink text-ink-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {m === "signin" ? "Sign in" : "Create account"}
+          </Link>
+        ))}
+      </div>
+      <nav aria-label="Account type" className="grid grid-cols-4 border-b border-border text-sm font-medium">
+        {ROLES.map((r) => (
+          <Link
+            key={r}
+            to={AUTH_ROUTES[r][mode]}
+            aria-current={r === role ? "page" : undefined}
+            className={`-mb-px border-b-2 px-2 py-3 text-center transition-colors ${r === role ? "border-accent text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            {AUTH_ROUTES[r].label}
+          </Link>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+export function AuthCard({ eyebrow, title, description, footer, children, role, mode }: Props) {
+  return (
+    <div className="bg-sand">
+    <div className="mx-auto flex min-h-[calc(100vh-8rem)] max-w-lg items-center px-4 py-14">
       <div className="w-full">
+        {role && mode ? <AuthTabs role={role} mode={mode} /> : null}
         <div className="mb-8 text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
-            {eyebrow}
-          </p>
-          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground">
-            {title}
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+          <p className="luxe-eyebrow luxe-eyebrow-center">{eyebrow}</p>
+          <h1 className="luxe-title mt-4 text-4xl text-foreground">{title}</h1>
+          <p className="mt-3 text-sm text-muted-foreground">{description}</p>
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-luxe)] sm:p-8">
           {children}
         </div>
 
@@ -37,6 +81,7 @@ export function AuthCard({ eyebrow, title, description, footer, children }: Prop
           </Link>
         </p>
       </div>
+    </div>
     </div>
   );
 }

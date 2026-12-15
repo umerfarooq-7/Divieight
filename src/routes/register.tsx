@@ -124,6 +124,8 @@ function RegisterPage() {
 
   return (
     <AuthCard
+      role="seller"
+      mode="signup"
       eyebrow="Seller Account"
       title="Create your account"
       description="Start listing your property in 1/8th shares."

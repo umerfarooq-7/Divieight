@@ -170,6 +170,8 @@ function BrokerRegisterPage() {
 
   return (
     <AuthCard
+      role="broker"
+      mode="signup"
       eyebrow="Broker of Record"
       title="Register your brokerage"
       description="Brokers of Record supervise licensed agents and receive buyer-side commission at closing from sale proceeds. divieight never pays brokers directly."
