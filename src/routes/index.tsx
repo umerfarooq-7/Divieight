@@ -18,6 +18,42 @@ import { getFeaturedProperties } from "@/lib/public.functions";
 import heroHome from "@/assets/hero-home.jpg";
 import howItWorksImg from "@/assets/how-it-works.jpg";
 import trustBand from "@/assets/trust-band.jpg";
+import aboutStory from "@/assets/about-story.jpg";
+
+/** Photographs served from Unsplash's image CDN, sized for where they are shown. */
+const photo = (id: string, w = 1200) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=70`;
+
+const places = [
+  { title: "On the water", note: "Lakes and shorelines", img: photo("1470770841072-f978cf4d019e", 900), alt: "A cabin beside a mountain lake" },
+  { title: "By the coast", note: "Beach and ocean homes", img: photo("1499793983690-e29da59ef1c2", 900), alt: "A house on a quiet beach" },
+  { title: "Modern retreats", note: "Design-led second homes", img: photo("1613490493576-7fde63acd811", 900), alt: "A modern villa with a pool" },
+  { title: "Family houses", note: "Room for everyone", img: photo("1564013799919-ab600027ffc6", 900), alt: "A white family house with a pool" },
+];
+
+const reasons = [
+  {
+    eyebrow: "The price",
+    title: "Pay for the part you will use",
+    body: "A share is one eighth of the home, at one eighth of its price. You own real property, not a timeshare or a membership.",
+    img: photo("1600210492486-724fe5c67fb0"),
+    alt: "A bright living room with tall windows",
+  },
+  {
+    eyebrow: "The structure",
+    title: "One home, one LLC, eight owners",
+    body: "Each home is held in its own purpose-built company. The agreements, disclosures and signatures are prepared for you, the same way for every owner.",
+    img: photo("1600607687939-ce8a6c25118c"),
+    alt: "A calm, well-kept interior",
+  },
+  {
+    eyebrow: "The people",
+    title: "Co-owners who passed the same checks",
+    body: "Every buyer clears identity and funding review before closing, so you know the standard the people beside you were held to.",
+    img: photo("1600566753190-17f0baa2a6c3"),
+    alt: "A modern house with a timber front",
+  },
+];
+
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -188,6 +224,37 @@ function LandingPage() {
         </div>
       </section>
 
+      {/* Places */}
+      <section className="bg-ink py-24 text-ink-foreground">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <div>
+              <p className="luxe-eyebrow !text-ink-foreground/80">Picture it</p>
+              <h2 className="luxe-title mt-4 text-4xl text-white sm:text-5xl">
+                Where would you spend <em className="font-normal italic text-gold">your eighth</em>?
+              </h2>
+            </div>
+            <Link to="/properties" className="inline-flex items-center gap-2 rounded-full border border-white/30 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:border-gold hover:text-gold">
+              See what is listed
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {places.map((p, i) => (
+              <Link key={p.title} to="/properties" className={`group relative block overflow-hidden rounded-2xl ${i % 2 === 1 ? "lg:mt-10" : ""}`}>
+                <img src={p.img} alt={p.alt} loading="lazy" className="aspect-[3/4] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105" />
+                <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/90 via-ink/10 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 p-6">
+                  <p className="luxe-title text-2xl text-white">{p.title}</p>
+                  <p className="mt-1 text-xs tracking-wide text-ink-foreground/75">{p.note}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+          <p className="mt-8 text-xs text-ink-foreground/50">Photographs are illustrative. Homes on offer are shown under Properties.</p>
+        </div>
+      </section>
+
       {/* Featured properties */}
       <section id="featured" className="scroll-mt-20 bg-sand py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -278,6 +345,59 @@ function LandingPage() {
               })}
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Why an eighth */}
+      <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="luxe-eyebrow luxe-eyebrow-center">Why an eighth</p>
+          <h2 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">A second home that makes sense</h2>
+        </div>
+        <div className="mt-16 space-y-20">
+          {reasons.map((r, i) => (
+            <div key={r.title} className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+              <div className={`relative ${i % 2 === 1 ? "lg:order-2" : ""}`}>
+                <img src={r.img} alt={r.alt} loading="lazy" className="aspect-[5/4] w-full rounded-3xl object-cover shadow-[var(--shadow-luxe)]" />
+                <span className="luxe-title absolute -top-5 left-6 flex h-14 w-14 items-center justify-center rounded-full bg-ink text-xl text-gold shadow-[var(--shadow-luxe)]">0{i + 1}</span>
+              </div>
+              <div>
+                <p className="luxe-eyebrow">{r.eyebrow}</p>
+                <h3 className="luxe-title mt-4 text-3xl text-foreground sm:text-4xl">{r.title}</h3>
+                <p className="mt-5 text-base leading-relaxed text-muted-foreground">{r.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* For sellers */}
+      <section className="bg-sand">
+        <div className="mx-auto grid max-w-7xl items-stretch lg:grid-cols-2">
+          <div className="px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+            <p className="luxe-eyebrow">For sellers</p>
+            <h2 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">Sell your home, share by share</h2>
+            <p className="mt-5 max-w-lg text-base leading-relaxed text-muted-foreground">
+              List your property in eight equal shares and choose how you leave it.
+            </p>
+            <dl className="mt-8 max-w-lg divide-y divide-border border-y border-border">
+              <div className="py-5">
+                <dt className="font-display text-base font-semibold text-foreground">Full exit</dt>
+                <dd className="mt-1 text-sm leading-relaxed text-muted-foreground">Sell all eight shares and step away from the home completely.</dd>
+              </div>
+              <div className="py-5">
+                <dt className="font-display text-base font-semibold text-foreground">Hybrid exit</dt>
+                <dd className="mt-1 text-sm leading-relaxed text-muted-foreground">Keep between one and seven shares, and stay a co-owner alongside the buyers.</dd>
+              </div>
+            </dl>
+            <Link to="/listings/new" className="mt-9 inline-flex items-center gap-2 rounded-full bg-ink px-7 py-3.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-accent">
+              List your property
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+          <div className="relative min-h-[22rem]">
+            <img src={aboutStory} alt="Bright living room of a co-owned home" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+          </div>
         </div>
       </section>
 
