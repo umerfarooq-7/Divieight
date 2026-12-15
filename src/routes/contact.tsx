@@ -96,12 +96,11 @@ function ContactPage() {
 
   return (
     <div>
-      <section className="border-b border-border/60 bg-secondary/30">
-        <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6 lg:px-8">
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-            Contact us
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+      <section className="bg-ink text-ink-foreground">
+        <div className="mx-auto max-w-3xl px-4 py-24 text-center sm:px-6 lg:px-8">
+          <p className="luxe-eyebrow luxe-eyebrow-center !text-ink-foreground/80">Get in touch</p>
+          <h1 className="luxe-title mt-6 text-4xl text-white sm:text-5xl lg:text-6xl">Contact us</h1>
+          <p className="mt-6 text-base leading-relaxed text-ink-foreground/80 sm:text-lg">
             Buying, selling, representing a client, or writing a story — we'd like to hear from
             you.
           </p>
@@ -143,7 +142,7 @@ function ContactPage() {
             <form
               onSubmit={onSubmit}
               noValidate
-              className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8"
+              className="space-y-5 rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-luxe)] sm:p-10"
             >
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field
@@ -260,7 +259,7 @@ function InfoCard({
   lines: string[];
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+    <div className="luxe-card p-6">
       <div className="flex items-center gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-secondary text-accent">
           <Icon className="h-4 w-4" />

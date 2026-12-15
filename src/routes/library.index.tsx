@@ -30,8 +30,9 @@ function LibraryPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-      <h1 className="font-display text-3xl font-semibold text-foreground sm:text-4xl">Buyer Learning Library</h1>
-      <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">Short videos, grouped by topic.</p>
+      <p className="luxe-eyebrow">Learn</p>
+      <h1 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">Buyer Learning Library</h1>
+      <p className="mt-4 max-w-2xl text-base text-muted-foreground">Short videos, grouped by topic.</p>
 
       {total > 0 ? (
         <div className="relative mt-6 max-w-md">
@@ -83,7 +84,7 @@ function LibraryPage() {
 
 function VideoCard({ video: v }: { video: PublicLibraryVideo }) {
   return (
-    <Link to="/library/$slug" params={{ slug: v.slug }} className="group block overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-colors hover:border-accent">
+    <Link to="/library/$slug" params={{ slug: v.slug }} className="luxe-card group block overflow-hidden">
       <div className="relative aspect-video bg-muted">
         <img src={youtubeThumbnail(v.videoId)} alt="" loading="lazy" className="h-full w-full object-cover" />
         <PlayCircle className="absolute left-1/2 top-1/2 h-10 w-10 -translate-x-1/2 -translate-y-1/2 text-white drop-shadow" aria-hidden />

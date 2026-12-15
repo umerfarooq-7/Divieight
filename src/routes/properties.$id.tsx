@@ -191,7 +191,7 @@ function PropertyDetailPage() {
       </Link>
 
       {/* Gallery */}
-      <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="mt-5 overflow-hidden rounded-3xl border border-border bg-card shadow-[var(--shadow-luxe)]">
         <div className="relative aspect-[16/9] w-full bg-muted">
           {photos.length > 0 ? (
             <img
@@ -273,11 +273,9 @@ function PropertyDetailPage() {
             ) : null}
           </div>
 
-          <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-foreground">
-            {property.address}
-          </h1>
-          <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-            <MapPin className="h-4 w-4" />
+          <h1 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">{property.address}</h1>
+          <p className="mt-3 inline-flex items-center gap-1.5 text-base text-muted-foreground">
+            <MapPin className="h-4 w-4 text-accent" />
             {property.city}, {property.state} {property.zip}
           </p>
 
@@ -293,7 +291,7 @@ function PropertyDetailPage() {
 
           {property.description ? (
             <section className="mt-8">
-              <h2 className="font-display text-lg font-semibold text-foreground">About this home</h2>
+              <h2 className="luxe-title text-2xl text-foreground">About this home</h2>
               <p className="mt-2 whitespace-pre-line break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-muted-foreground">
                 {property.description}
               </p>
@@ -302,7 +300,7 @@ function PropertyDetailPage() {
 
           {knownAmenities(property.amenities).length > 0 ? (
             <section className="mt-8">
-              <h2 className="font-display text-lg font-semibold text-foreground">Amenities</h2>
+              <h2 className="luxe-title text-2xl text-foreground">Amenities</h2>
               <ul className="mt-3 flex flex-wrap gap-2">
                 {knownAmenities(property.amenities).map((a) => (
                   <li
@@ -317,8 +315,8 @@ function PropertyDetailPage() {
           ) : null}
 
           {/* Share tracker */}
-          <section className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm">
-            <h2 className="font-display text-lg font-semibold text-foreground">Share availability</h2>
+          <section className="mt-10 rounded-2xl border border-border bg-card p-7 shadow-sm">
+            <h2 className="luxe-title text-2xl text-foreground">Share availability</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Every divieight home is divided into eight equal 1/8th shares.
             </p>
@@ -412,11 +410,11 @@ function PropertyDetailPage() {
 
         {/* Sticky buy rail */}
         <aside className="h-fit lg:sticky lg:top-24">
-          <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">
+          <div className="rounded-2xl border border-border bg-card p-7 shadow-[var(--shadow-luxe)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
               Price per 1/8th share
             </p>
-            <p className="mt-1 font-display text-3xl font-semibold text-foreground">
+            <p className="luxe-title mt-2 text-5xl text-foreground">
               {money(perShare)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -434,7 +432,7 @@ function PropertyDetailPage() {
             <Link
               to="/reserve/$id"
               params={{ id }}
-              className="mt-6 flex w-full items-center justify-center rounded-md bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+              className="mt-6 flex w-full items-center justify-center rounded-full bg-ink px-4 py-3.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-accent"
             >
               Secure My Priority Rank
             </Link>

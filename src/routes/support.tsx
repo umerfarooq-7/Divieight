@@ -101,15 +101,13 @@ function SupportPage() {
 
   return (
     <div>
-      <section className="border-b border-border/60 bg-secondary/30">
-        <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6 lg:px-8">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-card text-accent shadow-sm">
+      <section className="bg-ink text-ink-foreground">
+        <div className="mx-auto max-w-3xl px-4 py-24 text-center sm:px-6 lg:px-8">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-gold/50 text-gold">
             <LifeBuoy className="h-6 w-6" />
           </span>
-          <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-            Support
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+          <h1 className="luxe-title mt-6 text-4xl text-white sm:text-5xl lg:text-6xl">Support</h1>
+          <p className="mt-6 text-base leading-relaxed text-ink-foreground/80 sm:text-lg">
             Tell us what's happening and our team will take it from here. Everything is handled
             on-site — no need to email or call.
           </p>
@@ -143,7 +141,7 @@ function SupportPage() {
           <form
             onSubmit={onSubmit}
             noValidate
-            className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8"
+            className="space-y-5 rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-luxe)] sm:p-10"
           >
             <div className="grid gap-5 sm:grid-cols-2">
               <Field

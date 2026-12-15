@@ -57,7 +57,7 @@ const team = [
 function AboutPage() {
   return (
     <div>
-      <section className="relative isolate overflow-hidden border-b border-border/60">
+      <section className="relative isolate overflow-hidden bg-ink text-ink-foreground">
         <img
           src={aboutHero}
           alt="Aerial view of a coastal neighborhood of second homes"
@@ -65,12 +65,13 @@ function AboutPage() {
           height={800}
           className="absolute inset-0 -z-20 h-full w-full object-cover"
         />
-        <div aria-hidden className="absolute inset-0 -z-10 bg-background/85" />
-        <div className="mx-auto max-w-3xl px-4 py-24 text-center sm:px-6 lg:px-8">
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl">
+        <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-ink/75 via-ink/80 to-ink" />
+        <div className="mx-auto max-w-3xl px-4 py-28 text-center sm:px-6 lg:px-8 lg:py-36">
+          <p className="luxe-eyebrow luxe-eyebrow-center !text-ink-foreground/80">About divieight</p>
+          <h1 className="luxe-title mt-6 text-4xl text-white sm:text-5xl lg:text-6xl">
             Making second-home ownership reachable
           </h1>
-          <p className="mt-6 text-base leading-relaxed text-muted-foreground">
+          <p className="mt-7 text-base leading-relaxed text-ink-foreground/80 sm:text-lg">
             Most people don't need a whole second home. They need a few weeks a year in a place
             they love — without the full price tag, the empty months, or the maintenance
             headaches that come with sole ownership.
@@ -78,20 +79,19 @@ function AboutPage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-        <div className="grid items-center gap-12 lg:grid-cols-2">
+      <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:px-8">
+        <div className="grid items-center gap-16 lg:grid-cols-2">
           <img
             src={aboutStory}
             alt="Bright living room of a modern coastal co-owned home"
             loading="lazy"
             width={1280}
             height={960}
-            className="aspect-[4/3] w-full rounded-2xl object-cover shadow-[var(--shadow-elegant)]"
+            className="aspect-[4/3] w-full rounded-3xl object-cover shadow-[var(--shadow-luxe)]"
           />
           <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-              Our story
-            </h2>
+            <p className="luxe-eyebrow">Where we started</p>
+            <h2 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">Our story</h2>
             <div className="mt-6 space-y-5 text-sm leading-relaxed text-muted-foreground sm:text-base">
               <p>
                 divieight began with a simple observation: fractional ownership has existed for
@@ -115,20 +115,17 @@ function AboutPage() {
         </div>
       </section>
 
-      <section className="bg-secondary/30 py-16">
+      <section className="bg-sand py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-            Why divieight
-          </h2>
+          <p className="luxe-eyebrow">What sets us apart</p>
+          <h2 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">Why divieight</h2>
           <div className="mt-10 grid gap-6 sm:grid-cols-2">
             {values.map(({ icon: Icon, title, body }) => (
-              <div key={title} className="rounded-xl border border-border bg-card p-6 shadow-sm">
-                <div className="flex h-10 w-10 items-center justify-center rounded-md bg-secondary text-accent">
+              <div key={title} className="luxe-card p-8">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-accent">
                   <Icon className="h-5 w-5" />
                 </div>
-                <h3 className="mt-4 font-display text-base font-semibold text-foreground">
-                  {title}
-                </h3>
+                <h3 className="mt-6 font-display text-lg font-semibold text-foreground">{title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
               </div>
             ))}
@@ -136,45 +133,42 @@ function AboutPage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:px-8">
         <img
           src={teamImg}
           alt="divieight advisors reviewing a co-ownership agreement"
           loading="lazy"
           width={1280}
           height={960}
-          className="mb-12 h-56 w-full rounded-2xl object-cover object-center shadow-sm sm:h-72"
+          className="mb-16 h-56 w-full rounded-3xl object-cover object-center shadow-[var(--shadow-luxe)] sm:h-80"
         />
-        <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
-          The team
-        </h2>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="luxe-eyebrow">The people</p>
+        <h2 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">The team</h2>
+        <p className="mt-4 text-base text-muted-foreground">
           A small group from real estate, fintech, and compliance backgrounds.
         </p>
         <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {team.map((m) => (
             <div
               key={m.name}
-              className="rounded-xl border border-border bg-card p-6 text-center shadow-sm"
+              className="luxe-card p-8 text-center"
             >
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-secondary font-display text-lg font-semibold text-accent">
+              <div className="luxe-title mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-ink text-2xl text-gold">
                 {m.initials}
               </div>
-              <p className="mt-4 font-display text-sm font-semibold text-foreground">{m.name}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{m.role}</p>
+              <p className="mt-5 font-display text-base font-semibold text-foreground">{m.name}</p>
+              <p className="mt-1 text-xs uppercase tracking-[0.14em] text-muted-foreground">{m.role}</p>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="border-t border-border/60 bg-secondary/30 py-14">
+      <section className="bg-ink py-20 text-ink-foreground">
         <div className="mx-auto max-w-3xl px-4 text-center sm:px-6 lg:px-8">
-          <h2 className="font-display text-xl font-semibold text-foreground sm:text-2xl">
-            Have a question for us?
-          </h2>
+          <h2 className="luxe-title text-3xl text-white sm:text-4xl">Have a question for us?</h2>
           <Link
             to="/contact"
-            className="mt-6 inline-flex items-center gap-2 rounded-md bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-[var(--shadow-elegant)] transition-transform hover:-translate-y-0.5"
+            className="mt-8 inline-flex items-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-ink transition-transform hover:-translate-y-0.5"
           >
             Get in touch
             <ArrowRight className="h-4 w-4" />

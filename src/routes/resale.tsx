@@ -41,8 +41,9 @@ function ResalePage() {
   const listings = data?.listings ?? [];
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-      <h1 className="font-display text-2xl font-semibold text-foreground sm:text-3xl">Resale shares</h1>
-      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+      <p className="luxe-eyebrow">Second chance</p>
+      <h1 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">Resale shares</h1>
+      <p className="mt-4 max-w-3xl text-base text-muted-foreground">
         Shares here have already been offered to the home's co-owners. Express interest and divieight will contact you. A purchase can only be set up for a buyer who has a Golden Ticket; otherwise finish onboarding first.
       </p>
       <div className="mt-6">

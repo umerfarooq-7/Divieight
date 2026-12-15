@@ -227,13 +227,12 @@ function MarketplacePage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+      <header className="flex flex-wrap items-end justify-between gap-6 border-b border-border pb-10">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-            Browse fractional homes
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+          <p className="luxe-eyebrow">The collection</p>
+          <h1 className="luxe-title mt-4 text-4xl text-foreground sm:text-5xl">Browse fractional homes</h1>
+          <p className="mt-4 max-w-2xl text-base text-muted-foreground">
             Open discovery — every live divieight listing, sold in eight equal 1/8th shares. No
             account needed to look around.
           </p>
@@ -244,7 +243,7 @@ function MarketplacePage() {
             onClick={() => setView("grid")}
             className={cn(
               "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
-              view === "grid" ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+              view === "grid" ? "bg-ink text-ink-foreground" : "text-muted-foreground",
             )}
           >
             <LayoutGrid className="h-4 w-4" /> Grid
@@ -254,7 +253,7 @@ function MarketplacePage() {
             onClick={() => setView("map")}
             className={cn(
               "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
-              view === "map" ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+              view === "map" ? "bg-ink text-ink-foreground" : "text-muted-foreground",
             )}
           >
             <MapIcon className="h-4 w-4" /> Map
@@ -263,7 +262,7 @@ function MarketplacePage() {
       </header>
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm">
+        <aside className="h-fit rounded-2xl border border-border bg-card p-6 shadow-sm">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <SlidersHorizontal className="h-4 w-4 text-accent" /> Filters
           </div>
@@ -453,7 +452,7 @@ function PropertyCard({
   return (
     <article
       className={cn(
-        "group relative overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-shadow hover:shadow-md",
+        "luxe-card group relative overflow-hidden",
         incompatible && "opacity-60 grayscale",
       )}
     >
@@ -463,7 +462,7 @@ function PropertyCard({
             src={p.photo}
             alt={`${p.address}, ${p.city}, ${p.state}`}
             loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
@@ -487,23 +486,23 @@ function PropertyCard({
               {USAGE_LABELS[p.usage_tag] ?? p.usage_tag}
             </span>
           ) : null}
-          <span className="rounded-full bg-primary/90 px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm backdrop-blur">
+          <span className="rounded-full bg-ink/90 px-2.5 py-1 text-[11px] font-medium text-ink-foreground shadow-sm backdrop-blur">
             {p.exit_type === "hybrid_exit" ? "Hybrid Exit" : "Full Exit"}
           </span>
         </div>
       </div>
 
-      <div className="p-5">
-        <h2 className="font-display text-base font-semibold text-foreground">{p.address}</h2>
+      <div className="p-6">
+        <h2 className="font-display text-lg font-semibold text-foreground">{p.address}</h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
           {p.city}, {p.state} {p.zip}
         </p>
 
-        <p className="mt-3 text-lg font-semibold text-foreground">
-          {money(perShare)}
-          <span className="ml-1 text-xs font-normal text-muted-foreground">per 1/8th share</span>
+        <p className="mt-4 flex items-baseline justify-between gap-3 border-t border-border pt-4">
+          <span className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Per 1/8th share</span>
+          <span className="luxe-title text-2xl text-foreground">{money(perShare)}</span>
         </p>
-        <p className="text-xs text-muted-foreground">
+        <p className="mt-1 text-right text-xs text-muted-foreground">
           {[
             p.bedrooms != null ? `${p.bedrooms} bd` : null,
             p.bathrooms != null ? `${p.bathrooms} ba` : null,
@@ -532,7 +531,7 @@ function PropertyCard({
         <Link
           to="/properties/$id"
           params={{ id: p.id }}
-          className="mt-4 inline-block text-sm font-medium text-accent underline-offset-4 hover:underline"
+          className="mt-5 inline-flex w-full items-center justify-center rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-accent"
         >
           View details →
         </Link>
