@@ -51,7 +51,7 @@ export function AgentActionItems() {
   const [busy, setBusy] = useState(false);
   const loadOffers = useServerFn(listPropertyAssignmentOffers);
   const respondOffer = useServerFn(respondToPropertyAssignment);
-  const [offers, setOffers] = useState<Array<{ requestId: string; propertyLabel: string }>>([]);
+  const [offers, setOffers] = useState<Array<{ requestId: string; propertyLabel: string; chosenByBuyer?: boolean }>>([]);
   const loadDiligence = useServerFn(getAgentDiligenceTasks);
   const loadAuthorizations = useServerFn(listAgentAuthorizations);
   const [diligence, setDiligence] = useState<DiligenceTodo[]>([]);
@@ -272,7 +272,9 @@ export function AgentActionItems() {
         {offers.map((o) => (
           <li key={o.requestId} className="rounded-lg border border-border bg-card p-4">
             <p className="text-sm font-medium text-foreground">
-              divieight assigned you as Resident Agent for a buyer on one property
+              {o.chosenByBuyer
+                ? "A buyer chose you as their Resident Agent on one property. They cannot reserve until you accept."
+                : "divieight assigned you as Resident Agent for a buyer on one property"}
             </p>
             <p className="mt-1 break-words text-xs text-muted-foreground">{o.propertyLabel}</p>
             <div className="mt-3 flex flex-wrap gap-2">

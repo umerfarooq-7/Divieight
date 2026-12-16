@@ -33,7 +33,7 @@ export interface DesignationState {
   designationExpired: boolean;
   tetheredAgentName: string | null;
   /** The buyer asked divieight to choose; null for self-selected accounts. */
-  platformAssignment: { requestId: string; status: string; agentName: string | null } | null;
+  platformAssignment: { requestId: string; status: string; agentName: string | null; chosenByBuyer?: boolean } | null;
 }
 
 export interface DesignationRequest {

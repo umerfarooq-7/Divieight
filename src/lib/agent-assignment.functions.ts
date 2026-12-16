@@ -98,7 +98,7 @@ export const listPropertyAssignmentOffers = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const db = await adminDb();
     const agentId = await agentIdFor(db, context.userId);
-    if (!agentId) return [] as Array<{ requestId: string; propertyLabel: string }>;
+    if (!agentId) return [] as Array<{ requestId: string; propertyLabel: string; chosenByBuyer: boolean }>;
     return (await server()).listPropertyOffers(db, agentId);
   });
 

@@ -28,7 +28,7 @@ export interface ReservationEligibility {
   existingShares: number;
   composition: PodComposition | null;
   /** Present with reason "awaiting_platform_assignment". */
-  platformAssignment?: { requestId: string; status: string; agentName: string | null } | null;
+  platformAssignment?: { requestId: string; status: string; agentName: string | null; chosenByBuyer?: boolean } | null;
   /** When the account has a co-buyer: whether this share can be bought with them. Null otherwise. */
   coBuyer?: CoBuyerChoice | null;
 }

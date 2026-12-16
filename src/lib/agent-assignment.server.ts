@@ -138,6 +138,17 @@ async function agentNameOf(db: Db, agentId: string | null): Promise<string | nul
   return (data?.full_name as string | null) ?? null;
 }
 
+/**
+ * True when the buyer named this agent themselves (for one property) instead of asking divieight to choose. No separate column: the request's
+ * assigned_by is then the buyer's own login, where a divieight assignment carries the admin's.
+ */
+export async function chosenByBuyer(db: Db, request: AgentAssignmentRequest): Promise<boolean> {
+  const by = (request as { assigned_by?: string | null }).assigned_by ?? null;
+  if (!by || !request.property_id) return false;
+  const { data } = await db.from("buyer_accounts").select("auth_user_id").eq("id", request.buyer_account_id).maybeSingle();
+  return Boolean(data?.auth_user_id) && data.auth_user_id === by;
+}
+
 /** What the buyer sees about an open request. No agent is named until one is assigned. */
 export async function assignmentView(db: Db, request: AgentAssignmentRequest | null) {
   if (!request) return null;
@@ -145,6 +156,7 @@ export async function assignmentView(db: Db, request: AgentAssignmentRequest | n
     requestId: request.id,
     status: request.status,
     agentName: request.status === "assigned" ? await agentNameOf(db, request.assigned_agent_id) : null,
+    chosenByBuyer: request.status === "assigned" ? await chosenByBuyer(db, request) : false,
   };
 }
 
@@ -221,6 +233,50 @@ export async function requestPlatformAssignment(
     property_id: propertyId,
   });
   await notifyAdmins(db, "A buyer asked divieight to choose an agent", "A Buyer Account is waiting for an agent assignment.");
+  return data as AgentAssignmentRequest;
+}
+
+/**
+ * The buyer names their own agent for one property (their usual agent holds that listing). Nothing is assigned yet: the agent is asked, and the buyer
+ * can reserve only once that agent accepts. A decline sends the buyer back to choose again.
+ */
+export async function requestChosenAgent(
+  db: Db,
+  params: { actorId: string; buyerAccountId: string; propertyId: string; agentId: string; replacedAgentId: string | null; referralPreserved: boolean },
+): Promise<AgentAssignmentRequest> {
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from("agent_assignment_requests")
+    .insert({
+      buyer_account_id: params.buyerAccountId,
+      property_id: params.propertyId,
+      status: "assigned",
+      assigned_agent_id: params.agentId,
+      assigned_by: params.actorId,
+      assigned_at: now,
+      replaced_agent_id: params.replacedAgentId,
+      referral_preserved: params.referralPreserved,
+      requested_at: now,
+    })
+    .select("*")
+    .maybeSingle();
+  if (error || !data) throw new Error(MISSING_SCHEMA);
+
+  const property = await propertyFor(db, params.propertyId);
+  const { data: agent } = await db.from("agents").select("auth_user_id").eq("id", params.agentId).maybeSingle();
+  if (agent?.auth_user_id) {
+    await db.from("notifications").insert({
+      seller_id: agent.auth_user_id,
+      message: `A buyer chose you as their Resident Agent${property ? ` on ${labelOf(property)}` : ""}. Accept or decline.`,
+      type: "designation",
+    });
+  }
+  await audit(db, params.actorId, "buyer", "buyer.property_agent_requested", params.buyerAccountId, {
+    request_id: data.id,
+    property_id: params.propertyId,
+    agent_id: params.agentId,
+    chosen_by: "buyer",
+  });
   return data as AgentAssignmentRequest;
 }
 
@@ -483,11 +539,11 @@ export async function listPropertyOffers(db: Db, agentId: string) {
     .eq("assigned_agent_id", agentId)
     .eq("status", "assigned");
   if (error) return [];
-  const out: Array<{ requestId: string; propertyLabel: string }> = [];
+  const out: Array<{ requestId: string; propertyLabel: string; chosenByBuyer: boolean }> = [];
   for (const r of (data ?? []) as AgentAssignmentRequest[]) {
     if (!r.property_id) continue; // account-level offers appear as designation requests
     const property = await propertyFor(db, r.property_id);
-    out.push({ requestId: r.id, propertyLabel: property ? labelOf(property) : "A property" });
+    out.push({ requestId: r.id, propertyLabel: property ? labelOf(property) : "A property", chosenByBuyer: await chosenByBuyer(db, r) });
   }
   return out;
 }
@@ -502,8 +558,29 @@ export async function respondToPropertyOffer(
   if (!request || !request.property_id || request.status !== "assigned" || request.assigned_agent_id !== params.agentId)
     return { error: "This assignment is no longer available." };
 
+  const byBuyer = await chosenByBuyer(db, request);
   if (!params.accept) {
-    await returnToPending(db, request, { actorId: params.actorId, reason: "declined" });
+    if (!byBuyer) {
+      await returnToPending(db, request, { actorId: params.actorId, reason: "declined" });
+      return {};
+    }
+    // The buyer picked this agent themselves: it does not go to divieight's queue. The request ends and the buyer chooses again.
+    const now = new Date().toISOString();
+    await db.from("agent_assignment_requests").update({ status: "cancelled", responded_at: now, updated_at: now }).eq("id", request.id);
+    const recipient = await buyerRecipient(db, request.buyer_account_id);
+    if (recipient) {
+      await deliver(db as never, recipient, {
+        subject: "Your chosen agent declined",
+        message: `${(await agentNameOf(db, params.agentId)) ?? "The agent you chose"} declined to represent you on this property. Choose a different agent, or let divieight choose one, to reserve your share.`,
+        link: `/reserve/${request.property_id}`,
+        type: "agent_assignment",
+      });
+    }
+    await audit(db, params.actorId, "agent", "buyer.property_agent_request_declined", request.buyer_account_id, {
+      request_id: request.id,
+      property_id: request.property_id,
+      agent_id: params.agentId,
+    });
     return {};
   }
 
@@ -557,7 +634,7 @@ export async function respondToPropertyOffer(
       replacedAgentId: request.replaced_agent_id,
       newAgentId: params.agentId,
       referralPreserved: request.referral_preserved,
-      chosenBy: "platform",
+      chosenBy: byBuyer ? "buyer" : "platform",
     });
   }
   return {};

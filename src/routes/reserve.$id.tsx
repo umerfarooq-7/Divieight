@@ -131,7 +131,11 @@ function ReservePage() {
     }
     if (!result.ok && result.reason === "awaiting_platform_assignment") {
       setConflict(null);
-      toast.success("Request sent", { description: "We'll notify you as soon as your agent is assigned." });
+      toast.success("Request sent", {
+        description: agent?.replacementAgentId
+          ? "Your agent has been asked. You can reserve your share as soon as they accept."
+          : "We'll notify you as soon as your agent is assigned.",
+      });
       void refetch();
       return;
     }
@@ -274,9 +278,15 @@ function ReservePage() {
       ) : blocked ? (
         <Notice
           tone={blocked === "already_reserved" ? "ok" : "warn"}
-          title={RESERVATION_BLOCK_COPY[blocked].title}
+          title={
+            blocked === "awaiting_platform_assignment" && eligibility?.platformAssignment?.chosenByBuyer
+              ? "Waiting for your agent to accept"
+              : RESERVATION_BLOCK_COPY[blocked].title
+          }
           body={
-            blocked === "awaiting_platform_assignment" && eligibility?.platformAssignment?.agentName
+            blocked === "awaiting_platform_assignment" && eligibility?.platformAssignment?.chosenByBuyer
+              ? `You chose ${eligibility.platformAssignment.agentName ?? "an agent"} for this property. You can reserve your share as soon as they accept. Nothing is reserved until then.`
+              : blocked === "awaiting_platform_assignment" && eligibility?.platformAssignment?.agentName
               ? `divieight assigned ${eligibility.platformAssignment.agentName} as your agent. You can finish your reservation as soon as they accept.`
               : RESERVATION_BLOCK_COPY[blocked].body
           }
@@ -293,7 +303,7 @@ function ReservePage() {
                 }}
                 className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground"
               >
-                Choose my own agent instead
+                {eligibility?.platformAssignment?.chosenByBuyer ? "Choose a different agent" : "Choose my own agent instead"}
               </button>
             ) : blocked === "not_liquidity_verified" ? (
               <Link
@@ -477,7 +487,7 @@ function AgentChangeStep({
       {conflict.referring_agent_id_same ? (
         <p className="mt-2 text-sm text-muted-foreground">Your original agent keeps their referral share.</p>
       ) : null}
-      <p className="mt-2 text-xs text-muted-foreground">Nothing is reserved until you confirm an agent below.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Nothing is reserved until the agent you choose accepts.</p>
 
       <AgentChoice mode={mode} onChange={setMode} />
 
@@ -527,7 +537,7 @@ function AgentChangeStep({
                 onClick={() => onChoose(a.id)}
                 className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-60"
               >
-                {submitting ? "Reserving…" : "Use this agent & reserve"}
+                {submitting ? "Sending…" : "Ask this agent"}
               </button>
             </li>
           ))}

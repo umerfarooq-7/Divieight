@@ -169,6 +169,7 @@ export const createReservation = createServerFn({ method: "POST" })
     if (conflict) {
       const assignment = await import("@/lib/agent-assignment.server");
       const openRequest = await assignment.openAssignmentRequest(adminDb as never, buyer.id, data.propertyId);
+      // Waiting on an agent (one divieight assigned, or one the buyer named): nothing is reserved until that agent accepts.
       if (openRequest && !data.replacementAgentId) return { ...fail("awaiting_platform_assignment"), conflict };
 
       const resolving = Boolean(data.replacementAgentId) || data.autoAssignAgent;
@@ -206,38 +207,23 @@ export const createReservation = createServerFn({ method: "POST" })
       const problem = await propertyAgent.replacementAgentProblem(adminDb as never, newAgentId, conflict.conflicting_agent_id);
       if (problem) return { ...fail("invalid_replacement_agent"), conflict, message: problem };
 
-      // One transaction: the per-property agent and the reservation together.
-      const { data: reservationId, error: rpcError } = await (supabase as any).rpc("reserve_share_with_agent", {
-        p_property_id: data.propertyId,
-        p_resident_agent_id: newAgentId,
-        p_replaced_agent_id: conflict.conflicting_agent_id,
-        p_referral_preserved: conflict.referring_agent_id_same,
-      });
-      if (rpcError || !reservationId) return { ...fail("error"), message: rpcError?.message ?? null };
-      inserted = { id: String(reservationId) };
-      // They chose their own agent after asking divieight: the request is over.
-      if (openRequest)
-        await assignment.cancelPlatformAssignment(adminDb as never, {
+      // The buyer named their own agent for this property. That agent is asked first: no agent is assigned and nothing is reserved
+      // until they accept. A request they sent earlier (to divieight, or to another agent) is replaced by this one.
+      try {
+        if (openRequest)
+          await assignment.cancelPlatformAssignment(adminDb as never, { actorId: userId, buyerAccountId: buyer.id, requestId: openRequest.id });
+        await assignment.requestChosenAgent(adminDb as never, {
           actorId: userId,
           buyerAccountId: buyer.id,
-          requestId: openRequest.id,
+          propertyId: data.propertyId,
+          agentId: newAgentId,
+          replacedAgentId: conflict.conflicting_agent_id,
+          referralPreserved: conflict.referring_agent_id_same,
         });
-      const { data: newAgent } = await (adminDb as any).from("agents").select("full_name").eq("id", newAgentId).maybeSingle();
-      agentChange = {
-        newAgentId,
-        newAgentName: newAgent?.full_name ?? null,
-        referralPreserved: conflict.referring_agent_id_same,
-      };
-      await propertyAgent.announcePropertyAgentChange(adminDb as never, {
-        actorId: userId,
-        buyerAccountId: buyer.id,
-        propertyId: data.propertyId,
-        reservationId: inserted.id,
-        replacedAgentId: conflict.conflicting_agent_id,
-        newAgentId,
-        referralPreserved: conflict.referring_agent_id_same,
-        chosenBy: "buyer",
-      });
+      } catch (e) {
+        return { ...fail("error"), message: e instanceof Error ? e.message : null };
+      }
+      return { ...fail("awaiting_platform_assignment"), conflict };
     } else {
       const { data: row, error } = await supabase
         .from("pod_reservations")

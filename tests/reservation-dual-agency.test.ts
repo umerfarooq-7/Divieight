@@ -32,7 +32,8 @@ vi.mock("@/lib/pod.server", () => ({
   },
 }));
 
-import { createReservation } from "@/lib/reservations.functions";
+import { checkReservationEligibility, createReservation } from "@/lib/reservations.functions";
+import { listAgentAssignments, listPropertyAssignmentOffers, respondToPropertyAssignment } from "@/lib/agent-assignment.functions";
 import { effectiveAgentId, withPropertyAgents } from "@/lib/property-agent.server";
 import { getAgentDiligenceTasks, placeDiligenceDocument } from "@/lib/due-diligence.functions";
 import { generateAndTransmit, latestSourceOfTruth } from "@/lib/settlement.server";
@@ -47,7 +48,9 @@ function seed() {
   db().seed("properties", [
     { id: B, address: "9 Listing Ln", city: "Cody", state: "WY", zip: "82414", seller_id: IDS.seller, listing_status: "forming", listing_agent_id: IDS.ra, exit_type: "full_exit" },
   ]);
-  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { tether_status: "tethered" });
+  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { tether_status: "tethered", liquidity_verified: true });
+  // The agent the buyer will name: active, so they can accept.
+  Object.assign(db().table("agents").find((a) => a.id === IDS.ra2)!, { onboarding_status: "complete", license_verified: true });
   // The RPC runs inside Postgres; mirror property-agent.sql here.
   db().rpcResults.reserve_share_with_agent = (a: {
     p_property_id: string;
@@ -78,6 +81,14 @@ const reserveB = (extra: Record<string, unknown> = {}) => {
   as(USERS.b1);
   return createReservation({ data: { propertyId: B, ...extra } });
 };
+const requests = () => db().table("agent_assignment_requests");
+/** The buyer names RA2 for property B, RA2 answers, and (on a yes) the buyer reserves. */
+async function chooseRa2(accept = true) {
+  const asked = await reserveB({ replacementAgentId: IDS.ra2 });
+  as(USERS.ra2);
+  const answer = await respondToPropertyAssignment({ data: { requestId: requests().at(-1)!.id, accept } });
+  return { asked, answer, reserved: accept ? await reserveB() : null };
+}
 const reservationsOn = (pid: string) =>
   db().table("pod_reservations").filter((r) => r.property_id === pid && r.buyer_account_id === IDS.b1);
 
@@ -96,10 +107,47 @@ describe("reservation-time dual-agency checkpoint", () => {
     expect(log.metadata).toMatchObject({ detection_point: "reservation", agent_id: IDS.ra, property_id: B });
   });
 
-  it("(2) choosing a new agent finalizes with a per-property tether; the other property keeps RA", async () => {
+  it("(2a) choosing a new agent only asks them: no agent is assigned and nothing is reserved until they accept", async () => {
     seed();
     const r = await reserveB({ replacementAgentId: IDS.ra2 });
-    expect(r).toMatchObject({ ok: true, agentChange: { newAgentId: IDS.ra2, newAgentName: "Rory Resident", referralPreserved: false } });
+    expect(r).toMatchObject({ ok: false, reason: "awaiting_platform_assignment" });
+    expect(reservationsOn(B)).toEqual([]);
+    expect(db().table("property_agent_overrides")).toEqual([]);
+    expect(await effectiveAgentId(db(), IDS.b1, B)).toBe(IDS.ra);
+    expect(requests()[0]).toMatchObject({ property_id: B, status: "assigned", assigned_agent_id: IDS.ra2, assigned_by: USERS.b1, replaced_agent_id: IDS.ra });
+    // Trying again changes nothing, and the reserve screen says who it is waiting on.
+    expect(await reserveB()).toMatchObject({ ok: false, reason: "awaiting_platform_assignment" });
+    expect(await checkReservationEligibility({ data: { propertyId: B } })).toMatchObject({
+      ok: false,
+      reason: "awaiting_platform_assignment",
+      platformAssignment: { agentName: "Rory Resident", chosenByBuyer: true },
+    });
+    expect(reservationsOn(B)).toEqual([]);
+    // The agent is asked, in their own portal.
+    expect(db().notificationsFor(USERS.ra2).at(-1)!.message).toContain("chose you");
+    as(USERS.ra2);
+    expect(await listPropertyAssignmentOffers({})).toEqual([{ requestId: requests()[0]!.id, propertyLabel: "9 Listing Ln, Cody, WY", chosenByBuyer: true }]);
+  });
+
+  it("(2b) a decline ends the request: nothing reserved, the buyer is told, and it never reaches divieight's queue", async () => {
+    seed();
+    const { answer } = await chooseRa2(false);
+    expect(answer).toEqual({});
+    expect(requests()[0]!.status).toBe("cancelled");
+    expect(db().table("property_agent_overrides")).toEqual([]);
+    expect(reservationsOn(B)).toEqual([]);
+    expect(db().notificationsFor(USERS.b1).at(-1)!.message).toContain("declined");
+    as(USERS.admin);
+    expect((await listAgentAssignments()).rows).toEqual([]);
+    // Back to choosing: the conflict is shown again.
+    expect(await reserveB()).toMatchObject({ ok: false, reason: "dual_agency_conflict" });
+  });
+
+  it("(2) once the chosen agent accepts, the buyer reserves with a per-property tether; the other property keeps RA", async () => {
+    seed();
+    const { asked, reserved } = await chooseRa2();
+    expect(asked).toMatchObject({ ok: false, reason: "awaiting_platform_assignment" });
+    expect(reserved).toMatchObject({ ok: true, reason: "ok" });
     expect(reservationsOn(B)).toHaveLength(1);
 
     expect(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.tethered_resident_agent_id).toBe(IDS.ra);
@@ -109,8 +157,8 @@ describe("reservation-time dual-agency checkpoint", () => {
     // Notices: old agent, new agent, admin — and the audit entry.
     expect(db().notificationsFor(USERS.ra).at(-1)!.message).toContain("Your representation on their other properties is unchanged");
     expect(db().notificationsFor(USERS.ra).at(-1)!.message).not.toContain("b1@test.local");
-    expect(db().notificationsFor(USERS.ra2).at(-1)!.message).toContain("9 Listing Ln");
-    expect(db().notificationsFor(USERS.admin).at(-1)!.message).toContain("per-property Resident Agent");
+    expect(db().notificationsFor(USERS.ra2).some((n) => n.message.includes("9 Listing Ln"))).toBe(true);
+    expect(db().notificationsFor(USERS.admin).some((n) => n.message.includes("per-property Resident Agent"))).toBe(true);
     expect(db().audits("buyer.property_agent_assigned")[0]!.metadata).toMatchObject({
       replaced_agent_id: IDS.ra,
       resident_agent_id: IDS.ra2,
@@ -120,7 +168,7 @@ describe("reservation-time dual-agency checkpoint", () => {
 
   it("the new agent does B's DD work; the old agent keeps A's and never sees B's", async () => {
     seed();
-    await reserveB({ replacementAgentId: IDS.ra2 });
+    await chooseRa2();
     as(USERS.admin);
     await placeDiligenceDocument({ data: { propertyId: B, documentTitle: "hoa-B", category: "hoa", fileUrl: "b.pdf", contentHash: "hb" } });
     await placeDiligenceDocument({ data: { propertyId: IDS.property, documentTitle: "hoa-A", category: "hoa", fileUrl: "a.pdf", contentHash: "ha" } });
@@ -139,8 +187,8 @@ describe("reservation-time dual-agency checkpoint", () => {
     db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.referring_agent_id = IDS.ra;
     const r = await reserveB();
     expect(r.conflict?.referring_agent_id_same).toBe(true);
-    const done = await reserveB({ replacementAgentId: IDS.ra2 });
-    expect(done.agentChange?.referralPreserved).toBe(true);
+    const done = await chooseRa2();
+    expect(done.reserved).toMatchObject({ ok: true });
     expect(db().table("property_agent_overrides")[0]).toMatchObject({ replaced_agent_id: IDS.ra, referral_preserved: true });
     expect(db().notificationsFor(USERS.ra).at(-1)!.message).toContain("You keep your referral share");
   });
@@ -166,7 +214,7 @@ describe("reservation-time dual-agency checkpoint", () => {
 
   it("withPropertyAgents rewrites only the overridden property", async () => {
     seed();
-    await reserveB({ replacementAgentId: IDS.ra2 });
+    await chooseRa2();
     const row = { id: IDS.b1, tethered_resident_agent_id: IDS.ra };
     expect((await withPropertyAgents(db(), B, [row]))[0]!.tethered_resident_agent_id).toBe(IDS.ra2);
     expect((await withPropertyAgents(db(), IDS.property, [row]))[0]!.tethered_resident_agent_id).toBe(IDS.ra);

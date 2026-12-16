@@ -267,7 +267,7 @@ describe("one-property request (the buyer's agent holds this listing)", () => {
     await assign(row!.id, IDS.ra2);
     expect(await reserveB()).toMatchObject({ ok: false, reason: "awaiting_platform_assignment" });
     as(USERS.ra2);
-    expect(await listPropertyAssignmentOffers({})).toEqual([{ requestId: row!.id, propertyLabel: "9 Listing Ln, Cody, WY" }]);
+    expect(await listPropertyAssignmentOffers({})).toEqual([{ requestId: row!.id, propertyLabel: "9 Listing Ln, Cody, WY", chosenByBuyer: false }]);
     expect(await respondToPropertyAssignment({ data: { requestId: row!.id, accept: true } })).toEqual({});
 
     expect(requests()[0]!.status).toBe("accepted");
