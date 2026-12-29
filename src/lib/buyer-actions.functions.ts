@@ -237,11 +237,8 @@ export const getBuyerActionItems = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<BuyerActionsPayload> => {
     const db = await adminDb();
-    const { data: buyer } = await db
-      .from("buyer_accounts")
-      .select("id")
-      .eq("auth_user_id", context.claims?.sub as string)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const buyer = await buyerAccountByLogin<{ id: string }>(db, context.claims?.sub as string, "id");
     if (!buyer) return { actions: [], progress: {} };
     return buyerActionItems(db, buyer.id);
   });

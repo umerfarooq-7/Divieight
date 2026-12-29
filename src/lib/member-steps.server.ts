@@ -6,7 +6,6 @@
  */
 import { BLOCK1_VERSION, BLOCK2_VERSION, block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
 import { requireActingMember, type RequestContext } from "@/lib/account-members.server";
-import { isCoBuyer } from "@/lib/account-members";
 import { legalNamesMatch } from "@/lib/eligibility-declaration";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { recordAuthorityUse, resolveAuthority } from "@/lib/member-authority.server";
@@ -20,10 +19,10 @@ export const SIGNATURE_MISMATCH = "The signature must be this member's full lega
 
 const nameOf = (m: { full_name: string | null; role: string }) => m.full_name?.trim() || (m.role === "primary" ? "the account holder" : "the second member");
 
-/** Active members the account itself waits on: everyone but a co-buyer (who does their own steps). */
-async function activeMembers(db: Db, accountId: string, extraIds: string[] = []) {
+/** Everyone active on the account: each person consents and signs for themselves. */
+async function activeMembers(db: Db, accountId: string) {
   const { data } = await db.from("account_members").select("*").eq("buyer_account_id", accountId).eq("status", "active");
-  return ((data ?? []) as Array<{ id: string; full_name: string | null; role: string; auth_user_id?: string | null; invite_token_hash?: string | null }>).filter((m) => !isCoBuyer(m) || extraIds.includes(m.id));
+  return (data ?? []) as Array<{ id: string; full_name: string | null; role: string }>;
 }
 
 async function audit(db: Db, userId: string, action: string, accountId: string, metadata: Record<string, unknown>) {
@@ -67,9 +66,12 @@ export async function acceptAuthorization(db: Db, params: { userId: string; acti
 }
 
 /** Names of active members who haven't accepted this block yet. */
-export async function waitingOnBlock(db: Db, accountId: string, block: AuthorizationBlock, extraIds: string[] = []): Promise<string[]> {
+export async function waitingOnBlock(db: Db, accountId: string, block: AuthorizationBlock): Promise<string[]> {
+  return waitingAmong(db, accountId, block, await activeMembers(db, accountId));
+}
+
+async function waitingAmong(db: Db, accountId: string, block: AuthorizationBlock, members: Array<{ id: string; full_name: string | null; role: string }>): Promise<string[]> {
   const spec = BLOCKS[block];
-  const members = await activeMembers(db, accountId, extraIds);
   const { data } = await db.from(spec.table).select("account_member_id").eq("buyer_account_id", accountId).eq("text_version", spec.version);
   const done = new Set(((data ?? []) as Array<{ account_member_id: string }>).map((r) => r.account_member_id));
   return members.filter((m) => !done.has(m.id)).map(nameOf);
@@ -86,13 +88,11 @@ export async function authorizationState(db: Db, params: { userId: string; actin
 }
 
 /** Entity Genesis Stage 2 gate: every active member of every buyer account given has accepted Block 2. */
-export async function block2MissingFor(db: Db, accountIds: string[]): Promise<string[]> {
+export async function block2MissingFor(db: Db, accountIds: string[], propertyId: string | null = null): Promise<string[]> {
+  const { membersForProperty } = await import("@/lib/property-members.server");
   const missing: string[] = [];
   for (const id of accountIds) {
-    // A co-buyer counts here once they are on a share of this account.
-    const { data: onShares } = await db.from("reservation_co_members").select("account_member_id").eq("buyer_account_id", id);
-    const extra = ((onShares ?? []) as Array<{ account_member_id: string }>).map((r) => r.account_member_id);
-    missing.push(...(await waitingOnBlock(db, id, "block2", extra)));
+    missing.push(...(await waitingAmong(db, id, "block2", await membersForProperty<{ id: string; full_name: string | null; role: string }>(db, id, propertyId))));
   }
   return missing;
 }

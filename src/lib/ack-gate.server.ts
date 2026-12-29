@@ -36,7 +36,7 @@ export async function acknowledgmentGate(db: Db, propertyId: string, buyerAccoun
   const { data: docRows } = await db.from("due_diligence_inventory").select("*").eq("property_id", propertyId);
   const docs = ((docRows ?? []) as GateDoc[]).sort((a, b) => a.placed_at.localeCompare(b.placed_at));
   const current = docs.filter((d) => d.required && !d.superseded_by);
-  // The account holder, and a co-buyer only on a share bought with them (property-members.server.ts).
+  // Every person on the account.
   const { membersForProperty } = await import("@/lib/property-members.server");
   const memberRows = await membersForProperty<{ id: string; full_name: string | null }>(db, buyerAccountId, propertyId);
   const members = memberRows.map((m) => ({ id: m.id, name: (m.full_name ?? "").trim() || `Member ${m.id.slice(0, 8)}` })).sort((a, b) => a.id.localeCompare(b.id));

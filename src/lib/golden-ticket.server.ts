@@ -2,8 +2,10 @@
  * Issues the Golden Ticket. Server only: it finds the account from the signed-in login and reads every step itself, so nothing the browser says counts.
  * The rule for who gets one is evaluateGoldenTicket (golden-ticket.ts).
  */
-import { accountOwn, loadMemberSteps, type MemberSteps } from "@/lib/account-rollup";
+import { loadMemberSteps, type MemberSteps } from "@/lib/account-rollup";
 import { evaluateGoldenTicket, type GoldenTicketStatus } from "@/lib/golden-ticket";
+
+import { accountPeople, buyerAccountByLogin } from "@/lib/property-members.server";
 
 type Db = { from: (t: string) => any };
 
@@ -11,11 +13,7 @@ export type GoldenTicketOutcome = GoldenTicketStatus & { issuedNow: boolean; iss
 
 /** Safe to call repeatedly: once a ticket is issued this only reports it. */
 export async function issueGoldenTicketIfEligible(db: Db, params: { userId: string }): Promise<GoldenTicketOutcome> {
-  const { data: account } = await db
-    .from("buyer_accounts")
-    .select("id, golden_ticket_issued, golden_ticket_issued_at, liquidity_verified, liquidity_status")
-    .eq("auth_user_id", params.userId)
-    .maybeSingle();
+  const account = await buyerAccountByLogin<{ id: string; golden_ticket_issued: boolean; golden_ticket_issued_at: string | null; liquidity_verified: boolean; liquidity_status: string }>(db, params.userId, "id, golden_ticket_issued, golden_ticket_issued_at, liquidity_verified, liquidity_status");
   if (!account) return { issued: false, eligible: false, missing: ["Buyer account not found"], issuedNow: false, issuedAt: null, members: [] };
 
   const members = await loadMemberSteps(db, account.id);
@@ -50,12 +48,14 @@ export async function issueGoldenTicketIfEligible(db: Db, params: { userId: stri
     entity_id: account.id,
     metadata: { issued_at: now },
   });
-  const { error: noticeError } = await db.from("notifications").insert({
-    seller_id: params.userId,
-    message: "Your Golden Ticket is issued — you're a Vetted Buyer with full marketplace access.",
-    type: "golden_ticket",
-  });
-  if (noticeError) console.error("[golden-ticket] notification failed", noticeError);
+  for (const person of await accountPeople(db, params.userId)) {
+    const { error: noticeError } = await db.from("notifications").insert({
+      seller_id: person.authUserId,
+      message: "Your Golden Ticket is issued — you're a Vetted Buyer with full marketplace access.",
+      type: "golden_ticket",
+    });
+    if (noticeError) console.error("[golden-ticket] notification failed", noticeError);
+  }
 
   // Resident Agent Selection Logic runs immediately after issuance.
   try {
@@ -88,7 +88,7 @@ export async function ticketsWithMissingSteps(db: Db): Promise<IncompleteTicket[
       rows.slice(i, i + 10).map(async (a) => {
         const members = await loadMemberSteps(db, a.id);
         const { missing } = evaluateGoldenTicket({ goldenTicketIssued: true, liquidityVerified: a.liquidity_verified, liquidityStatus: a.liquidity_status, members });
-        return { accountId: a.id, email: a.email || accountOwn(members)[0]?.name || a.id, issuedAt: a.golden_ticket_issued_at, missing };
+        return { accountId: a.id, email: a.email || members[0]?.name || a.id, issuedAt: a.golden_ticket_issued_at, missing };
       }),
     );
     out.push(...checked.filter((c) => c.missing.length > 0));

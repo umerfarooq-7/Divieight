@@ -162,9 +162,9 @@ describe("the vetting display is fed from eligibility results", () => {
     expect(accountVettingDisplay(["held"]).tone).not.toBe(accountVettingDisplay(["not_eligible"]).tone);
   });
 
-  it("the dashboard shows it from loadMemberSteps (the results), and the old status-string helpers are gone", () => {
+  it("the dashboard shows it from the results the server read, and the old status-string helpers are gone", () => {
     const page = readFileSync("src/routes/buyer.dashboard.tsx", "utf8");
-    expect(page).toContain("accountVettingDisplay((await loadMemberSteps(supabase, acct.id)).filter((s) => !s.coBuyer).map((s) => s.result))");
+    expect(page).toContain("accountVettingDisplay(steps.members.map((m) => (m.eligibility === \"pending\" ? null : m.eligibility)))");
     expect(page).not.toMatch(/function vettingLabel|function vettingTone|"Cleared"/);
   });
 });

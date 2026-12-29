@@ -169,7 +169,7 @@ async function loadResponses(db: Db, requestId: string): Promise<AuthorizationRe
   return (data ?? []) as AuthorizationResponseRow[];
 }
 
-/** The people who authorize for this account on this property: the holder, and a co-buyer only on a share bought with them. */
+/** The people who authorize for this account on this property: every person on it. */
 async function loadMembers(db: Db, buyerAccountId: string, propertyId?: string | null): Promise<AuthorizationMember[]> {
   const { membersForProperty } = await import("@/lib/property-members.server");
   return (await membersForProperty<AuthorizationMember>(db, buyerAccountId, propertyId)).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role }) as AuthorizationMember);

@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { ACCOUNT_PAGE_COLUMNS, type AccountForPage } from "@/lib/account-page";
 
 export interface BuyerAccountRow {
   id: string;
@@ -76,13 +77,10 @@ export function buyerRedirect(onboardingStatus: string): string {
   }
 }
 
-/**
- * The account the signed-in login belongs to, for the onboarding screens: the holder's own account, or (for a co-buyer) the few fields of the
- * account they are a limited member of. `coBuyer` tells the screen to leave account-level state alone.
- */
-export async function loadAccountForPage(userId: string): Promise<{ id: string; onboarding_status: string; priority_rank_timestamp: string | null; intent: string | null; primary_target_market: string | null; coBuyer: boolean } | null> {
-  const { data } = await supabase.from("buyer_accounts").select("id, onboarding_status, priority_rank_timestamp, intent, primary_target_market").eq("auth_user_id", userId).maybeSingle();
-  if (data) return { ...(data as { id: string; onboarding_status: string; priority_rank_timestamp: string | null; intent: string | null; primary_target_market: string | null }), coBuyer: false };
+/** The Buyer Account the signed-in login belongs to: the account holder's, or the one the person joined with their own login. */
+export async function loadAccountForPage(userId: string): Promise<AccountForPage | null> {
+  const { data } = await (supabase as any).from("buyer_accounts").select(ACCOUNT_PAGE_COLUMNS).eq("auth_user_id", userId).maybeSingle();
+  if (data) return { ...(data as Omit<AccountForPage, "coBuyer">), coBuyer: false };
   const { getMyAccountRowFn } = await import("@/lib/co-buyer-members.functions");
   return (await getMyAccountRowFn().catch(() => null)) ?? null;
 }

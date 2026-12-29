@@ -17,7 +17,7 @@ import { getMarketplaceProperty } from "@/lib/marketplace.functions";
 import { knownAmenities } from "@/lib/amenities";
 import { getPodComposition } from "@/lib/reservations.functions";
 import { PodCompositionPanel } from "@/components/PodCompositionPanel";
-import { getBuyerAccount } from "@/lib/buyer";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { logAudit } from "@/lib/audit";
@@ -109,25 +109,18 @@ function PropertyDetailPage() {
       return;
     }
     (async () => {
-      const account = await getBuyerAccount(user.id);
+      const account = await loadAccountForPage(user.id);
       if (cancelled || !account) return;
       setBuyerAccountId(account.id);
 
-      const [{ data: full }, { data: rows }] = await Promise.all([
-        supabase
-          .from("buyer_accounts")
-          .select("golden_ticket_issued")
-          .eq("id", account.id)
-          .maybeSingle(),
-        supabase
+      const { data: rows } = await supabase
           .from("wishlist")
           .select("id")
           .eq("buyer_account_id", account.id)
           .eq("property_id", id)
-          .limit(1),
-      ]);
+          .limit(1);
       if (cancelled) return;
-      setGoldenTicket(!!full?.golden_ticket_issued);
+      setGoldenTicket(account.golden_ticket_issued);
       setSaved((rows?.length ?? 0) > 0);
     })();
     return () => {

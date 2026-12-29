@@ -154,7 +154,8 @@ export const getOwnerLlc = createServerFn({ method: "GET" })
     const ownership = await loadOwnerProperty(db, context.userId, data.propertyId);
     if (ownership.access === "none") return { access: "none" };
 
-    const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", context.userId).maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const buyer = await buyerAccountByLogin<{ id: string }>(db, context.userId, "id");
     return {
       access: "owner",
       label: ownership.property.label,

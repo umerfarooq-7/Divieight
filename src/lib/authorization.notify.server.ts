@@ -16,6 +16,8 @@ export interface AuthorizationRecipient {
   authUserId: string | null;
   email: string | null;
   name?: string | null;
+  /** The caller names every login of the account itself: don't copy this notice to the other person. */
+  onlyThem?: boolean;
 }
 
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -53,21 +55,10 @@ async function emailSwitchedOff(db: Db, userId: string | null, type: string | un
   return data?.email_enabled === false;
 }
 
-/**
- * The emails of every active Account Member of the Buyer Account this login belongs to. Members have no logins of
- * their own, so a notice to the account has to reach each of them at their own address. Empty for anyone who isn't
- * a Buyer Account's login (agents, sellers, admins).
- */
+/** Every address on the Buyer Account this login belongs to: the account's own and each person's. Empty for anyone who isn't on one (agents, sellers, admins). */
 export async function memberEmailsFor(db: Db, authUserId: string | null | undefined): Promise<string[]> {
-  if (!authUserId) return [];
-  const { data: acct } = await db.from("buyer_accounts").select("id").eq("auth_user_id", authUserId).maybeSingle();
-  if (!acct) return [];
-  const { data } = await db.from("account_members").select("*").eq("buyer_account_id", (acct as { id: string }).id).eq("status", "active");
-  // A co-buyer has a login of their own and is told only what concerns the shares they are on (see deliver), never everything the account gets.
-  return ((data ?? []) as Array<{ email: string | null; role: string; auth_user_id?: string | null; invite_token_hash?: string | null }>)
-    .filter((m) => !(m.role === "member" && (m.auth_user_id || m.invite_token_hash)))
-    .map((m) => (m.email ?? "").trim())
-    .filter(Boolean);
+  const { accountPeople } = await import("@/lib/property-members.server");
+  return (await accountPeople(db, authUserId)).flatMap((p) => p.emails);
 }
 
 /** The addresses to write to, once each (case and spacing aside). */
@@ -84,7 +75,10 @@ export const uniqueEmails = (list: Array<string | null | undefined>): string[] =
   return out;
 };
 
-/** Portal notification + email. Delivery failures are audited, never thrown. */
+/**
+ * Portal notification + email. Delivery failures are audited, never thrown. A notice to one login of a Buyer Account reaches every login on it, once each,
+ * unless the recipient is marked onlyThem (the caller already names each login itself).
+ */
 export async function deliver(
   db: Db,
   recipient: AuthorizationRecipient,
@@ -122,8 +116,10 @@ export async function deliver(
     const { data } = await db.from("sellers").select("email").eq("id", recipient.authUserId).maybeSingle();
     email = (data?.email as string | null | undefined) ?? null;
   }
-  // A Buyer Account's notice goes to the login's address and to each member's own address.
-  const addresses = uniqueEmails([email, ...(await memberEmailsFor(db, recipient.authUserId))]);
+  // Who is on the account: this login (with the address of anyone who shares it), and the other person's own login.
+  const { accountPeople } = await import("@/lib/property-members.server");
+  const people = await accountPeople(db, recipient.authUserId).catch(() => []);
+  const addresses = uniqueEmails([email, ...(people.find((p) => p.authUserId === recipient.authUserId)?.emails ?? [])]);
   let emailed = false;
   if (addresses.length > 0 && !(await emailSwitchedOff(db, recipient.authUserId, args.type))) {
     for (const to of addresses) {
@@ -132,24 +128,15 @@ export async function deliver(
     }
   }
 
-  // The co-buyers on this property are told the same thing, in their own bell and at their own address.
-  try {
-    let propertyId = args.propertyId ?? null;
-    if (!propertyId && args.requestId) {
-      const { data: req } = await db.from("authorization_requests").select("property_id").eq("id", args.requestId).maybeSingle();
-      propertyId = (req as { property_id?: string } | null)?.property_id ?? null;
+  // The other login on the account is told the same thing, in their own bell and at their own address.
+  if (!recipient.onlyThem)
+    for (const other of people.filter((p) => p.authUserId !== recipient.authUserId)) {
+      try {
+        await deliver(db, { authUserId: other.authUserId, email: null, onlyThem: true }, args);
+      } catch {
+        // a failed copy never undoes the notice to the first login
+      }
     }
-    const { coBuyerRecipients } = await import("@/lib/property-members.server");
-    for (const c of await coBuyerRecipients(db, recipient.authUserId, propertyId)) {
-      const row = { seller_id: c.authUserId, message: args.message, type: args.type ?? "authorization", ...(propertyId ? { property_id: propertyId } : {}), ...(args.dedupeKey ? { dedupe_key: `${args.dedupeKey}:co:${c.memberId}` } : {}) };
-      let { error } = await db.from("notifications").insert(row);
-      if (error?.code === "23505") continue;
-      if (error && /property_id|dedupe_key/.test(error.message ?? "")) ({ error } = await db.from("notifications").insert({ seller_id: c.authUserId, message: args.message, type: args.type ?? "authorization" }));
-      if (c.email && !(await emailSwitchedOff(db, c.authUserId, args.type))) await sendEmail(c.email, args.subject, args.message, args.link ?? "/buyer/co/dashboard", "Open your portal");
-    }
-  } catch {
-    // a failed copy to the co-buyer never undoes the notice to the account
-  }
 
   if (!portal && !emailed) {
     await db.from("audit_log").insert({

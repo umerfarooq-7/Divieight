@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { DesignateAgentCard } from "@/components/DesignateAgentCard";
-import { buyerRedirect } from "@/lib/buyer";
+import { loadAccountForPage, buyerRedirect } from "@/lib/buyer";
 import { getSellerAccount } from "@/lib/seller";
 import { getMyReservations, withdrawReservation } from "@/lib/reservations.functions";
 import { getMyOwnership } from "@/lib/ownership.functions";
@@ -31,11 +31,9 @@ import { enrollmentDaysRemaining, enrollmentEndDate } from "@/lib/golden-ticket"
 import { formatDate } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import { AccountMembersCard } from "@/components/AccountMembersCard";
-import { CoBuyerCard } from "@/components/CoBuyerCard";
 import { nextOnboardingStep, memberDisplayName } from "@/lib/account-members";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
 import { verificationRequestCopy } from "@/constants/eligibilityCheckCopy";
-import { loadMemberSteps } from "@/lib/account-rollup";
 import { accountVettingDisplay } from "@/lib/eligibility-engine";
 import { LifestylePerksConsent } from "@/components/LifestylePerksConsent";
 import { SubstitutionInvitations } from "@/components/SubstitutionInvitations";
@@ -215,26 +213,17 @@ function BuyerDashboardPage() {
         navigate({ to: "/buyer/login" });
         return;
       }
-      const { data: acct } = await supabase
-        .from("buyer_accounts")
-        .select(
-          "id, email, phone, onboarding_status, intent, primary_target_market, golden_ticket_issued, golden_ticket_issued_at, priority_rank, priority_rank_timestamp",
-        )
-        .eq("auth_user_id", auth.user.id)
-        .maybeSingle();
+      const acct = await loadAccountForPage(auth.user.id);
       if (cancelled) return;
       if (!acct) {
-        // A co-buyer has no buyer account of their own: their dashboard is the co-buyer portal.
-        const { data: asMember } = await (supabase as any).from("account_members").select("id").eq("auth_user_id", auth.user.id).eq("status", "active").maybeSingle();
-        if (cancelled) return;
-        if (asMember) {
-          navigate({ to: "/buyer/co/dashboard", replace: true });
-          return;
-        }
         // Not a buyer — sellers get bounced back to their own dashboard.
         const seller = await getSellerAccount(auth.user.id);
         if (cancelled) return;
         navigate({ to: seller ? "/dashboard" : "/buyer/register" });
+        return;
+      }
+      if (acct.coBuyer) {
+        navigate({ to: "/buyer/co/dashboard", replace: true });
         return;
       }
       setAccount(acct as AccountView);
@@ -255,11 +244,9 @@ function BuyerDashboardPage() {
       ]);
       if (cancelled) return;
       setMembers((mem as Member[]) ?? []);
-      try {
-        setVetting(accountVettingDisplay((await loadMemberSteps(supabase, acct.id)).filter((s) => !s.coBuyer).map((s) => s.result)));
-      } catch {
-        setVetting(null);
-      }
+      const steps = await getMyAccountMembers().catch(() => null);
+      if (cancelled) return;
+      setVetting(steps ? accountVettingDisplay(steps.members.map((m) => (m.eligibility === "pending" ? null : m.eligibility))) : null);
       setDocs((sd as SignedDoc[]) ?? []);
       setLoading(false);
     })();
@@ -496,11 +483,6 @@ function BuyerDashboardPage() {
                         <span className="rounded-full bg-accent/15 px-3 py-1 text-xs font-medium text-accent">
                           {r.shares_reserved} of 8 shares {owned ? "owned" : "reserved"}
                         </span>
-                        {r.coBuyerName ? (
-                          <span className="rounded-full border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground">
-                            Bought together with {r.coBuyerName}
-                          </span>
-                        ) : null}
                         {owned ? (
                           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                             Co-owner since {formatDate(ownedSince.get(r.property_id)!)}
@@ -669,7 +651,6 @@ function BuyerDashboardPage() {
         />
       </section>
 
-      <CoBuyerCard />
       <AccountMembersCard />
     </div>
   );

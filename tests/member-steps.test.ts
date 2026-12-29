@@ -10,7 +10,7 @@ import { evaluateGoldenTicket } from "@/lib/golden-ticket";
 import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { acceptAuthorizationFn, getAuthorizationState, getSignatureState, recordPlaidLinkFn, signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { canSignOnBehalf, combinedAvailable, combinedLiquidityPasses, waitingOnBlock } from "@/lib/member-steps.server";
-import { getMyAccountMembers, removeAccountMember, addAccountMember } from "@/lib/account-members.functions";
+import { getMyAccountMembers, removeAccountMember } from "@/lib/account-members.functions";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { requestAtlas } from "@/lib/entity-genesis-stage2.server";
 import { markClosingReady } from "@/lib/entity-genesis-stage2.server";

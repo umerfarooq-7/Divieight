@@ -6,9 +6,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { addAccountMember } from "./helpers/shared-member";
 import { seedPod, IDS, USERS, hoursFromNow, acceptBlock2ForAll } from "./fixtures";
 import { ensureBuyerAccount } from "@/lib/buyer";
-import { addAccountMember, saveMemberIdentityFn } from "@/lib/account-members.functions";
+import { saveMemberIdentityFn } from "@/lib/account-members.functions";
 import { acknowledgeAsAgent, acknowledgeAsMember, getAuthorizationGateStatus, placeDiligenceDocument } from "@/lib/due-diligence.functions";
 import { createAuthorizationRequest, getBuyerAuthorization, proposeCommissionItem, respondToAuthorization, respondToCommissionItem } from "@/lib/authorization.functions";
 import { issueEarnestMoney, listBuyerEarnestMoney, markEarnestFunded } from "@/lib/earnest-money.functions";
@@ -516,5 +517,54 @@ describe("10. every kind of member data is keyed by the member, not by the login
     }).join("\n");
     // Nothing in them is a member's name, date of birth, ID, address, eligibility result or tax number.
     expect(sql).not.toMatch(/date_of_birth|id_document|tin_|full_name/i);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. Two logins, one account
+// ---------------------------------------------------------------------------
+
+describe("11. each person with their own login: the same account, the same property, one vote", () => {
+  const BOB_LOGIN = "u-bob-own-login";
+  beforeEach(() => {
+    Object.assign(db().table("account_members").find((m) => m.id === BOB)!, { auth_user_id: BOB_LOGIN });
+  });
+
+  it("two ballots are one vote: either person casts it, and the page says who did", async () => {
+    const { ownerVoteDetail } = await import("@/lib/votes.server");
+    Object.assign(db().table("properties")[0]!, { exit_type: "hybrid_exit", retained_shares: 5, listing_status: "system_lock" });
+    await ensureDigitalGenesis(db(), { propertyId: P, actorId: USERS.admin, reason: "hard_lock" });
+    as(USERS.admin);
+    const { id } = await createVoteAsAdmin({ data: { propertyId: P, title: "Replace the roof", voteType: "ordinary", opensAt: hoursFromNow(-1), closesAt: hoursFromNow(24) } });
+    await openVoteAsAdmin({ data: { voteId: id } });
+    // No position is recorded first: each person has their own login.
+    as(BOB_LOGIN);
+    expect(JSON.stringify(await castVoteBallot({ data: { propertyId: P, voteId: id, choice: "Yes" } }))).not.toMatch(/"error"/);
+    as(USERS.b1);
+    await castVoteBallot({ data: { propertyId: P, voteId: id, choice: "Yes" } });
+    const ballots = db().table("vote_ballots").filter((b) => b.vote_id === id);
+    expect(ballots).toHaveLength(1);
+    expect(ballots[0]!.holder_key).toBe(ACCOUNT);
+    expect((await ownerVoteDetail(db() as never, USERS.b1, P, id))?.castBy).toBeTruthy();
+    expect((await ownerVoteDetail(db() as never, BOB_LOGIN, P, id))?.myChoice).toBe("Yes");
+  });
+
+  it("both logins see the account's one earnest-money obligation", async () => {
+    as(USERS.admin);
+    await issueEarnestMoney({ data: { propertyId: P } } as never).catch(() => undefined);
+    const seen = [];
+    for (const u of [USERS.b1, BOB_LOGIN]) {
+      as(u);
+      seen.push(JSON.stringify(await listBuyerEarnestMoney({} as never)));
+    }
+    expect(seen[1]).toBe(seen[0]);
+  });
+
+  it("the account holder's login no longer signs for Bob, and Bob's login never signs for Alice", async () => {
+    const { signMemberDocumentFn } = await import("@/lib/member-steps.functions");
+    const sign = (u: string, member: string, name: string) => (as(u), signMemberDocumentFn({ data: { actingMemberId: member, documentType: "HOLD_HARMLESS", documentVersion: "v", documentHash: "h", typedName: name } } as never));
+    await expect(sign(USERS.b1, BOB, "Bob Real")).rejects.toThrow();
+    await expect(sign(BOB_LOGIN, ALICE, "Alice Real")).rejects.toThrow();
+    expect(db().table("signed_documents").filter((d) => d.document_type === "HOLD_HARMLESS")).toHaveLength(0);
   });
 });

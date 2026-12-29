@@ -11,11 +11,7 @@ export const CO_BUYER_MESSAGES = {
   notFound: "That invitation can't be found, or it has already been used.",
   wrongEmail: "This invitation was sent to a different email address. Sign up with the address it was sent to.",
   hasAccount: "That email already has a buyer account of its own. A co-buyer needs a new email address.",
-  notJoined: "Your co-buyer hasn't accepted the invitation yet, so they can't be added to a share.",
-  onShares: "Your co-buyer is on a share you are buying together. Take them off those shares first.",
   tooSoon: "An invitation was sent a moment ago. Wait a minute before sending it again.",
-  locked: "This share can't be changed any more: its cap table is locked for closing.",
-  notYours: "That share isn't yours.",
 } as const;
 
 export function checkInviteInput(input: { name: string; email: string }): { name: string; email: string } {
@@ -29,28 +25,6 @@ export function checkInviteInput(input: { name: string; email: string }): { name
 
 /** The link in an invitation email: it opens a sign-up with the address filled in. */
 export const inviteLink = (token: string) => `/buyer/co-buyer/join?token=${encodeURIComponent(token)}`;
-
-export interface CoBuyerView {
-  memberId: string;
-  name: string;
-  email: string | null;
-  /** invited: no login yet. joined: signed up. */
-  state: "invited" | "joined";
-  invitedAt: string | null;
-  joinedAt: string | null;
-  /** How far they are, in words that reveal nothing private. */
-  progress: { done: number; total: number };
-  /** The shares they are on. */
-  shares: Array<{ reservationId: string; propertyId: string; address: string }>;
-}
-
-/** What the reserve screen offers when the account has a co-buyer. */
-export interface CoBuyerChoice {
-  memberId: string;
-  name: string;
-  available: boolean;
-  unavailableReason: string | null;
-}
 
 const TOKEN_KEY = "divieight.co_buyer_token";
 
@@ -81,13 +55,12 @@ export interface CoBuyerSelf {
   holderName: string;
   identityDone: boolean;
   w9Done: boolean;
-  feePaid: boolean;
   shares: Array<{ reservationId: string; propertyId: string; address: string }>;
 }
 
 /**
  * A co-buyer's own steps, once, in the order they are done. Each opens the screen where it is done (the same screens the account holder used);
- * the consents and the fee are done in the portal itself.
+ * the consents are done in the portal itself.
  */
 export const COBUYER_STEPS: Array<{
   key: string;
@@ -105,5 +78,4 @@ export const COBUYER_STEPS: Array<{
   { key: "w9", label: "W-9 tax form", blurb: "Your tax details, needed for any distributions you receive.", path: "/buyer/onboarding/w9" },
   { key: "block1", label: "Account linking consent", blurb: "Your consent to link accounts for the liquidity check." },
   { key: "block2", label: "Entity formation authorization", blurb: "Your authorization to form the entity that holds the home." },
-  { key: "fee", label: "Platform enrollment fee", blurb: "Your own one-time enrollment fee." },
 ];

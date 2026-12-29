@@ -9,6 +9,7 @@ import { expenseMoney, isValidMoney, splitProRata, todayIso } from "@/lib/expens
 import { holderRecipient } from "@/lib/expenses.server";
 import { isMandatoryNotification, OWNER_NOTIFICATION_TYPES, type OwnerNotificationType } from "@/lib/owner-notifications";
 import { holdersAsOf } from "@/lib/record-date-holders.server";
+import { accountLogin, buyerAccountByLogin } from "@/lib/property-members.server";
 import { holderRecipients } from "@/lib/votes.server";
 
 type Db = { from: (t: string) => any };
@@ -23,8 +24,9 @@ export async function notifyOwners(
   args: { type: OwnerNotificationType; subject: string; message: string; link: string; dedupeKey: string; exceptUserId?: string },
 ) {
   let sent = 0;
+  const except = args.exceptUserId ? await accountLogin(db, args.exceptUserId) : null;
   for (const owner of await holderRecipients(db, propertyId)) {
-    if (owner.authUserId === args.exceptUserId) continue;
+    if (owner.accountLogin === except) continue;
     const result = await deliver(db as never, owner, { subject: args.subject, message: args.message, link: args.link, type: args.type, propertyId, dedupeKey: args.dedupeKey });
     if (!result.duplicate) sent += 1;
   }
@@ -110,7 +112,7 @@ export async function sendOwnerReminders(db: Db, now = new Date()): Promise<{ se
 // ---------------------------------------------------------------------------
 
 async function isOwner(db: Db, userId: string): Promise<boolean> {
-  const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
+  const buyer = await buyerAccountByLogin<{ id: string }>(db, userId, "id");
   if (buyer) {
     const { data } = await db.from("cap_table_entries").select("property_id").eq("buyer_account_id", buyer.id).limit(1);
     if ((data ?? []).length) return true;

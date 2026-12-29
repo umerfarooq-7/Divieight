@@ -183,7 +183,7 @@ export async function requestAtlas(db: Db, actorId: string, propertyId: string, 
   // Block 2 (LPOA): every active member of every Buyer Account on the cap table authorizes the filing first.
   const signers = await oaSigners(db, propertyId);
   const { block2MissingFor } = await import("@/lib/member-steps.server");
-  const missingLpoa = await block2MissingFor(db, [...new Set(signers.map((s) => s.buyerAccountId))]);
+  const missingLpoa = await block2MissingFor(db, [...new Set(signers.map((s) => s.buyerAccountId))], propertyId);
   if (missingLpoa.length) throw new Error(`Every Account Member must give the entity formation authorization (Block 2) first. Waiting on: ${missingLpoa.join(", ")}.`);
   await update(db, propertyId, {
     atlas_request_status: "requested",
@@ -340,7 +340,7 @@ export async function oaSigners(db: Db, propertyId: string): Promise<Stage2Signe
   const cap = await lockedCapTable(db, propertyId);
   const accounts = [...new Set(cap.map((c) => c.buyerAccountId).filter(Boolean))] as string[];
   if (accounts.length === 0) return [];
-  // The account holder signs for every share; a co-buyer signs only for the shares bought with them.
+  // Every person on the account signs.
   const { membersForProperty } = await import("@/lib/property-members.server");
   const people: Array<{ id: string; buyer_account_id: string; full_name: string | null }> = [];
   for (const id of accounts) people.push(...(await membersForProperty<{ id: string; buyer_account_id: string; full_name: string | null }>(db, id, propertyId)));

@@ -45,12 +45,12 @@ export interface Built {
 /** A schema dump of production (`supabase db dump --schema-only`), when one has been checked in: applied first, so the scripts after it find their base tables. */
 export const BASELINE = "schema-baseline.sql";
 
-const LAST = ["performance-indexes.sql", "storage-hardening.sql"];
+const LAST = ["one-account-one-fee.sql", "performance-indexes.sql", "storage-hardening.sql"];
 const sqlFiles = () => {
   const base = existsSync(BASELINE) ? [BASELINE] : [];
   const mig = [...base, ...readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort().map((f) => `supabase/migrations/${f}`)];
   const root = readdirSync(".").filter((f) => f.endsWith(".sql") && !NOT_APPLICABLE.has(f) && f !== BASELINE).sort();
-  // These two only act on tables that already exist, so they go last (their headers say to run them after the rest).
+  // These act on tables and functions that already exist, so they go last (their headers say to run them after the rest).
   root.sort((a, b) => Number(LAST.includes(a)) - Number(LAST.includes(b)));
   return { mig, root };
 };

@@ -238,7 +238,7 @@ async function notifyAsker(db: Db, inquiryId: string, status: string, summary: s
     const { data: q } = await db.from("coowner_inquiries").select("property_id, raised_by_user_id").eq("id", inquiryId).maybeSingle();
     if (!q) return;
     const recipients = await holderRecipients(db, q.property_id);
-    const recipient = recipients.find((r) => r.authUserId === q.raised_by_user_id) ?? { authUserId: q.raised_by_user_id as string, email: null };
+    const recipient = { authUserId: q.raised_by_user_id as string, email: recipients.find((r) => r.authUserId === q.raised_by_user_id)?.email ?? null };
     await deliver(db as never, recipient, {
       subject: "The Manager responded to your question about the books",
       message: summary,

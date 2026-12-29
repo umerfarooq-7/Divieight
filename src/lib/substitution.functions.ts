@@ -44,11 +44,9 @@ export const getMySubstitutionInvitations = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<MySubstitutionInvitation[]> => {
     const { supabase, userId } = context;
-    const { data: buyer } = await supabase
-      .from("buyer_accounts")
-      .select("id")
-      .eq("auth_user_id", userId)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const { supabaseAdmin: lookup } = await import("@/integrations/supabase/admin.server");
+    const buyer = await buyerAccountByLogin<{ id: string }>(lookup as never, userId, "id");
     if (!buyer) return [];
 
     const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
@@ -65,11 +63,9 @@ export const respondToSubstitutionInvitation = createServerFn({ method: "POST" }
   }))
   .handler(async ({ data, context }): Promise<{ ok: boolean; reason: string }> => {
     const { supabase, userId } = context;
-    const { data: buyer } = await supabase
-      .from("buyer_accounts")
-      .select("id")
-      .eq("auth_user_id", userId)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const { supabaseAdmin: lookup } = await import("@/integrations/supabase/admin.server");
+    const buyer = await buyerAccountByLogin<{ id: string }>(lookup as never, userId, "id");
     if (!buyer) return { ok: false, reason: "no_buyer_account" };
 
     const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");

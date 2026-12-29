@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Heart, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { getBuyerAccount } from "@/lib/buyer";
+import { loadAccountForPage } from "@/lib/buyer";
 import { logAudit } from "@/lib/audit";
 import { getPropertyCoverPhotos } from "@/lib/media.functions";
 
@@ -57,7 +57,7 @@ function BuyerWishlistPage() {
         navigate({ to: "/buyer/login" });
         return;
       }
-      const account = await getBuyerAccount(auth.user.id);
+      const account = await loadAccountForPage(auth.user.id);
       if (cancelled) return;
       if (!account) {
         navigate({ to: "/buyer/register" });

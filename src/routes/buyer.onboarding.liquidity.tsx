@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { logAudit } from "@/lib/audit";
 import { budgetBucketLabel } from "@/lib/budget-buckets";
@@ -111,13 +112,9 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
     }
     let cancelled = false;
     (async () => {
-      const { data: b } = await supabase
-        .from("buyer_accounts")
-        .select(
-          "id, target_budget, target_budget_bucket, plaid_consent_at, liquidity_verified, liquidity_status, liquidity_institution, liquidity_documents, priority_rank_timestamp",
-        )
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
+      const b = await loadAccountForPage(user.id);
+      // Files already uploaded are listed for the account holder, who uploads them.
+      const { data: uploaded } = b && !b.coBuyer ? await supabase.from("buyer_accounts").select("liquidity_documents").eq("id", b.id).maybeSingle() : { data: null };
       if (cancelled) return;
       if (!b) {
         navigate({ to: "/buyer/onboarding/identity", replace: true });
@@ -137,7 +134,7 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Couldn't load your consents.");
       }
-      setDocs(((b.liquidity_documents as unknown as DocEntry[]) ?? []).slice());
+      setDocs(((uploaded?.liquidity_documents as unknown as DocEntry[]) ?? []).slice());
       if (b.liquidity_status === "manual_review_pending") setShowFallback(true);
       setReady(true);
     })();

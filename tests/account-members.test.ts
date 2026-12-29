@@ -1,9 +1,9 @@
 /** Second Account Member: the limits, who may act, the lock, soft removal, and identity. The database rules run on Postgres too. */
 import { describe, it, expect } from "vitest";
 import { harness } from "./setup";
+import { addAccountMember } from "./helpers/shared-member";
 import { seedPod, IDS, USERS } from "./fixtures";
 import {
-  addAccountMember,
   adminChangeAccountMember,
   confirmActingMember,
   getMyAccountMembers,
@@ -36,29 +36,30 @@ describe("adding the second member", () => {
     const { id } = await add({ phone: "555-0100" });
     expect(members(B3).find((m) => m.id === id)).toMatchObject({ role: "member", status: "active", full_name: "Eve Three", email: "eve@test.local", phone: "555-0100" });
     expect(db().table("buyer_accounts")).toHaveLength(3);
-    expect(db().audits("buyer.member_added")[0]!.metadata).toMatchObject({ acted_by_member_id: B3M, ip_address: "203.0.113.7" });
+    expect(db().audits("buyer.co_buyer_invited")[0]!.metadata).toMatchObject({ member_id: id });
   });
 
-  it("refuses a second member once the fee is paid: the fee is per member and is worked out at payment", async () => {
+  it("a second person can still join once the fee is paid, and nothing more is charged", async () => {
     seed();
-    const acct = db().table("buyer_accounts").find((a) => a.id === B3)!;
-    acct.priority_rank_timestamp = new Date().toISOString();
-    await expect(add()).rejects.toThrow("charged per member");
-    expect(active(B3)).toHaveLength(1);
+    db().table("buyer_accounts").find((a) => a.id === B3)!.priority_rank_timestamp = new Date().toISOString();
+    const paid = db().table("buyer_enrollment_payments").length;
     as(USERS.b3);
-    expect((await getMyAccountMembers()).canAdd).toBe(false);
+    expect((await getMyAccountMembers()).canAdd).toBe(true);
+    await add();
+    expect(active(B3)).toHaveLength(2);
+    expect(db().table("buyer_enrollment_payments")).toHaveLength(paid);
   });
 
   it("refuses a third active member", async () => {
     seed();
     await add();
-    await expect(add({ email: "third@test.local" })).rejects.toThrow("at most two");
+    await expect(add({ email: "third@test.local" })).rejects.toThrow("already have");
     expect(active(B3)).toHaveLength(2);
   });
 
   it("refuses the account holder's email, or the same email twice, ignoring case", async () => {
     seed();
-    await expect(add({ email: "B3@TEST.local" })).rejects.toThrow("own email");
+    await expect(add({ email: "B3@TEST.local" })).rejects.toThrow("their own");
     expect(active(B3)).toHaveLength(1);
     const { id } = await add();
     as(USERS.b3);
@@ -75,14 +76,12 @@ describe("adding the second member", () => {
     seed();
     const { id } = await add();
     as(USERS.b3);
-    await expect(addAccountMember({ data: { actingMemberId: id, fullName: "X", email: "x@test.local" } as never })).rejects.toThrow("account holder");
     await expect(removeAccountMember({ data: { actingMemberId: id, memberId: id } })).rejects.toThrow("account holder");
   });
 
   it("a member id from another account is refused everywhere", async () => {
     seed();
     as(USERS.b3);
-    await expect(addAccountMember({ data: { actingMemberId: IDS.b2m1, fullName: "X", email: "x@test.local" } as never })).rejects.toThrow("isn't on your account");
     await expect(confirmActingMember({ data: { memberId: IDS.b2m1, step: "Identity" } })).rejects.toThrow("isn't on your account");
     await expect(saveMemberIdentityFn({ data: { actingMemberId: IDS.b2m1, fullName: "Carol Two", address: "1 St", dateOfBirth: "1990-01-01", idDocumentNumber: "X1" } })).rejects.toThrow("isn't on your account");
     await expect(removeAccountMember({ data: { actingMemberId: B3M, memberId: IDS.b1m2 } })).rejects.toThrow("isn't on your account");

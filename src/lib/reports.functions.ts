@@ -167,11 +167,8 @@ export const listBuyerReports = createServerFn({ method: "GET" })
   .inputValidator((input?: PropertyScopeInput) => parsePropertyScope(input))
   .handler(async ({ data: scope, context }): Promise<BuyerReportsPayload> => {
     const db = await adminDb();
-    const { data: buyer } = await db
-      .from("buyer_accounts")
-      .select("id")
-      .eq("auth_user_id", context.claims?.sub as string)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const buyer = await buyerAccountByLogin<{ id: string }>(db, context.claims?.sub as string, "id");
     if (!buyer) return { reports: [] };
 
     const { data: reservations } = await db

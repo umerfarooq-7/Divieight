@@ -68,9 +68,6 @@ function ReservePage() {
   const cancelAssignment = useServerFn(cancelAgentAssignment);
 
   const [submitting, setSubmitting] = useState(false);
-  // With a co-buyer on the account: buy this share alone or together with them. Nothing is chosen for the buyer: they must pick.
-  const [together, setTogether] = useState<boolean | null>(null);
-  const [whoError, setWhoError] = useState(false);
   // The last open share locks the pod, and after that nobody can withdraw: the buyer is told before it is taken.
   const [lastShareOpen, setLastShareOpen] = useState(false);
   const [done, setDone] = useState<{ systemLocked: boolean; agentChange: ReservationResult["agentChange"] } | null>(null);
@@ -123,7 +120,7 @@ function ReservePage() {
 
   async function confirm(agent?: { replacementAgentId?: string; autoAssignAgent?: boolean }) {
     setSubmitting(true);
-    const result = await reserve({ data: { propertyId: id, ...agent, withCoBuyer: together === true } });
+    const result = await reserve({ data: { propertyId: id, ...agent } });
     setSubmitting(false);
     if (!result.ok && result.reason === "dual_agency_conflict") {
       setConflict(result.conflict ?? null);
@@ -158,20 +155,12 @@ function ReservePage() {
     void queryClient.invalidateQueries({ queryKey: ["marketplace-properties"] });
     void queryClient.invalidateQueries({ queryKey: ["my-reservations"] });
     toast.success("Priority rank secured", {
-      description: result.withCoBuyer
-        ? `Your 1/8th share is reserved together with ${result.withCoBuyer.name}. It now shows in their portal.`
-        : "Your 1/8th share is now reserved on this home.",
+      description: "Your 1/8th share is now reserved on this home.",
     });
-    if (result.coBuyerError) toast.error("Your co-buyer wasn't added", { description: result.coBuyerError });
   }
 
-  /** The button: a choice of who is buying first, then the last-share warning when it applies, then the reservation. */
+  /** The button: the last-share warning when it applies, then the reservation. */
   async function onConfirmClick() {
-    if (eligibility?.coBuyer && together === null) {
-      setWhoError(true);
-      toast.error("Choose who is buying this share.");
-      return;
-    }
     // Read the pod again: someone else may have reserved since this page opened.
     setSubmitting(true);
     const fresh = await refetch();
@@ -395,27 +384,6 @@ function ReservePage() {
           </div>
 
           {/* 3. Confirm */}
-          {eligibility?.coBuyer ? (
-            <fieldset className={`mt-6 rounded-xl border bg-card p-5 ${whoError && together === null ? "border-destructive" : "border-border"}`}>
-              <legend className="px-1 text-sm font-semibold text-foreground">Who is buying this share? (choose one)</legend>
-              <label className="mt-2 flex cursor-pointer items-start gap-3 text-sm">
-                <input type="radio" name="who" className="mt-0.5" checked={together === false} onChange={() => setTogether(false)} />
-                <span>Just me</span>
-              </label>
-              <label className={`mt-2 flex items-start gap-3 text-sm ${eligibility.coBuyer.available ? "cursor-pointer" : "opacity-60"}`}>
-                <input type="radio" name="who" className="mt-0.5" disabled={!eligibility.coBuyer.available} checked={together === true} onChange={() => setTogether(true)} />
-                <span>
-                  Me with {eligibility.coBuyer.name}
-                  <span className="block text-xs text-muted-foreground">
-                    {eligibility.coBuyer.available
-                      ? "They see this share in their own portal and sign what is needed for it. The reservation, the money and your agent stay with you."
-                      : eligibility.coBuyer.unavailableReason}
-                  </span>
-                </span>
-              </label>
-              {whoError && together === null ? <p className="mt-3 text-xs text-destructive">Choose one to continue.</p> : null}
-            </fieldset>
-          ) : null}
           <div className="mt-6 rounded-xl border border-accent/40 bg-accent/5 p-6">
             <p className="inline-flex items-start gap-2 text-sm text-foreground">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-accent" />

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { JOURNEY_KEYS, journeyDone, journeyMember, nextJourneyPath, nextOnboardingStep, type ChecklistItem } from "@/lib/account-members";
-import { BUYER_ENROLLMENT_CENTS_PER_MEMBER, enrollmentFeeCents } from "@/lib/buyer-fee";
+import { BUYER_ENROLLMENT_CENTS, enrollmentFeeCents } from "@/lib/buyer-fee";
 
 const checklist = (doneKeys: readonly string[]): ChecklistItem[] =>
   [...JOURNEY_KEYS, "standard", "w9", "independent_advice"].map((key) => ({ key, label: key, done: doneKeys.includes(key) }));
@@ -37,29 +37,24 @@ describe("two members go one at a time", () => {
   });
 });
 
-describe("the enrollment fee is per member", () => {
-  it("$2,570 for one, double for two", () => {
-    expect(BUYER_ENROLLMENT_CENTS_PER_MEMBER).toBe(257000);
-    expect(enrollmentFeeCents(1)).toBe(257000);
-    expect(enrollmentFeeCents(2)).toBe(514000);
+describe("one enrollment fee per account", () => {
+  it("is $2,570, however many people are on the account", () => {
+    expect(BUYER_ENROLLMENT_CENTS).toBe(257000);
+    expect(enrollmentFeeCents()).toBe(257000);
   });
 
-  it("never charges less than one member's fee", () => {
-    expect(enrollmentFeeCents(0)).toBe(257000);
-    expect(enrollmentFeeCents(Number.NaN)).toBe(257000);
-  });
-
-  it("the server counts the active members itself and charges that many, and records the amount", () => {
+  it("the server charges for one, and records the amount", () => {
     const src = readFileSync("src/utils/payments.functions.ts", "utf8");
-    expect(src).toMatch(/from\("account_members"\)[\s\S]*eq\("status", "active"\)/);
-    expect(src).toContain("quantity: memberCount");
+    expect(src).toContain("quantity: 1 }");
+    expect(src).not.toContain("memberCount");
     expect(src).toContain("amount_cents: feeCents");
   });
 
-  it("the payment screen shows the per-member total", () => {
+  it("the payment screen shows the one fee", () => {
     const src = readFileSync("src/routes/buyer.onboarding.payment.tsx", "utf8");
-    expect(src).toContain("enrollmentFeeCents(memberCount)");
+    expect(src).toContain("enrollmentFeeCents()");
     expect(src).toContain("Pay {formatUsd(feeCents)} now");
+    expect(src).not.toContain("per member");
   });
 });
 

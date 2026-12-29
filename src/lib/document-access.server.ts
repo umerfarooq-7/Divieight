@@ -90,7 +90,8 @@ export async function saveExecutedSnapshot(db: Db, p: { userId: string; document
   const hash = hashDocument(p.text);
   let found = false;
   if (p.documentType === "PRA") {
-    const { data: acct } = await db.from("buyer_accounts").select("id").eq("auth_user_id", p.userId).maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const acct = await buyerAccountByLogin<{ id: string }>(db, p.userId, "id");
     if (acct) {
       const { data } = await db.from("signed_documents").select("id").eq("buyer_account_id", (acct as { id: string }).id).eq("document_type", "PRA").eq("document_hash", hash).limit(1);
       found = ((data ?? []) as unknown[]).length > 0;
@@ -174,14 +175,18 @@ async function executedText(db: Db, row: { type: string; hash: string | null; bo
 const NO_COPY = "No copy of the exact text is on file for this document, so none is offered: a rebuilt copy could differ from what was signed. The hash and Audit Vault reference above identify it.";
 
 async function buyerRows(db: Db, userId: string): Promise<ExecutedDoc[]> {
-  const { data: acct } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  const acct = await buyerAccountByLogin<{ id: string; auth_user_id: string }>(db, userId, "id, auth_user_id");
   if (!acct) return [];
-  const accountId = (acct as { id: string }).id;
-  const { data: people } = await db.from("account_members").select("id, full_name").eq("buyer_account_id", accountId);
+  const accountId = acct.id;
+  const { data: people } = await db.from("account_members").select("*").eq("buyer_account_id", accountId);
+  // Each login opens its own signed documents, never the other person's. The Operating Agreement below is the account's, so both see it.
+  const isHolder = acct.auth_user_id === userId;
+  const theirs = new Set(((people ?? []) as Array<{ id: string; auth_user_id?: string | null }>).filter((m) => (m.auth_user_id ? m.auth_user_id !== userId : !isHolder)).map((m) => m.id));
   const names = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((m) => [m.id, m.full_name ?? "Account Member"]));
   const { data } = await db.from("signed_documents").select("*").eq("buyer_account_id", accountId);
   const out: ExecutedDoc[] = [];
-  for (const r of ((data ?? []) as SignedRow[]).filter((x) => x.document_type !== "nar_referral_agreement")) {
+  for (const r of ((data ?? []) as SignedRow[]).filter((x) => x.document_type !== "nar_referral_agreement" && (x.account_member_id ? !theirs.has(x.account_member_id) : isHolder))) {
     const kind: DocKind = KIND_OF[r.document_type] ?? (r.document_type === BLOCK5_TYPE ? "block5" : "other");
     const text = await executedText(db, { type: r.document_type, hash: r.document_hash, version: r.document_version });
     const signer = r.signed_name ?? "";

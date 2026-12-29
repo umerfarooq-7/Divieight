@@ -213,11 +213,8 @@ export const listBuyerClosingFunds = createServerFn({ method: "GET" })
   .inputValidator((input?: PropertyScopeInput) => parsePropertyScope(input))
   .handler(async ({ data: scope, context }) => {
     const db = await adminDb();
-    const { data: account } = await db
-      .from("buyer_accounts")
-      .select("id")
-      .eq("auth_user_id", context.claims?.sub as string)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const account = await buyerAccountByLogin<{ id: string }>(db, context.claims?.sub as string, "id");
     if (!account) return { rows: [] as ClosingRow[] };
 
     let query = db

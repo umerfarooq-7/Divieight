@@ -95,7 +95,9 @@ function VoteDetail({ propertyId, detail }: { propertyId: string; detail: OwnerV
           <span className="font-semibold">Your weight: {detail.myWeight}</span> (share{detail.myShareNumbers.length === 1 ? "" : "s"}{" "}
           {detail.myShareNumbers.join(", ")})
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">Your ballot: {detail.myChoice ?? "Not cast"}</p>
+        <p className="mt-1 text-sm text-muted-foreground">Your ballot: {detail.myChoice ?? "Not cast"}
+          {detail.myChoice && detail.castBy ? ` · cast by ${detail.castBy}` : ""}
+        </p>
         {vote.status === "open" ? (
           <p className="mt-1 text-xs text-muted-foreground">
             Passing needs {detail.thresholdLabel}.{detail.thresholdsArePlaceholder ? " Threshold pending Operating Agreement review." : ""}

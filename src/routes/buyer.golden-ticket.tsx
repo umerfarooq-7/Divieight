@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, Sparkles, Ticket } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { issueGoldenTicketFn } from "@/lib/buyer-status.functions";
 import { missingSteps, type MemberSteps } from "@/lib/account-rollup";
@@ -43,11 +44,7 @@ function GoldenTicketPage() {
     }
     let cancelled = false;
     (async () => {
-      const { data: acct } = await supabase
-        .from("buyer_accounts")
-        .select("id")
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
+      const acct = await loadAccountForPage(user.id);
       if (cancelled) return;
       if (!acct) {
         navigate({ to: "/buyer/register", replace: true });

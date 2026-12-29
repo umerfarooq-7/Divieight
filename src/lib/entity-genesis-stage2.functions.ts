@@ -185,7 +185,7 @@ export interface BuyerOaView {
   documentHash: string | null;
   executedAt: string | null;
   members: Array<{ id: string; name: string; signedAt: string | null }>;
-  /** The members this login may sign as: a co-buyer only themselves; the account holder never a co-buyer. */
+  /** The members this login may sign as: someone with their own login only themselves. */
   actableMemberIds: string[];
 }
 

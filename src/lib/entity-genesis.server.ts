@@ -96,7 +96,6 @@ async function buildCapTable(db: Db, propertyId: string): Promise<CapTableRow[]>
     new Set(((reservations ?? []) as any[]).map((r) => r.buyer_account_id).filter(Boolean)),
   );
   const namesByBuyer = new Map<string, string[]>();
-  // Per reservation, because a co-buyer is named only on the shares bought with them.
   const { membersForProperty } = await import("@/lib/property-members.server");
   for (const buyerId of buyerIds as string[]) {
     const members = await membersForProperty<{ id: string; buyer_account_id: string; full_name: string | null; role: string }>(db, buyerId, propertyId);

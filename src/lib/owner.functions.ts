@@ -57,8 +57,8 @@ export type OwnerPropertyResult =
 
 /** The user's own cap table rows, optionally for one property. */
 async function myCapRows(db: Db, userId: string, propertyId?: string): Promise<{ rows: CapRow[]; buyerAccountId: string | null }> {
-  const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
-  const buyerAccountId = (buyer?.id as string | undefined) ?? null;
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  const buyerAccountId = (await buyerAccountByLogin<{ id: string }>(db, userId, "id"))?.id ?? null;
   const cols = "property_id, share_number, holder_type, buyer_account_id, seller_id, acquisition_date, retention_lock_expires_at";
   const query = (column: string, value: string, holderType: string) => {
     let q = db.from("cap_table_entries").select(cols).eq(column, value).eq("holder_type", holderType);
@@ -237,12 +237,14 @@ export async function loadOwnerProperty(db: Db, userId: string, propertyId: stri
     .select("llc_name, ein_status")
     .eq("property_id", propertyId)
     .maybeSingle();
+  // The capital account is kept under the account holder's login: both people on the account see the same figures.
+  const capitalLogin = await (await import("@/lib/property-members.server")).accountLogin(db, userId);
   // Empty state (not an error) when there's no row, or before the SQL is run.
   const { data: capitalRow } = await db
     .from("owner_capital_accounts")
     .select("contributed_amount, distributions_amount")
     .eq("property_id", propertyId)
-    .eq("user_id", userId)
+    .eq("user_id", capitalLogin)
     .maybeSingle();
   // Every contribution is tagged with what it paid for (a capital call or an expense), so the treatment of the two
   // can be changed later without losing which was which. Empty before money-decisions.sql is run.
@@ -250,7 +252,7 @@ export async function loadOwnerProperty(db: Db, userId: string, propertyId: stri
     .from("owner_capital_contributions")
     .select("contribution_type, amount, created_at")
     .eq("property_id", propertyId)
-    .eq("user_id", userId)
+    .eq("user_id", capitalLogin)
     .order("created_at", { ascending: false });
   const contributions = ((tagged ?? []) as Array<{ contribution_type: "capital_call" | "expense"; amount: number; created_at: string }>).map((c) => ({ type: c.contribution_type, amount: Number(c.amount), at: c.created_at }));
   const contributed = Number(capitalRow?.contributed_amount ?? 0);

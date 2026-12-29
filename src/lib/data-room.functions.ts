@@ -24,11 +24,9 @@ export const getDataRoom = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const empty = { property: null, documents: [] };
 
-    const { data: buyer } = await supabase
-      .from("buyer_accounts")
-      .select("id, golden_ticket_issued")
-      .eq("auth_user_id", userId)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const { supabaseAdmin: lookup } = await import("@/integrations/supabase/admin.server");
+    const buyer = await buyerAccountByLogin<{ id: string; golden_ticket_issued: boolean }>(lookup as never, userId, "id, golden_ticket_issued");
 
     if (!buyer) return { allowed: false, reason: "no_buyer_account", ...empty };
     if (!buyer.golden_ticket_issued)

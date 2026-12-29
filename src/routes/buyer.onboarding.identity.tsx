@@ -121,12 +121,8 @@ function IdentityForMember({ actingMemberId, isPrimary }: { actingMemberId: stri
     }
     let cancelled = false;
     (async () => {
-      const { data: own } = await supabase
-        .from("buyer_accounts")
-        .select("id, intent, target_budget, target_budget_bucket")
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
-      const account = own ?? (await loadAccountForPage(user.id));
+      const account = await loadAccountForPage(user.id);
+      const own = account && !account.coBuyer ? account : null;
       if (cancelled) return;
       if (!account) {
         navigate({ to: "/buyer/register" });
@@ -137,8 +133,7 @@ function IdentityForMember({ actingMemberId, isPrimary }: { actingMemberId: stri
       if (own) {
         if (own.intent) setIntent(own.intent);
         // Legacy rows hold an exact amount — show it as its nearest bucket.
-        const row = own as unknown as { target_budget: number | null; target_budget_bucket: string | null };
-        const existing = bucketById(row.target_budget_bucket) ?? bucketForAmount(row.target_budget);
+        const existing = bucketById(own.target_budget_bucket) ?? bucketForAmount(own.target_budget);
         if (existing) setBudgetBucket(existing.id);
       }
 

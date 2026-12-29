@@ -7,10 +7,10 @@ import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { BuyerEnrollmentCheckout } from "@/components/BuyerEnrollmentCheckout";
 import { formatUsd, getStripeEnvironment } from "@/lib/stripe";
-import { isCoBuyer } from "@/lib/account-members";
+import { signsInSeparately } from "@/lib/account-members";
 import { loadAccountForPage } from "@/lib/buyer";
 import { getAdviceNoticeStateFn } from "@/lib/co-buyer-members.functions";
-import { BUYER_ENROLLMENT_CENTS_PER_MEMBER, enrollmentFeeCents } from "@/lib/buyer-fee";
+import { enrollmentFeeCents } from "@/lib/buyer-fee";
 import { confirmBuyerEnrollmentPayment } from "@/utils/payments.functions";
 import { logAudit } from "@/lib/audit";
 import { buildPRA, hashDocument, PRA_VERSION } from "@/lib/legal-documents";
@@ -21,7 +21,6 @@ import { getPraReviewState, keepExecutedText } from "@/lib/document-access.funct
 import { PRA_EFFECTIVE } from "@/lib/legal-documents";
 import {
   Block5AdviceNotice,
-  BLOCK_5_DOCUMENT_TYPE,
   type Block5Member,
 } from "@/components/Block5AdviceNotice";
 
@@ -76,7 +75,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   const { session_id: sessionId } = Route.useSearch();
 
   const [buyer, setBuyer] = useState<BuyerRow | null>(null);
-  // A co-buyer signs the agreement here but pays their own fee from their portal, so none of the fee is shown.
+  // The second person signs here. The account has one fee and it is never theirs to pay, so nothing about it is shown to them.
   const [coBuyerLogin, setCoBuyerLogin] = useState(false);
   const [memberName, setMemberName] = useState("");
   const [checking, setChecking] = useState(true);
@@ -88,7 +87,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
 
   const [paid, setPaid] = useState(false);
   const [rankStamp, setRankStamp] = useState<string | null>(null);
-  // What was actually charged, once paid. The fee is per member and fixed when the account pays.
+  // What was actually charged, once paid.
   const [paidCents, setPaidCents] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
 
@@ -127,33 +126,20 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         if (!cancelled) setPaidCents((paidRows?.[0] as { amount_cents?: number } | undefined)?.amount_cents ?? null);
       }
 
-      const [{ data: roster }, { data: block5 }] = await Promise.all([
-        supabase
+      const { data: roster } = await supabase
           .from("account_members")
           .select("*")
           .eq("buyer_account_id", account.id)
           .eq("status", "active")
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("signed_documents")
-          .select("id")
-          .eq("buyer_account_id", account.id)
-          .eq("document_type", BLOCK_5_DOCUMENT_TYPE)
-          .limit(1),
-      ]);
+          .order("created_at", { ascending: true });
       if (cancelled) return;
-      // A co-buyer pays their own fee and is not counted in this account's.
-      const list = ((roster as Array<Block5Member & { auth_user_id?: string | null; invite_token_hash?: string | null }>) ?? []).filter((m) => account.coBuyer || !isCoBuyer(m));
+      // Each login acknowledges and signs for itself.
+      const list = ((roster as Array<Block5Member & { auth_user_id?: string | null; invite_token_hash?: string | null }>) ?? []).filter((m) => account.coBuyer || !signsInSeparately(m));
       const me = list.find((m) => m.id === actingMemberId) ?? list[0];
       setMembers(list);
-      if (account.coBuyer) {
-        // A co-buyer's own record is read by the server (they can't read the account's documents).
-        const adv = await getAdviceNoticeStateFn({ data: { actingMemberId } }).catch(() => ({ accepted: false }));
-        if (cancelled) return;
-        setAdviceAccepted(adv.accepted);
-      } else {
-        setAdviceAccepted((block5?.length ?? 0) > 0);
-      }
+      const adv = await getAdviceNoticeStateFn({ data: { actingMemberId } }).catch(() => ({ accepted: false }));
+      if (cancelled) return;
+      setAdviceAccepted(adv.accepted);
       setMemberName(me?.full_name ?? "");
       setSignedName("");
       try {
@@ -216,9 +202,8 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     };
   }, [sessionId, user]);
 
-  // One fee per member on the account, worked out from the members on it now.
-  const memberCount = Math.max(1, members.length);
-  const feeCents = enrollmentFeeCents(memberCount);
+  // One fee for the account, however many people are on it.
+  const feeCents = enrollmentFeeCents();
 
   const pra = useMemo(() => buildPRA(memberName, buyer), [memberName, buyer]);
   const documentHash = useMemo(() => hashDocument(pra), [pra]);
@@ -269,7 +254,9 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
             Priority Reservation Agreement
           </h1>
           <p className="mt-3 text-base text-muted-foreground">
-            Review the full agreement, pay the one-time Platform Enrollment Fee ({formatUsd(BUYER_ENROLLMENT_CENTS_PER_MEMBER)} per member), then sign to lock in your priority rank.
+            {coBuyerLogin
+              ? "Review the full agreement, then sign it with your own legal name."
+              : `Review the full agreement, pay the one-time Platform Enrollment Fee (${formatUsd(feeCents)}, once for your whole account), then sign to lock in your priority rank.`}
           </p>
         </div>
 
@@ -281,7 +268,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
             actorId={user.id}
             members={members}
             onAccepted={() => setAdviceAccepted(true)}
-            viaServerFor={coBuyerLogin ? actingMemberId : undefined}
+            viaServerFor={members.length > 1 ? undefined : actingMemberId}
           />
         ) : (
           <>
@@ -350,7 +337,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
                 <dl className="space-y-3 text-sm">
                   <div className="flex items-center justify-between">
                     <dt className="text-muted-foreground">
-                      Platform Enrollment Fee ({formatUsd(BUYER_ENROLLMENT_CENTS_PER_MEMBER)} × {memberCount} {memberCount === 1 ? "member" : "members"})
+                      Platform Enrollment Fee (one per Buyer Account)
                     </dt>
                     <dd className="font-medium text-foreground">
                       {formatUsd(feeCents)}

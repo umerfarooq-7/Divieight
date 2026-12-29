@@ -23,7 +23,8 @@ export interface OwnedProperty {
 }
 
 async function ownedBy(db: Db, authUserId: string): Promise<OwnedProperty[]> {
-  const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", authUserId).maybeSingle();
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  const buyer = await buyerAccountByLogin<{ id: string }>(db, authUserId, "id");
   if (!buyer) return [];
   const { data: keys } = await db
     .from("co_owner_digital_keys")

@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { logAudit } from "@/lib/audit";
 import { openVerificationRequestFn, submitVerificationDocumentsFn } from "@/lib/buyer-status.functions";
@@ -75,11 +76,7 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
     }
     let cancelled = false;
     (async () => {
-      const { data: b } = await supabase
-        .from("buyer_accounts")
-        .select("id")
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
+      const b = await loadAccountForPage(user.id);
       if (cancelled || !b) {
         if (!cancelled) navigate({ to: "/buyer/onboarding/identity", replace: true });
         return;

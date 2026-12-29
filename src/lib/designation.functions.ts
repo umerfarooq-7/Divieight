@@ -58,13 +58,9 @@ async function admin(): Promise<Db> {
 }
 
 async function buyerAccountFor(db: Db, userId: string, buyerAccountId: string) {
-  const { data } = await db
-    .from("buyer_accounts")
-    .select("*")
-    .eq("id", buyerAccountId)
-    .eq("auth_user_id", userId)
-    .maybeSingle();
-  return data;
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  const account = await buyerAccountByLogin<any>(db, userId, "*");
+  return account?.id === buyerAccountId ? account : null;
 }
 
 async function agentFor(db: Db, userId: string) {

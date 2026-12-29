@@ -16,8 +16,8 @@ async function server() {
 }
 
 async function buyerIdFor(db: Db, userId: string): Promise<string | null> {
-  const { data } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
-  return (data?.id as string | null) ?? null;
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  return (await buyerAccountByLogin<{ id: string }>(db, userId, "id"))?.id ?? null;
 }
 
 async function agentIdFor(db: Db, userId: string): Promise<string | null> {

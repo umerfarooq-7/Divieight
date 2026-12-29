@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { addAccountMember } from "./helpers/shared-member";
 import { seedPod, IDS, USERS } from "./fixtures";
 import { DECISION_PAGE_SPEC_VERSION, STANDARD_VERSION } from "@/constants/eligibilityCopy";
 import { BLOCK1_VERSION, BLOCK2_VERSION } from "@/constants/authorizationsCopy";
@@ -13,7 +14,7 @@ import { adminHeldAccounts, runHeldReminders, snoozeHeldAccount } from "@/lib/he
 import { listHeldAccounts, snoozeHeldAccountFn } from "@/lib/held-reminders.functions";
 import { runEnrollmentMaintenance } from "@/lib/enrollment-maintenance.functions";
 import { listMyTetheredBuyers } from "@/lib/agent-leads.functions";
-import { getMyAccountMembers, removeAccountMember, addAccountMember } from "@/lib/account-members.functions";
+import { getMyAccountMembers, removeAccountMember } from "@/lib/account-members.functions";
 import { grantAuthorityFn } from "@/lib/member-authority.functions";
 import { acceptAuthorizationFn, signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { AUTHORITY_SCOPES, NEVER_DELEGATED, REMOVED_AUTHORITY_SCOPES } from "@/lib/member-authority";

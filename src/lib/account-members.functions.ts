@@ -53,11 +53,6 @@ const memberFields = (input: { fullName?: unknown; email?: unknown; phone?: unkn
   phone: optional(input?.phone, 40),
 });
 
-export const addAccountMember = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { actingMemberId: string; fullName: string; email: string; phone?: string | null }) => ({ actingMemberId: id(input?.actingMemberId, "who is acting"), ...memberFields(input) }))
-  .handler(async ({ data, context }) => (await server()).addSecondMember(await adminDb(), { userId: context.userId, ...data, request: await request() }));
-
 export const updateAccountMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { actingMemberId: string; memberId: string; fullName: string; email: string; phone?: string | null }) => ({

@@ -1,5 +1,5 @@
 /**
- * Account Members (server side). One login per Buyer Account; up to two people on it.
+ * Account Members (server side). Up to two people on one Buyer Account, each with a login of their own (older accounts may still share one).
  * Every member-level write names an active member of the caller's own account, and is
  * audited with who was acting, the IP and the user agent. account-members.sql holds
  * the same limits in the database.
@@ -18,11 +18,10 @@ import {
   SAME_EMAIL_MESSAGE,
   SAME_PERSON_MESSAGE,
   samePerson,
+  signsInSeparately,
   type AccountMemberView,
   type MemberEligibility,
 } from "@/lib/account-members";
-import { FEE_AFTER_PAYMENT_MESSAGE } from "@/lib/buyer-fee";
-import { isCoBuyer } from "@/lib/account-members";
 import { accountRollup, loadMemberSteps, missingSteps, type AccountStatus } from "@/lib/account-rollup";
 
 type Db = { from: (t: string) => any };
@@ -46,6 +45,7 @@ interface MemberRow {
   id_document_url?: string | null;
   auth_user_id?: string | null;
   invite_token_hash?: string | null;
+  shared_login_until_joined?: boolean | null;
   vetting_status: string | null;
   fcra_consent_at: string | null;
   background_check_result: string | null;
@@ -57,13 +57,13 @@ interface AccountRow {
   golden_ticket_issued: boolean;
   /** Stamped when the enrollment fee is paid. */
   priority_rank_timestamp?: string | null;
-  /** Set when this login is a co-buyer's own: the account is the main buyer's and the only member they can act as is this one. */
+  /** Set when this is the second person's own login: the only member they can act as is this one. */
   viaMemberId?: string | null;
 }
 
 /**
- * The account a login belongs to: the main buyer's own, or, for a co-buyer's own login, the main buyer's account with the one member they are.
- * Everything member-level goes through this, so a co-buyer can only ever reach their own steps on their own account.
+ * The account a login belongs to: the account holder's own, or, for the second person's own login, the same account with the one member they are.
+ * Everything member-level goes through this, so each login only ever reaches its own steps.
  */
 export async function accountFor(db: Db, userId: string): Promise<AccountRow> {
   const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp").eq("auth_user_id", userId).maybeSingle();
@@ -75,7 +75,7 @@ export async function accountFor(db: Db, userId: string): Promise<AccountRow> {
   return { ...(account as AccountRow), viaMemberId: (member as { id: string }).id };
 }
 
-async function activeMembers(db: Db, accountId: string): Promise<MemberRow[]> {
+export async function activeMembers(db: Db, accountId: string): Promise<MemberRow[]> {
   const { data } = await db.from("account_members").select("*").eq("buyer_account_id", accountId).eq("status", "active").order("created_at", { ascending: true });
   return ((data ?? []) as MemberRow[]).sort((a, b) => Number(b.role === "primary") - Number(a.role === "primary"));
 }
@@ -99,9 +99,9 @@ export async function requireActingMember(db: Db, userId: string, memberId: stri
   const { data } = await db.from("account_members").select("*").eq("id", memberId).maybeSingle();
   const member = data as MemberRow | null;
   if (!member || member.buyer_account_id !== account.id || member.status !== "active") throw new Error("That member isn't on your account.");
-  // A co-buyer acts only as themselves. The account holder can't act as a co-buyer who has their own login: that person signs in and does it.
+  // Each login acts only as itself. The account holder can't act for someone who has (or is being sent) a login of their own: that person signs in and does it.
   if (account.viaMemberId && member.id !== account.viaMemberId) throw new Error("That member isn't on your account.");
-  if (!account.viaMemberId && member.auth_user_id) throw new Error("That person signs in with their own login.");
+  if (!account.viaMemberId && signsInSeparately(member)) throw new Error("That person signs in with their own login.");
   if (opts.primary && member.role !== "primary") throw new Error("Only the account holder can change who is on the account.");
   return { account, member };
 }
@@ -127,12 +127,11 @@ export async function recordActingMember(db: Db, params: { userId: string; membe
 // The account's members, with each one's checklist
 // ---------------------------------------------------------------------------
 
-export async function myAccountMembers(db: Db, userId: string): Promise<{ accountId: string; locked: boolean; canAdd: boolean; members: AccountMemberView[]; accountStatus: AccountStatus; coBuyer: AccountMemberView | null }> {
+export async function myAccountMembers(db: Db, userId: string): Promise<{ accountId: string; locked: boolean; canAdd: boolean; isHolder: boolean; members: AccountMemberView[]; accountStatus: AccountStatus; other: AccountMemberView | null }> {
   const account = await accountFor(db, userId);
   const allMembers = await activeMembers(db, account.id);
-  // A co-buyer sees only themselves.
-  // The account holder's list leaves the co-buyer out: they have their own portal, and the "Co-buyer" card on the dashboard.
-  const members = account.viaMemberId ? allMembers.filter((m) => m.id === account.viaMemberId) : allMembers.filter((m) => !isCoBuyer(m));
+  // The people this login completes steps for. The other person, when they have a login of their own, comes back separately and only as done or not done.
+  const members = account.viaMemberId ? allMembers.filter((m) => m.id === account.viaMemberId) : allMembers.filter((m) => !signsInSeparately(m));
   const { data: docs } = await db.from("signed_documents").select("document_type, account_member_id, signed_name").eq("buyer_account_id", account.id);
   const signed = (docs ?? []) as Array<{ document_type: string; account_member_id: string | null; signed_name: string | null }>;
   // Block 4: each member's own Eligibility Declaration (complete). Missing table → nothing declared yet.
@@ -162,8 +161,8 @@ export async function myAccountMembers(db: Db, userId: string): Promise<{ accoun
       fullName: m.full_name ?? "",
       email: m.email,
       phone: m.phone,
-      coBuyer: isCoBuyer(m),
       hasLogin: Boolean(m.auth_user_id),
+      invited: Boolean(m.invite_token_hash) && !m.auth_user_id,
       eligibility: statusOf(m),
       checklist: [
         { key: "identity", label: "Identity", done: identityComplete(m) },
@@ -178,17 +177,17 @@ export async function myAccountMembers(db: Db, userId: string): Promise<{ accoun
         { key: "independent_advice", label: "Independent advice notice", done: signedBy("block_5_independent_advice", m) },
       ],
   });
-  // The account holder also sees their co-buyer, read-only: how far they are, plus their own enrollment fee.
-  const coRow = account.viaMemberId ? null : allMembers.find((m) => isCoBuyer(m)) ?? null;
-  const coView = coRow ? view(coRow) : null;
-  if (coView && coRow) coView.checklist.push({ key: "fee", label: "Platform enrollment fee", done: Boolean((coRow as { enrollment_paid_at?: string | null }).enrollment_paid_at) });
+  // Never the other person's result or contact details beyond what the account holder typed: only how far they are.
+  const otherRow = allMembers.find((m) => !members.includes(m)) ?? null;
+  const other = otherRow ? { ...view(otherRow), eligibility: "pending" as const, phone: null, email: account.viaMemberId ? null : otherRow.email } : null;
   return {
     accountId: account.id,
+    isHolder: !account.viaMemberId,
     locked,
     accountStatus: accountRollup(steps).status,
-    canAdd: !locked && !account.priority_rank_timestamp && members.length < MAX_ACTIVE_MEMBERS,
+    canAdd: !locked && !account.viaMemberId && allMembers.length < MAX_ACTIVE_MEMBERS,
     members: members.map(view),
-    coBuyer: coView,
+    other,
   };
 }
 
@@ -208,7 +207,7 @@ async function inAnotherAccountOfPod(db: Db, accountId: string, email: string): 
   return ((people ?? []) as Array<{ email: string | null }>).some((p) => p.email && normalizeEmail(p.email) === email);
 }
 
-async function checkEmail(db: Db, account: AccountRow, members: MemberRow[], email: string, exceptId: string | null) {
+export async function checkEmail(db: Db, account: AccountRow, members: MemberRow[], email: string, exceptId: string | null) {
   const clean = normalizeEmail(email);
   if (!isValidEmail(clean)) throw new Error("Enter a valid email address.");
   if (clean === normalizeEmail(account.email) || members.some((m) => m.id !== exceptId && m.email && normalizeEmail(m.email) === clean)) throw new Error(SAME_EMAIL_MESSAGE);
@@ -228,27 +227,9 @@ const friendly = (error: { code?: string; message?: string }) => {
 };
 
 /** A refused change to the members is itself recorded: who tried, what, and that it was blocked. */
-async function refuseLocked(db: Db, params: { userId: string; actingMemberId: string; accountId: string; request: RequestContext; attempted: string; memberId?: string | null }): Promise<never> {
+export async function refuseLocked(db: Db, params: { userId: string; actingMemberId: string; accountId: string; request: RequestContext; attempted: string; memberId?: string | null }): Promise<never> {
   await audit(db, { userId: params.userId, action: "buyer.member_change_blocked", accountId: params.accountId, actingMemberId: params.actingMemberId, request: params.request, extra: { attempted: params.attempted, member_id: params.memberId ?? null, reason: "locked" } });
   throw new Error(LOCKED_MESSAGE);
-}
-
-export async function addSecondMember(db: Db, params: { userId: string; actingMemberId: string; fullName: string; email: string; phone: string | null; request: RequestContext }) {
-  const { account, member: acting } = await requireActingMember(db, params.userId, params.actingMemberId, { primary: true });
-  if (await membersLocked(db, account)) return refuseLocked(db, { userId: params.userId, actingMemberId: acting.id, accountId: account.id, request: params.request, attempted: "add" });
-  const members = await activeMembers(db, account.id);
-  if (members.length >= MAX_ACTIVE_MEMBERS) throw new Error(LIMIT_MESSAGE);
-  // The fee is per member and worked out when it is paid: a member cannot be added to an account that has already paid.
-  if (account.priority_rank_timestamp) throw new Error(FEE_AFTER_PAYMENT_MESSAGE);
-  const email = await checkEmail(db, account, members, params.email, null);
-  const { data, error } = await db
-    .from("account_members")
-    .insert({ buyer_account_id: account.id, role: "member", status: "active", full_name: params.fullName, email, phone: params.phone, added_at: new Date().toISOString() })
-    .select("id")
-    .maybeSingle();
-  if (error || !data) throw new Error(friendly(error ?? {}));
-  await audit(db, { userId: params.userId, action: "buyer.member_added", accountId: account.id, actingMemberId: acting.id, request: params.request, extra: { member_id: data.id } });
-  return { id: data.id as string };
 }
 
 export async function updateSecondMember(db: Db, params: { userId: string; actingMemberId: string; memberId: string; fullName: string; email: string; phone: string | null; request: RequestContext }) {
@@ -331,7 +312,7 @@ export async function saveMemberIdentity(
   params: { userId: string; actingMemberId: string; fullName: string; address: string; dateOfBirth: string; idDocumentNumber: string; idDocumentPath: string | null; request: RequestContext },
 ): Promise<{ pending: string[] }> {
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
-  if (member.role === "member" && !isCoBuyer(member) && (await membersLocked(db, account))) throw new Error(LOCKED_MESSAGE);
+  if (member.role === "member" && !signsInSeparately(member) && (await membersLocked(db, account))) throw new Error(LOCKED_MESSAGE);
   const members = await activeMembers(db, account.id);
   const next = { full_name: params.fullName, date_of_birth: params.dateOfBirth, id_document_number: params.idDocumentNumber };
   if (members.some((m) => m.id !== member.id && samePerson(next, m))) throw new Error(SAME_PERSON_MESSAGE);

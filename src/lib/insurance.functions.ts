@@ -283,8 +283,8 @@ export interface BuyerInsuranceProperty {
 }
 
 async function buyerAccount(db: Db, userId: string) {
-  const { data } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
-  return (data as { id: string } | null) ?? null;
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  return buyerAccountByLogin<{ id: string }>(db, userId, "id");
 }
 
 export const getBuyerInsurance = createServerFn({ method: "GET" })

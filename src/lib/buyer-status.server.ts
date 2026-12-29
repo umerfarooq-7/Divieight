@@ -3,10 +3,11 @@
  * checks that the step was really done. A status only ever moves forward here: going back to an earlier page never undoes a later step.
  */
 import { requireActingMember } from "@/lib/account-members.server";
-import { identityComplete, isCoBuyer } from "@/lib/account-members";
+import { identityComplete, signsInSeparately } from "@/lib/account-members";
 import { loadMemberSteps } from "@/lib/account-rollup";
 import { bucketById, liquidityBasisFor } from "@/lib/budget-buckets";
 import { latestLiveness } from "@/lib/liveness";
+import { buyerAccountByLogin } from "@/lib/property-members.server";
 
 type Db = { from: (t: string) => any };
 
@@ -31,10 +32,11 @@ interface Account {
 const MAX_DOCUMENTS = 50;
 const REVIEW_STATUSES = ["verification_pending", "flagged_needs_review", "held_for_review"];
 
+/** The account this login is on. The goals, survey, bank check and documents belong to the account: either person may do them. */
 async function ownAccount(db: Db, userId: string): Promise<Account> {
-  const { data } = await db.from("buyer_accounts").select("*").eq("auth_user_id", userId).maybeSingle();
-  if (!data) throw new Error("No buyer account");
-  return data as Account;
+  const account = await buyerAccountByLogin<Account>(db, userId, "*");
+  if (!account) throw new Error("No buyer account");
+  return account;
 }
 
 async function change(db: Db, accountId: string, patch: Record<string, unknown>) {
@@ -97,8 +99,8 @@ export async function saveLifestyle(db: Db, params: { userId: string; locations:
 /** Step 4 is done for this member: their declaration is complete, their Hold Harmless is signed, and they are eligible. */
 export async function finishVettingStep(db: Db, params: { userId: string; actingMemberId: string }) {
   const { member } = await requireActingMember(db, params.userId, params.actingMemberId);
-  // A co-buyer does their own steps and leaves the account's progress alone.
-  if (isCoBuyer(member)) return { advanced: false };
+  // The account's own progress follows the account holder. The second person's steps are counted for the Golden Ticket.
+  if (signsInSeparately(member)) return { advanced: false };
   const account = await ownAccount(db, params.userId);
   const steps = (await loadMemberSteps(db, account.id)).find((s) => s.memberId === member.id);
   if (!steps?.declaration || !steps.holdHarmless) throw new Error("Complete your declaration and sign the acknowledgment first.");
@@ -152,7 +154,7 @@ export async function openVerificationRequest(db: Db, params: { userId: string; 
   const { open, byCheck } = await reviewOpen(db, member);
   if (byCheck) {
     if (!REVIEW_STATUSES.includes(member.vetting_status ?? "")) await db.from("account_members").update({ vetting_status: "verification_pending" }).eq("id", member.id);
-    if (!isCoBuyer(member)) {
+    if (!signsInSeparately(member)) {
       const account = await ownAccount(db, params.userId);
       const keep = account.golden_ticket_issued || ["archived", "adverse_action", "active"].includes(account.onboarding_status);
       await change(db, account.id, keep ? {} : { onboarding_status: "verification_pending" });
@@ -180,4 +182,46 @@ export async function markDirectBuyer(db: Db, params: { userId: string }) {
   if (account.referring_agent_id || account.referral_source === "direct_confirmed") return { marked: false };
   await db.from("buyer_accounts").update({ referral_source: "direct_confirmed" }).eq("id", account.id).is("referring_agent_id", null);
   return { marked: true };
+}
+
+/** One person's fee, in cents, from when each person on an account paid their own. */
+const OLD_FEE_PER_PERSON_CENTS = 257_000;
+
+export interface SecondPersonPayment {
+  id: string;
+  accountEmail: string;
+  person: string;
+  amountCents: number;
+  paidAt: string | null;
+}
+
+/**
+ * Payments that covered a second person: their own separate payment, or one payment for more than one person. The fee is now one per account, so divieight can
+ * see who paid before that. A list only: nothing is refunded or changed.
+ */
+export async function secondPersonPayments(db: Db): Promise<SecondPersonPayment[]> {
+  const { data, error } = await db.from("buyer_enrollment_payments").select("*").eq("status", "paid");
+  if (error) throw new Error("The payments couldn't be read.");
+  const rows = ((data ?? []) as Array<{ id: string; buyer_account_id: string; account_member_id?: string | null; amount_cents: number | null; created_at?: string | null; paid_at?: string | null }>).filter(
+    (p) => p.account_member_id || (p.amount_cents ?? 0) > OLD_FEE_PER_PERSON_CENTS,
+  );
+  if (rows.length === 0) return [];
+  const accountIds = [...new Set(rows.map((p) => p.buyer_account_id))];
+  const [{ data: accounts }, { data: members }] = await Promise.all([
+    db.from("buyer_accounts").select("id, email").in("id", accountIds),
+    db.from("account_members").select("id, buyer_account_id, full_name, role").in("buyer_account_id", accountIds),
+  ]);
+  const people = (members ?? []) as Array<{ id: string; buyer_account_id: string; full_name: string | null; role: string }>;
+  return rows
+    .map((p) => {
+      const person = p.account_member_id ? people.find((m) => m.id === p.account_member_id) : null;
+      return {
+        id: p.id,
+        accountEmail: ((accounts ?? []) as Array<{ id: string; email: string }>).find((a) => a.id === p.buyer_account_id)?.email ?? "",
+        person: p.account_member_id ? person?.full_name || "Second person" : "Both people, in one payment",
+        amountCents: p.amount_cents ?? 0,
+        paidAt: p.paid_at ?? p.created_at ?? null,
+      };
+    })
+    .sort((a, b) => String(b.paidAt ?? "").localeCompare(String(a.paidAt ?? "")));
 }

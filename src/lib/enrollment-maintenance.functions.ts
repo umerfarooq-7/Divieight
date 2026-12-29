@@ -53,6 +53,14 @@ async function reminderAddresses(a: { auth_user_id: string; email: string }): Pr
   return uniqueEmails([a.email, ...(await memberEmailsFor(supabaseAdmin as never, a.auth_user_id))]);
 }
 
+/** Both logins of the account hear about a stalled or lost place. */
+async function loginsOf(a: { auth_user_id: string }): Promise<string[]> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
+  const { accountPeople } = await import("@/lib/property-members.server");
+  const people = await accountPeople(supabaseAdmin as never, a.auth_user_id);
+  return people.length ? people.map((p) => p.authUserId) : [a.auth_user_id];
+}
+
 async function sendEmail(recipient: string, subject: string, body: string) {
   const { mailTransport, sendMail } = await import("@/lib/mailer.server");
   if (mailTransport() === "none") {
@@ -118,7 +126,7 @@ export const runEnrollmentMaintenance = createServerFn({ method: "POST" }).handl
           .eq("id", a.id);
         await supabaseAdmin
           .from("notifications")
-          .insert({ seller_id: a.auth_user_id, message, type: "enrollment_warning" });
+          .insert((await loginsOf(a)).map((seller_id) => ({ seller_id, message, type: "enrollment_warning" })));
         for (const to of await reminderAddresses(a)) await sendEmail(to, "Your divieight enrollment has stalled", message);
         warned += 1;
       }
@@ -137,7 +145,7 @@ export const runEnrollmentMaintenance = createServerFn({ method: "POST" }).handl
           .eq("id", a.id);
         await supabaseAdmin
           .from("notifications")
-          .insert({ seller_id: a.auth_user_id, message, type: "priority_forfeited" });
+          .insert((await loginsOf(a)).map((seller_id) => ({ seller_id, message, type: "priority_forfeited" })));
         await supabaseAdmin.from("audit_log").insert({
           actor_id: a.auth_user_id,
           actor_type: "buyer",

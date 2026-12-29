@@ -20,21 +20,17 @@ const text = (value: unknown, label: string, max: number) => {
   return t.slice(0, max);
 };
 
-export const getMyCoBuyer = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => (await server()).myCoBuyer(await adminDb(), { userId: context.userId }));
-
 /** The co-buyer's own portal. */
 export const getCoBuyerSelf = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => (await server()).coBuyerSelf(await adminDb(), { userId: context.userId }));
 
-/** The account row the shared onboarding screens need (a co-buyer's login has no buyer account of its own). */
 /** What is waiting on this co-buyer personally, per share. */
 export const getCoBuyerActionsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => (await server()).coBuyerActions(await adminDb(), { userId: context.userId }));
 
+/** The account behind this login, for the shared pages. */
 export const getMyAccountRowFn = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -93,15 +89,7 @@ export const claimCoBuyerInviteFn = createServerFn({ method: "POST" })
     return (await server()).claimCoBuyerInvite(await adminDb(), { userId: context.userId, email, token: data.token });
   });
 
-export const attachCoBuyerFn = createServerFn({ method: "POST" })
+/** An older account whose two people share one login: invite the second person to create their own. */
+export const inviteExistingMemberFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { reservationId: string }) => ({ reservationId: text(input?.reservationId, "a share", 64) }))
-  .handler(async ({ data, context }) => (await server()).attachCoBuyerToReservation(await adminDb(), { userId: context.userId, ...data }));
-
-export const detachCoBuyerFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { reservationId: string }) => ({ reservationId: text(input?.reservationId, "a share", 64) }))
-  .handler(async ({ data, context }) => {
-    await (await server()).detachCoBuyerFromReservation(await adminDb(), { userId: context.userId, ...data });
-    return { ok: true };
-  });
+  .handler(async ({ context }) => (await server()).inviteExistingMember(await adminDb(), { userId: context.userId }));

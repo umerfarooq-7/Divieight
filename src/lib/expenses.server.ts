@@ -26,6 +26,7 @@ import {
   type OverrideMethod,
   type SplitLine,
 } from "@/lib/expenses";
+import { buyerAccountByLogin } from "@/lib/property-members.server";
 import { rankedHolders } from "@/lib/use-calendar.server";
 import { DEFAULT_VOTE_OPTIONS } from "@/lib/votes";
 import { readVoteThresholds } from "@/lib/governance-config";
@@ -206,7 +207,7 @@ async function viewerOf(db: Db, kind: PaymentKind, userId: string, propertyId: s
   const holder = await holderFor(db, userId, propertyId);
   if (holder) return { holderKey: holder.holderKey, current: true };
   if (parentIds.length === 0) return null;
-  const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
+  const buyer = await buyerAccountByLogin<{ id: string }>(db, userId, "id");
   const keys = [`seller:${userId}`, ...(buyer?.id ? [buyer.id as string] : [])];
   const { data } = await db.from(ALLOCATIONS[kind]).select("holder_key").in(PARENT_COLUMN[kind], parentIds).in("holder_key", keys).limit(1);
   const found = (data ?? [])[0] as { holder_key: string } | undefined;
@@ -317,7 +318,7 @@ export async function markPaid(db: Db, params: { userId: string; kind: PaymentKi
   const notYours = { error: "That payment isn't available." };
   if (!found) return notYours;
   const { allocation, parent, parentId } = found;
-  const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
+  const buyer = await buyerAccountByLogin<{ id: string }>(db, userId, "id");
   if (allocation.holder_key !== `seller:${userId}` && allocation.holder_key !== buyer?.id) return notYours;
   if (!canMarkPaid(kind, allocation.status, allocation.paid_marked_at)) return { error: "This payment has already been marked or settled." };
 

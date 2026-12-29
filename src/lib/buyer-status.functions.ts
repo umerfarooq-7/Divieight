@@ -72,3 +72,12 @@ export const listTicketsWithMissingSteps = createServerFn({ method: "POST" })
     if (!isAdmin) throw new Error("Not authorized");
     return (await import("@/lib/golden-ticket.server")).ticketsWithMissingSteps(await adminDb());
   });
+
+/** Admin: every payment that covered a second person, from when each person paid their own fee. */
+export const listSecondPersonPayments = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data: isAdmin } = await (context.supabase as any).rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    if (!isAdmin) throw new Error("Not authorized");
+    return (await status()).secondPersonPayments(await adminDb());
+  });

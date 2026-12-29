@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDb } from "./fake-db";
-import { isCoBuyer } from "@/lib/account-members";
-import { accountOwn, accountRollup, type MemberSteps } from "@/lib/account-rollup";
+import { signsInSeparately } from "@/lib/account-members";
+import { accountRollup, type MemberSteps } from "@/lib/account-rollup";
 import { checkInviteInput, CO_BUYER_MESSAGES } from "@/lib/co-buyer-members";
 
 vi.mock("@/lib/authorization.notify.server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/authorization.notify.server")>()), sendEmail: vi.fn(async () => true) }));
 vi.mock("@/lib/mailer.server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/mailer.server")>()), sendMail: vi.fn(async () => true) }));
 
-const { inviteCoBuyer, claimCoBuyerInvite, removeCoBuyer, coBuyerChoice, attachCoBuyerToReservation, coBuyerSelf, sharesOfCoBuyer } = await import("@/lib/co-buyer-members.server");
+const { inviteCoBuyer, claimCoBuyerInvite, removeCoBuyer, inviteExistingMember, coBuyerSelf } = await import("@/lib/co-buyer-members.server");
 const { accountFor } = await import("@/lib/account-members.server");
 const { membersForProperty, buyerAccountByLogin } = await import("@/lib/property-members.server");
 
@@ -43,7 +43,7 @@ describe("inviting a co-buyer", () => {
     expect(m.role).toBe("member");
     expect(m.invite_token_hash).toBeTruthy();
     expect(m.invite_token_hash).not.toBe(token);
-    expect(isCoBuyer(m)).toBe(true);
+    expect(signsInSeparately(m)).toBe(true);
   });
 
   it("allows one co-buyer only, and not the holder's own email", async () => {
@@ -72,7 +72,7 @@ describe("claiming the invitation", () => {
     const m = db.table("account_members").find((x) => x.email === "casey@example.com")!;
     expect(m.auth_user_id).toBe(COBUYER);
     expect(m.invite_token_hash).toBeNull();
-    expect(isCoBuyer(m)).toBe(true);
+    expect(signsInSeparately(m)).toBe(true);
     await expect(claimCoBuyerInvite(db as never, { userId: "u-other", email: "casey@example.com", token })).rejects.toThrow(CO_BUYER_MESSAGES.notFound);
   });
 
@@ -110,102 +110,118 @@ describe("the co-buyer's login", () => {
     await joined();
     const self = await coBuyerSelf(db as never, { userId: COBUYER });
     expect(self?.holderName).toBe("Holly Holder");
-    expect(self?.feePaid).toBe(false);
     expect(self?.shares).toEqual([]);
     expect(await coBuyerSelf(db as never, { userId: HOLDER })).toBeNull();
   });
 });
 
-describe("shares bought together", () => {
-  const PROPERTY = "prop-1";
-  const RES = "res-1";
+async function join() {
+  const token = await inviteAndToken();
+  await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
+  return db.table("account_members").find((m) => m.email === "casey@example.com")!.id as string;
+}
 
+describe("a share belongs to the whole account", () => {
+  const PROPERTY = "prop-1";
   function reservation() {
-    db.table("pod_reservations").push({ id: RES, property_id: PROPERTY, buyer_account_id: accountId, status: "reserved" });
+    db.table("pod_reservations").push({ id: "res-1", property_id: PROPERTY, buyer_account_id: accountId, status: "reserved" });
     db.table("properties").push({ id: PROPERTY, address: "1 Main St", city: "Austin", state: "TX" });
   }
 
-  it("the reserve screen can't offer a co-buyer who hasn't joined", async () => {
+  it("both people are on every property the account reserves, with nothing to choose", async () => {
+    await join();
+    reservation();
+    for (const p of [PROPERTY, "prop-2", null]) expect((await membersForProperty(db as never, accountId, p)).map((m) => m.full_name).sort()).toEqual(["Casey Co", "Holly Holder"]);
+    expect((await coBuyerSelf(db as never, { userId: COBUYER }))?.shares.map((s) => s.address)).toEqual(["1 Main St, Austin, TX"]);
+  });
+
+  it("someone who never joined is not counted, and someone who isn't on a locked cap table isn't added to it", async () => {
     await inviteAndToken();
-    const choice = await coBuyerChoice(db as never, { accountId });
-    expect(choice?.available).toBe(false);
-    expect(await coBuyerChoice(db as never, { accountId: "acct-none" })).toBeNull();
-  });
-
-  it("attaches the co-buyer to one share, and only that property counts them as a member", async () => {
-    const token = await inviteAndToken();
-    await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
-    reservation();
-
-    // Before: only the holder is on the property.
-    expect((await membersForProperty(db as never, accountId, PROPERTY)).map((m) => m.role)).toEqual(["primary"]);
-
-    const r = await attachCoBuyerToReservation(db as never, { userId: HOLDER, reservationId: RES });
-    expect(r.name).toBe("Casey Co");
-
-    const there = await membersForProperty(db as never, accountId, PROPERTY);
-    expect(there.map((m) => m.full_name).sort()).toEqual(["Casey Co", "Holly Holder"]);
-    // Another property, and the no-property view, never include the co-buyer.
-    expect((await membersForProperty(db as never, accountId, "prop-2")).map((m) => m.role)).toEqual(["primary"]);
-    expect((await membersForProperty(db as never, accountId, null)).map((m) => m.role)).toEqual(["primary"]);
-
-    expect((await sharesOfCoBuyer(db as never, there.find((m) => m.role === "member")!.id)).map((s) => s.propertyId)).toEqual([PROPERTY]);
-    const self = await coBuyerSelf(db as never, { userId: COBUYER });
-    expect(self?.shares.map((s) => s.address)).toEqual(["1 Main St, Austin, TX"]);
-  });
-
-  it("only the holder can attach, only on their own reserved share, and not after the cap table is locked", async () => {
-    const token = await inviteAndToken();
-    await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
-    reservation();
-    await expect(attachCoBuyerToReservation(db as never, { userId: COBUYER, reservationId: RES })).rejects.toThrow(CO_BUYER_MESSAGES.onlyHolder);
-    db.table("pod_reservations").push({ id: "res-other", property_id: PROPERTY, buyer_account_id: "acct-other", status: "reserved" });
-    await expect(attachCoBuyerToReservation(db as never, { userId: HOLDER, reservationId: "res-other" })).rejects.toThrow(CO_BUYER_MESSAGES.notYours);
+    expect((await membersForProperty(db as never, accountId, PROPERTY)).map((m) => m.full_name)).toEqual(["Holly Holder"]);
+    seed();
+    await join();
     db.table("entity_genesis").push({ property_id: PROPERTY, cap_table_locked_at: new Date().toISOString() });
-    await expect(attachCoBuyerToReservation(db as never, { userId: HOLDER, reservationId: RES })).rejects.toThrow(CO_BUYER_MESSAGES.locked);
+    db.table("cap_table_entries").push({ property_id: PROPERTY, buyer_account_id: accountId, share_number: 1, account_member_names: ["Holly Holder"] });
+    expect((await membersForProperty(db as never, accountId, PROPERTY)).map((m) => m.full_name)).toEqual(["Holly Holder"]);
   });
 
-  it("the co-buyer can't be removed while on a share", async () => {
-    const token = await inviteAndToken();
-    await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
-    reservation();
-    await attachCoBuyerToReservation(db as never, { userId: HOLDER, reservationId: RES });
-    await expect(removeCoBuyer(db as never, { userId: HOLDER })).rejects.toThrow(CO_BUYER_MESSAGES.onShares);
+  it("after the Golden Ticket nobody joined can be removed; someone who never joined can", async () => {
+    await join();
+    db.table("buyer_accounts")[0].golden_ticket_issued = true;
+    await expect(removeCoBuyer(db as never, { userId: HOLDER })).rejects.toThrow("Golden Ticket");
+    seed();
+    await inviteAndToken();
+    db.table("buyer_accounts")[0].golden_ticket_issued = true;
+    await removeCoBuyer(db as never, { userId: HOLDER });
+    expect(db.table("account_members").find((m) => m.role === "member")!.status).toBe("removed");
   });
 });
 
-describe("the account's own status ignores the co-buyer", () => {
+describe("both people count for the account's status", () => {
   const steps = (over: Partial<MemberSteps>): MemberSteps =>
-    ({ memberId: "x", name: "x", role: "primary", coBuyer: false, idScan: true, liveness: true, standardRead: true, declaration: true, block1: true, block2: true, holdHarmless: true, w9: true, pra: true, result: "eligible", ...over }) as MemberSteps;
+    ({ memberId: "x", name: "x", role: "primary", idScan: true, liveness: true, standardRead: true, declaration: true, block1: true, block2: true, holdHarmless: true, w9: true, pra: true, result: "eligible", ...over }) as MemberSteps;
 
-  it("a co-buyer who has done nothing does not hold the account back", () => {
-    const all = [steps({}), steps({ memberId: "c", role: "member", coBuyer: true, idScan: false, liveness: false, result: null as never })];
-    expect(accountOwn(all)).toHaveLength(1);
-    expect(accountRollup(all).status).toBe("ready");
+  it("one who has not finished holds it", () => {
+    expect(accountRollup([steps({}), steps({ memberId: "c", role: "member", idScan: false, result: null as never })]).status).not.toBe("ready");
+    expect(accountRollup([steps({}), steps({ memberId: "c", role: "member" })]).status).toBe("ready");
   });
 
-  it("a co-buyer who is held does not make the account held either", () => {
-    const all = [steps({}), steps({ memberId: "c", role: "member", coBuyer: true, result: "held" })];
-    expect(accountRollup(all).status).toBe("ready");
+  it("one who is held holds it", () => {
+    expect(accountRollup([steps({}), steps({ memberId: "c", role: "member", result: "held" })]).status).toBe("held");
   });
 });
 
-describe("the fee is per person and the main account does not pay for the co-buyer", () => {
-  it("counts only non-co-buyer members for the account's fee", () => {
-    const roster = [
-      { role: "primary", auth_user_id: null, invite_token_hash: null },
-      { role: "member", auth_user_id: "u", invite_token_hash: null },
-    ];
-    expect(roster.filter((m) => !isCoBuyer(m))).toHaveLength(1);
+describe("an older account where two people share one login", () => {
+  beforeEach(() => {
+    db.table("account_members").push({ id: "m-old", buyer_account_id: accountId, role: "member", status: "active", full_name: "Olly Old", email: "olly@example.com", id_document_number: "D1", date_of_birth: "1980-01-01" });
+  });
+
+  it("keeps working: both count, and the shared login acts for either", async () => {
+    const { assertMayActAs } = await import("@/lib/property-members.server");
+    const { myAccountMembers } = await import("@/lib/account-members.server");
+    expect((await membersForProperty(db as never, accountId, "p")).map((m) => m.id).sort()).toEqual(["m-old", "m-primary"]);
+    await expect(assertMayActAs(db as never, HOLDER, "m-old")).resolves.toBeUndefined();
+    expect((await myAccountMembers(db as never, HOLDER)).members).toHaveLength(2);
+  });
+
+  it("the second one can get their own login; what they completed stays, and the shared login works until they join", async () => {
+    const { assertMayActAs } = await import("@/lib/property-members.server");
+    const { sendEmail } = await import("@/lib/authorization.notify.server");
+    // Even after the Golden Ticket: nobody is added or changed.
+    db.table("buyer_accounts")[0].golden_ticket_issued = true;
+    (sendEmail as any).mockClear();
+    await inviteExistingMember(db as never, { userId: HOLDER });
+    await expect(assertMayActAs(db as never, HOLDER, "m-old")).resolves.toBeUndefined();
+    const token = decodeURIComponent(new URL((sendEmail as any).mock.calls[0][3], "https://x.test").searchParams.get("token")!);
+    await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "olly@example.com", token });
+    expect(db.table("account_members").find((m) => m.id === "m-old")).toMatchObject({ auth_user_id: COBUYER, id_document_number: "D1", shared_login_until_joined: false });
+    await expect(assertMayActAs(db as never, HOLDER, "m-old")).rejects.toThrow("only sign for yourself");
+    await expect(assertMayActAs(db as never, COBUYER, "m-old")).resolves.toBeUndefined();
+  });
+});
+
+describe("the admin list of second payments", () => {
+  it("lists a second person's own payment and one payment for two people, and changes nothing", async () => {
+    const { secondPersonPayments } = await import("@/lib/buyer-status.server");
+    const memberId = await join();
+    db.table("buyer_enrollment_payments").push(
+      { id: "p1", buyer_account_id: accountId, amount_cents: 257000, status: "paid", created_at: "2026-10-01T00:00:00Z" },
+      { id: "p2", buyer_account_id: accountId, account_member_id: memberId, amount_cents: 257000, status: "paid", created_at: "2026-10-02T00:00:00Z" },
+      { id: "p3", buyer_account_id: accountId, amount_cents: 514000, status: "paid", created_at: "2026-10-03T00:00:00Z" },
+    );
+    const before = JSON.stringify(db.table("buyer_enrollment_payments"));
+    const list = await secondPersonPayments(db as never);
+    expect(list.map((p) => [p.id, p.person, p.amountCents])).toEqual([["p3", "Both people, in one payment", 514000], ["p2", "Casey Co", 257000]]);
+    expect(list[0].accountEmail).toBe("holder@example.com");
+    expect(JSON.stringify(db.table("buyer_enrollment_payments"))).toBe(before);
   });
 });
 
 describe("the co-buyer's own steps, end to end", () => {
-  it("saves identity with a photo and a W-9 even after the main account's Golden Ticket, and the portal shows both done", async () => {
+  it("saves identity with a photo and a W-9 from their own login, and their page shows both done", async () => {
     process.env.W9_TIN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
     const { saveMemberIdentity } = await import("@/lib/account-members.server");
     const { submitW9 } = await import("@/lib/w9.server");
-    db.table("buyer_accounts")[0].golden_ticket_issued = true;
     const token = await inviteAndToken();
     await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
     const memberId = db.table("account_members").find((m) => m.email === "casey@example.com")!.id;
@@ -222,8 +238,6 @@ describe("the co-buyer's own steps, end to end", () => {
     await submitW9(db as never, { userId: COBUYER, actingMemberId: memberId, legalName: "Casey Co", taxClassification: "individual", address: "9 Oak St", tinKind: "ssn", tin: "123-45-6789", signedName: "Casey Co", request } as never);
     self = await coBuyerSelf(db as never, { userId: COBUYER });
     expect(self?.w9Done).toBe(true);
-    // Their steps never change the main account's own members.
-    expect((await membersForProperty(db as never, accountId, null)).map((m) => m.role)).toEqual(["primary"]);
   });
 });
 
@@ -240,36 +254,35 @@ describe("whose signature a login may give", () => {
   });
 });
 
-describe("the co-buyer does not hold the account's own steps", () => {
+describe("each login sees its own steps", () => {
   async function joinedWithShare() {
     const token = await inviteAndToken();
     await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
     return db.table("account_members").find((m) => m.email === "casey@example.com")!.id as string;
   }
 
-  it("the holder's member list leaves the co-buyer out; the co-buyer sees only themselves", async () => {
+  it("each sees their own steps, and the other person only as done or not done", async () => {
     const { myAccountMembers } = await import("@/lib/account-members.server");
     await joinedWithShare();
     const holderView = await myAccountMembers(db as never, HOLDER);
     expect(holderView.members.map((m) => m.fullName)).toEqual(["Holly Holder"]);
-    // ...but shows them read-only, with their own fee as the last step.
-    expect(holderView.coBuyer?.fullName).toBe("Casey Co");
-    expect(holderView.coBuyer?.checklist.at(-1)).toMatchObject({ key: "fee", done: false });
+    expect(holderView.other).toMatchObject({ fullName: "Casey Co", eligibility: "pending", phone: null });
     const mine = await myAccountMembers(db as never, COBUYER);
     expect(mine.members.map((m) => m.fullName)).toEqual(["Casey Co"]);
-    expect(mine.members[0].coBuyer).toBe(true);
+    expect(mine.isHolder).toBe(false);
+    expect(mine.canAdd).toBe(false);
+    expect(mine.other).toMatchObject({ fullName: "Holly Holder", eligibility: "pending", email: null, phone: null });
     // Their own checklist is the full one, for them.
     expect(mine.members[0].checklist.map((c) => c.key)).toContain("hold_harmless");
   });
 
-  it("nobody waits on the co-buyer for the agreement or the consents; Block 2 waits for them only once they are on a share", async () => {
+  it("the agreement and the consents wait for both people", async () => {
     const { waitingOnSignature, waitingOnBlock, block2MissingFor } = await import("@/lib/member-steps.server");
     await joinedWithShare();
-    expect(await waitingOnSignature(db as never, accountId, "PRA")).toEqual(["Holly Holder"]);
-    expect(await waitingOnBlock(db as never, accountId, "block1")).toEqual(["Holly Holder"]);
-    expect(await block2MissingFor(db as never, [accountId])).toEqual(["Holly Holder"]);
-    db.table("reservation_co_members").push({ reservation_id: "r1", property_id: "p1", buyer_account_id: accountId, account_member_id: db.table("account_members").find((m) => m.email === "casey@example.com")!.id });
-    expect((await block2MissingFor(db as never, [accountId])).sort()).toEqual(["Casey Co", "Holly Holder"]);
+    const both = ["Casey Co", "Holly Holder"];
+    expect((await waitingOnSignature(db as never, accountId, "PRA")).sort()).toEqual(both);
+    expect((await waitingOnBlock(db as never, accountId, "block1")).sort()).toEqual(both);
+    expect((await block2MissingFor(db as never, [accountId], "p1")).sort()).toEqual(both);
   });
 
   it("the independent-advice notice is recorded for the co-buyer alone, and read back by the server", async () => {
@@ -289,19 +302,18 @@ describe("the co-buyer does not hold the account's own steps", () => {
   });
 });
 
-describe("what concerns the co-buyer's shares reaches them", () => {
+describe("both people are told the same things", () => {
   const PROPERTY = "prop-1";
   async function joinedOnShare() {
     const token = await inviteAndToken();
     await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
     db.table("pod_reservations").push({ id: "res-1", property_id: PROPERTY, buyer_account_id: accountId, status: "reserved" });
     db.table("properties").push({ id: PROPERTY, address: "1 Main St", city: "Austin", state: "TX" });
-    await attachCoBuyerToReservation(db as never, { userId: HOLDER, reservationId: "res-1" });
     return db.table("account_members").find((m) => m.email === "casey@example.com")!.id as string;
   }
 
-  it("a holder's notice about their property is copied to the co-buyer on it, in their own bell and at their own address", async () => {
-    const { deliver, memberEmailsFor } = await import("@/lib/authorization.notify.server");
+  it("a notice to the account reaches both, each in their own bell and at their own address, once", async () => {
+    const { deliver } = await import("@/lib/authorization.notify.server");
     const { sendMail } = await import("@/lib/mailer.server");
     const coId = await joinedOnShare();
     (sendMail as any).mockClear();
@@ -312,16 +324,14 @@ describe("what concerns the co-buyer's shares reaches them", () => {
     // Sent again: nobody is told twice.
     await deliver(db as never, { authUserId: HOLDER, email: "holder@example.com" }, { subject: "New Document Alert", message: "A new document", link: "/x", type: "diligence", propertyId: PROPERTY, dedupeKey: "k1" });
     expect(db.table("notifications").filter((n) => n.message === "A new document")).toHaveLength(2);
-    // The account's general addresses never include the co-buyer (they are told only about their shares).
-    expect(await memberEmailsFor(db as never, HOLDER)).toEqual(["holder@example.com"]);
     expect(coId).toBeTruthy();
   });
 
-  it("a notice about a property the co-buyer is not on does not reach them", async () => {
+  it("a notice meant for one person goes to that person only", async () => {
     const { deliver } = await import("@/lib/authorization.notify.server");
     await joinedOnShare();
-    await deliver(db as never, { authUserId: HOLDER, email: null }, { subject: "Other", message: "Other home notice", link: null, type: "diligence", propertyId: "prop-other", dedupeKey: "k2" });
-    expect(db.table("notifications").filter((n) => n.message === "Other home notice").map((n) => n.seller_id)).toEqual([HOLDER]);
+    await deliver(db as never, { authUserId: HOLDER, email: null, onlyThem: true }, { subject: "Other", message: "Only for Holly", link: null, type: "diligence", propertyId: PROPERTY, dedupeKey: "k2" });
+    expect(db.table("notifications").filter((n) => n.message === "Only for Holly").map((n) => n.seller_id)).toEqual([HOLDER]);
   });
 
   it("the portal lists the documents and the Operating Agreement waiting on the co-buyer, by share", async () => {

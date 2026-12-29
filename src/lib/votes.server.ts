@@ -5,6 +5,7 @@
  * goes to the audit log.
  */
 
+import { signsInSeparately } from "@/lib/account-members";
 import { deliver } from "@/lib/authorization.notify.server";
 import {
   consensusState,
@@ -56,10 +57,10 @@ async function capRows(db: Db, propertyId: string): Promise<CapRow[]> {
   return (data ?? []) as CapRow[];
 }
 
-/** The user's holder on this property, or null if they aren't an owner of it. */
+/** The user's holder on this property, or null if they aren't an owner of it. Both logins of one Buyer Account are the same holder. */
 export async function holderFor(db: Db, userId: string, propertyId: string): Promise<Holder | null> {
-  const { data: buyer } = await db.from("buyer_accounts").select("id").eq("auth_user_id", userId).maybeSingle();
-  const buyerId = (buyer?.id as string | undefined) ?? null;
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  const buyerId = (await buyerAccountByLogin<{ id: string }>(db, userId, "id"))?.id ?? null;
   const rows = await capRows(db, propertyId);
   const asBuyer = buyerId ? rows.filter((r) => r.holder_type === "buyer_account" && r.buyer_account_id === buyerId) : [];
   if (asBuyer.length > 0)
@@ -70,16 +71,32 @@ export async function holderFor(db: Db, userId: string, propertyId: string): Pro
   return null;
 }
 
-/** Every holder on this property once, whatever kind of holder they are. */
-export async function holderRecipients(db: Db, propertyId: string): Promise<Array<{ authUserId: string; email: string | null }>> {
+export interface HolderRecipient {
+  authUserId: string;
+  email: string | null;
+  /** The account holder's login (or the seller's own): the same for both people of one account, so "everyone but this owner" leaves out both. */
+  accountLogin: string;
+  /** Each login is in the list itself, so a notice to one isn't copied to the other. */
+  onlyThem: true;
+}
+
+/** Every login of every holder on this property, once each. */
+export async function holderRecipients(db: Db, propertyId: string): Promise<HolderRecipient[]> {
   const rows = await capRows(db, propertyId);
   const buyerIds = [...new Set(rows.map((r) => r.buyer_account_id).filter(Boolean))] as string[];
   const sellerIds = [...new Set(rows.map((r) => (r.holder_type === "retained_seller" ? r.seller_id : null)).filter(Boolean))] as string[];
   const { data: buyers } = buyerIds.length ? await db.from("buyer_accounts").select("auth_user_id, email").in("id", buyerIds) : { data: [] };
-  return [
-    ...((buyers ?? []) as Array<{ auth_user_id: string; email: string | null }>).map((b) => ({ authUserId: b.auth_user_id, email: b.email })),
-    ...sellerIds.map((id) => ({ authUserId: id, email: null })),
-  ];
+  const { accountPeople } = await import("@/lib/property-members.server");
+  const out: HolderRecipient[] = [];
+  const add = (authUserId: string, email: string | null, accountLogin: string) => {
+    if (!out.some((r) => r.authUserId === authUserId)) out.push({ authUserId, email, accountLogin, onlyThem: true });
+  };
+  for (const b of (buyers ?? []) as Array<{ auth_user_id: string; email: string | null }>) {
+    add(b.auth_user_id, b.email, b.auth_user_id);
+    for (const p of await accountPeople(db, b.auth_user_id)) add(p.authUserId, p.emails[0] ?? null, b.auth_user_id);
+  }
+  for (const id of sellerIds) add(id, null, id);
+  return out;
 }
 
 async function audit(
@@ -210,6 +227,8 @@ export interface OwnerVoteDetail {
   myWeight: number;
   myShareNumbers: number[];
   myChoice: string | null;
+  /** Who cast the account's ballot, when two people have their own logins. */
+  castBy: string | null;
   consensus: { state: ConsensusState; choice: string | null; members: MemberPosition[] };
   canCast: boolean;
   result: VoteResultSummary | null;
@@ -217,9 +236,9 @@ export interface OwnerVoteDetail {
 
 async function membersWithPositions(db: Db, holder: Holder, voteId: string): Promise<MemberPosition[]> {
   if (holder.type !== "buyer" || !holder.buyerAccountId) return [];
-  const { membersForProperty } = await import("@/lib/property-members.server");
-  // A co-buyer is not a voter: they sign for the share but the account holder casts its ballot. (No property: everyone except co-buyers.)
-  const members = await membersForProperty<{ id: string; full_name: string | null }>(db, holder.buyerAccountId, null);
+  // Two people who share one login each record where they stand first. People with their own logins don't: either of them casts the account's one ballot.
+  const { data: rows } = await db.from("account_members").select("*").eq("buyer_account_id", holder.buyerAccountId).eq("status", "active");
+  const members = ((rows ?? []) as Array<Parameters<typeof signsInSeparately>[0] & { id: string; full_name: string | null }>).filter((m) => !signsInSeparately(m));
   const { data: positions } = await db
     .from("vote_member_positions")
     .select("account_member_id, position")
@@ -233,6 +252,17 @@ async function membersWithPositions(db: Db, holder: Holder, voteId: string): Pro
   }));
 }
 
+/** "You" or the other person's name; null on an account with one login. */
+async function casterName(db: Db, holder: Holder, casterId: string | null, viewerId: string): Promise<string | null> {
+  if (!casterId || !holder.buyerAccountId) return null;
+  const { data } = await db.from("account_members").select("*").eq("buyer_account_id", holder.buyerAccountId).eq("status", "active");
+  const people = (data ?? []) as Array<{ role: string; full_name: string | null; auth_user_id?: string | null }>;
+  if (!people.some((m) => m.auth_user_id)) return null;
+  if (casterId === viewerId) return "you";
+  const caster = people.find((m) => m.auth_user_id === casterId) ?? people.find((m) => m.role === "primary");
+  return caster?.full_name?.trim() || "the other Account Member";
+}
+
 export async function ownerVoteDetail(db: Db, userId: string, propertyId: string, voteId: string): Promise<OwnerVoteDetail | null> {
   const holder = await holderFor(db, userId, propertyId);
   if (!holder) return null;
@@ -241,7 +271,7 @@ export async function ownerVoteDetail(db: Db, userId: string, propertyId: string
   const [vote] = await closeExpired(db, [found]);
   const { data: ballot } = await db
     .from("vote_ballots")
-    .select("choice")
+    .select("choice, cast_by_user_id")
     .eq("vote_id", vote!.id)
     .eq("holder_key", holder.holderKey)
     .maybeSingle();
@@ -264,6 +294,7 @@ export async function ownerVoteDetail(db: Db, userId: string, propertyId: string
     myWeight: holder.shareNumbers.length,
     myShareNumbers: holder.shareNumbers,
     myChoice: (ballot?.choice as string | undefined) ?? null,
+    castBy: ballot ? await casterName(db, holder, ballot.cast_by_user_id as string | null, userId) : null,
     consensus: { ...consensus, members },
     canCast: !windowProblem(vote!),
     result: vote!.status === "closed" ? vote!.result_summary : null,

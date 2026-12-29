@@ -1,5 +1,5 @@
 /** The Golden Ticket rule and the enrollment period. Issuing the ticket is server only: golden-ticket.server.ts. */
-import { accountOwn, type MemberSteps, type RequiredStep } from "@/lib/account-rollup";
+import type { MemberSteps, RequiredStep } from "@/lib/account-rollup";
 
 /** Enrollment period covered by the Digital Key. */
 export const ENROLLMENT_DAYS = 365;
@@ -38,8 +38,7 @@ const PER_MEMBER: Array<{ step: RequiredStep; message: string }> = [
  */
 export function evaluateGoldenTicket(input: GoldenTicketInputs): GoldenTicketStatus {
   const missing: string[] = [];
-  // A co-buyer's own steps are theirs: the account's Golden Ticket is about the account holder (and a second member who is acted for by them).
-  const own = accountOwn(input.members);
+  const own = input.members;
   const results = own.map((m) => m.result);
 
   if (own.length === 0) {

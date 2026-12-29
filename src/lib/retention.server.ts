@@ -15,6 +15,7 @@ import {
   type RetentionExceptionStatus,
   type RetentionExceptionType,
 } from "@/lib/retention";
+import { accountLogin } from "@/lib/property-members.server";
 import { cancelVote, closeVote, createVote, holderFor, openVote, type VoteRow } from "@/lib/votes.server";
 import { DEFAULT_VOTE_OPTIONS } from "@/lib/votes";
 import { loadGovernanceConfig } from "@/lib/governance-config.server";
@@ -243,7 +244,7 @@ export async function ownerRetention(db: Db, userId: string, propertyId: string)
     .from("retention_exceptions")
     .select("*")
     .eq("property_id", propertyId)
-    .eq("requested_by_user_id", userId)
+    .eq("requested_by_user_id", await accountLogin(db, userId))
     .order("created_at", { ascending: false });
   const mine = (data ?? []) as RetentionExceptionRow[];
   const shares: OwnerRetentionShare[] = [];
@@ -302,7 +303,8 @@ export async function requestException(
     .insert({
       property_id: params.propertyId,
       share_number: params.shareNumber,
-      requested_by_user_id: params.userId,
+      // Kept under the account holder's login, whichever of the two people asked (the audit log names who did).
+      requested_by_user_id: await accountLogin(db, params.userId),
       exception_type: params.exceptionType,
       reason: params.reason,
       supporting_doc_url: params.supportingDocUrl,
@@ -355,7 +357,7 @@ export async function requestException(
 export async function withdrawException(db: Db, userId: string, exceptionId: string): Promise<{ error?: string }> {
   const { data } = await db.from("retention_exceptions").select("*").eq("id", exceptionId).maybeSingle();
   const found = data as RetentionExceptionRow | null;
-  if (!found || found.requested_by_user_id !== userId) return { error: "This request isn't available." };
+  if (!found || found.requested_by_user_id !== (await accountLogin(db, userId))) return { error: "This request isn't available." };
   await settleVoteExceptions(db, found.property_id); // a vote that already ended decides it
   const row = await settle(db, found, { status: "withdrawn", decided_by: userId, decision_note: null });
   if (!row) return { error: "This request has already been decided." };

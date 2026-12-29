@@ -7,7 +7,6 @@ import {
 } from "@/lib/stripe.server";
 
 import { enrollmentFeeCents } from "@/lib/buyer-fee";
-import { isCoBuyer, MAX_ACTIVE_MEMBERS } from "@/lib/account-members";
 
 const ENROLLMENT_PRICE_ID = "platform_enrollment_share";
 const PER_SHARE_CENTS = 257000;
@@ -155,7 +154,9 @@ export const confirmEnrollmentPayment = createServerFn({ method: "POST" })
  * Buyer Priority Reservation enrollment fee ($2,570, flat)            *
  * ------------------------------------------------------------------ */
 
-/** The fee is per member: $2,570 for one person, double for two (src/lib/buyer-fee.ts). */
+/** One fee per Buyer Account, however many people are on it (src/lib/buyer-fee.ts). Only the account holder's login can pay it. */
+
+const ONE_FEE_MESSAGE = "There is one enrollment fee for the whole Buyer Account, and the account holder pays it. You have nothing to pay.";
 
 export const createBuyerEnrollmentCheckout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -178,17 +179,12 @@ export const createBuyerEnrollmentCheckout = createServerFn({ method: "POST" })
       .eq("auth_user_id", userId)
       .maybeSingle();
 
-    if (!account) return { error: "No buyer account found for this user." };
+    if (!account) return { error: ONE_FEE_MESSAGE };
     if (account.priority_rank_timestamp) {
       return { error: "Your enrollment fee has already been paid." };
     }
 
-    // One fee per active member, counted here on the server (never taken from the browser).
-    // A co-buyer pays their own fee from their own login, so they are not counted here.
-    const { data: roster } = await supabase.from("account_members").select("*").eq("buyer_account_id", account.id).eq("status", "active");
-    const counted = ((roster ?? []) as Array<{ role: string; auth_user_id?: string | null; invite_token_hash?: string | null }>).filter((m) => !isCoBuyer(m)).length;
-    const memberCount = Math.min(MAX_ACTIVE_MEMBERS, Math.max(1, counted));
-    const feeCents = enrollmentFeeCents(memberCount);
+    const feeCents = enrollmentFeeCents();
 
     try {
       const stripe = createStripeClient(data.environment);
@@ -202,22 +198,22 @@ export const createBuyerEnrollmentCheckout = createServerFn({ method: "POST" })
       });
 
       const session = await stripe.checkout.sessions.create({
-        line_items: [{ price: price.id, quantity: memberCount }],
+        line_items: [{ price: price.id, quantity: 1 }],
         mode: "payment",
         ui_mode: "embedded_page",
         return_url: data.returnUrl,
         customer: customerId,
         billing_address_collection: "required",
-        payment_intent_data: { description: `Buyer Platform Enrollment Fee (${memberCount} ${memberCount === 1 ? "member" : "members"})` },
+        payment_intent_data: { description: "Buyer Platform Enrollment Fee (one per Buyer Account)" },
         metadata: {
           userId,
           buyerAccountId: account.id,
           kind: "buyer_enrollment_fee",
-          members: String(memberCount),
         },
       });
 
-      await supabase.from("buyer_enrollment_payments").insert({
+      const { supabaseAdmin: recorder } = await import("@/integrations/supabase/admin.server");
+      await recorder.from("buyer_enrollment_payments").insert({
         buyer_account_id: account.id,
         auth_user_id: userId,
         amount_cents: feeCents,
@@ -299,85 +295,7 @@ export const confirmBuyerEnrollmentPayment = createServerFn({ method: "POST" })
     }
   });
 
-/* ------------------------------------------------------------------ *
- * A co-buyer pays their own enrollment fee ($2,570), from their login. *
- * It never touches the main account's priority rank.                   *
- * ------------------------------------------------------------------ */
-
+/** The second person's own checkout no longer exists. A page left open from before gets this answer; nothing is charged. */
 export const createCoBuyerEnrollmentCheckout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { returnUrl: string; environment: StripeEnv }) => data)
-  .handler(async ({ data, context }): Promise<CheckoutResult> => {
-    const { userId } = context;
-    const { supabaseAdmin: typedAdmin } = await import("@/integrations/supabase/admin.server");
-    const supabaseAdmin = typedAdmin as any; // co-buyer-members.sql columns are not in the generated types yet
-    const { data: member } = await supabaseAdmin.from("account_members").select("*").eq("auth_user_id", userId).eq("status", "active").maybeSingle();
-    const m = member as { id: string; buyer_account_id: string; email: string | null; enrollment_paid_at?: string | null } | null;
-    if (!m) return { error: "No co-buyer account found for this login." };
-    if (m.enrollment_paid_at) return { error: "Your enrollment fee has already been paid." };
-
-    try {
-      const stripe = createStripeClient(data.environment);
-      const prices = await stripe.prices.list({ lookup_keys: [ENROLLMENT_PRICE_ID] });
-      if (!prices.data.length) return { error: "Enrollment fee price not found." };
-      const customerId = await resolveCustomer(stripe, { userId, email: m.email ?? undefined });
-      const session = await stripe.checkout.sessions.create({
-        line_items: [{ price: prices.data[0].id, quantity: 1 }],
-        mode: "payment",
-        ui_mode: "embedded_page",
-        return_url: data.returnUrl,
-        customer: customerId,
-        billing_address_collection: "required",
-        payment_intent_data: { description: "Co-buyer Platform Enrollment Fee (1 member)" },
-        metadata: { userId, buyerAccountId: m.buyer_account_id, accountMemberId: m.id, kind: "co_buyer_enrollment_fee", members: "1" },
-      });
-      await supabaseAdmin.from("buyer_enrollment_payments").insert({
-        buyer_account_id: m.buyer_account_id,
-        auth_user_id: userId,
-        account_member_id: m.id,
-        amount_cents: PER_SHARE_CENTS,
-        status: "pending",
-        stripe_session_id: session.id,
-        environment: data.environment,
-      });
-      return { clientSecret: session.client_secret ?? "" };
-    } catch (error) {
-      return { error: getStripeErrorMessage(error) };
-    }
-  });
-
-export const confirmCoBuyerEnrollmentPayment = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((data: { sessionId: string; environment: StripeEnv }) => {
-    if (!/^[a-zA-Z0-9_-]+$/.test(data.sessionId)) throw new Error("Invalid sessionId");
-    return data;
-  })
-  .handler(async ({ data, context }): Promise<ConfirmResult> => {
-    try {
-      const stripe = createStripeClient(data.environment);
-      const session = await stripe.checkout.sessions.retrieve(data.sessionId);
-      if (session.metadata?.userId !== context.userId || session.metadata?.kind !== "co_buyer_enrollment_fee") {
-        return { error: "This payment does not belong to your account." };
-      }
-      if (session.payment_status !== "paid") return { paid: false };
-
-      const { supabaseAdmin: typedAdmin } = await import("@/integrations/supabase/admin.server");
-    const supabaseAdmin = typedAdmin as any; // co-buyer-members.sql columns are not in the generated types yet
-      await supabaseAdmin.from("buyer_enrollment_payments").update({ status: "paid" }).eq("stripe_session_id", session.id).eq("auth_user_id", context.userId);
-      const memberId = session.metadata?.accountMemberId;
-      if (memberId) {
-        await supabaseAdmin.from("account_members").update({ enrollment_paid_at: new Date().toISOString() }).eq("id", memberId).eq("auth_user_id", context.userId).is("enrollment_paid_at", null);
-      }
-      await supabaseAdmin.from("audit_log").insert({
-        actor_id: context.userId,
-        actor_type: "buyer",
-        action_type: "payment.enrollment_fee_confirmed",
-        entity_type: "payment",
-        entity_id: session.id,
-        metadata: { kind: "co_buyer_enrollment_fee", stripe_session_id: session.id, environment: data.environment, amount_total: session.amount_total ?? null, currency: session.currency ?? null },
-      });
-      return { paid: true };
-    } catch (error) {
-      return { error: getStripeErrorMessage(error) };
-    }
-  });
+  .handler(async (): Promise<CheckoutResult> => ({ error: ONE_FEE_MESSAGE }));

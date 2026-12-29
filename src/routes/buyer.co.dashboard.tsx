@@ -4,11 +4,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
-import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
-import { BuyerEnrollmentCheckout } from "@/components/BuyerEnrollmentCheckout";
-import { formatUsd, getStripeEnvironment } from "@/lib/stripe";
-import { BUYER_ENROLLMENT_CENTS_PER_MEMBER } from "@/lib/buyer-fee";
-import { confirmCoBuyerEnrollmentPayment } from "@/utils/payments.functions";
 import { getCoBuyerActionsFn, getCoBuyerSelf } from "@/lib/co-buyer-members.functions";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
 import { acceptAuthorizationFn, getAuthorizationState } from "@/lib/member-steps.functions";
@@ -16,9 +11,6 @@ import { block1ConsentText, block2AuthorizationText } from "@/constants/authoriz
 import { COBUYER_STEPS } from "@/lib/co-buyer-members";
 
 export const Route = createFileRoute("/buyer/co/dashboard")({
-  validateSearch: (search: Record<string, unknown>): { session_id?: string } => ({
-    session_id: typeof search.session_id === "string" ? search.session_id : undefined,
-  }),
   head: () => ({
     meta: [
       { title: "Co-buyer portal — divieight" },
@@ -36,7 +28,6 @@ function CoBuyerPortal() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { session_id: sessionId } = Route.useSearch();
   const self = useQuery({ queryKey: ["co-buyer-self", user?.id], enabled: !!user, retry: false, queryFn: () => getCoBuyerSelf() });
   const mine = useQuery({ queryKey: ["co-buyer-members", user?.id], enabled: !!user, retry: false, queryFn: () => getMyAccountMembers(), refetchOnMount: "always" });
   const d = self.data;
@@ -51,45 +42,11 @@ function CoBuyerPortal() {
   // What is waiting on this person for the shares they are on (documents, authorizations, the Operating Agreement).
   const actions = useQuery({ queryKey: ["co-buyer-actions", user?.id], enabled: !!user && !!self.data, retry: false, queryFn: () => getCoBuyerActionsFn(), refetchOnMount: "always" });
   const todo = actions.data ?? [];
-  const [showCheckout, setShowCheckout] = useState(false);
-  const [agree, setAgree] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  // Set the moment the server confirms the payment, so the fee step closes whatever the page's own load was doing at the time.
-  const [paidNow, setPaidNow] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/buyer/login" });
   }, [loading, user, navigate]);
-
-  // Back from Stripe: confirmed on the server before anything is marked paid.
-  useEffect(() => {
-    if (!sessionId || !user) return;
-    let cancelled = false;
-    setConfirming(true);
-    (async () => {
-      const r = await confirmCoBuyerEnrollmentPayment({ data: { sessionId, environment: getStripeEnvironment() } });
-      if (cancelled) return;
-      setConfirming(false);
-      if ("error" in r) toast.error(r.error);
-      else if (!r.paid) toast.error("Payment was not completed.");
-      else {
-        toast.success("Payment received.");
-        setShowCheckout(false);
-        setPaidNow(true);
-        // The page's first load may still be running, and it read the account before the payment was recorded. A refetch asked for now would
-        // just join that load and get its stale answer, so it is stopped first and a fresh one is made.
-        await qc.cancelQueries({ queryKey: ["co-buyer-self"] });
-        await qc.cancelQueries({ queryKey: ["co-buyer-members"] });
-        qc.setQueryData(["co-buyer-self", user.id], (old: typeof self.data) => (old ? { ...old, feePaid: true } : old));
-        await Promise.all([qc.refetchQueries({ queryKey: ["co-buyer-self"] }), qc.refetchQueries({ queryKey: ["co-buyer-members"] })]);
-      }
-      navigate({ to: "/buyer/co/dashboard", search: {}, replace: true });
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, user?.id, navigate, qc]);
 
   async function accept(block: "block1" | "block2") {
     if (!memberId) return;
@@ -105,9 +62,9 @@ function CoBuyerPortal() {
     }
   }
 
-  // Every step in order, with where each one is done. The consents and the fee are done right here.
+  // Every step in order, with where each one is done. The consents are done right here.
   const doneOf = (key: string) => Boolean(me?.checklist.find((c) => c.key === key)?.done);
-  const rows = COBUYER_STEPS.map((s) => ({ ...s, done: s.key === "fee" ? Boolean(d?.feePaid) || paidNow : doneOf(s.key) }));
+  const rows = COBUYER_STEPS.map((s) => ({ ...s, done: doneOf(s.key) }));
   const current = rows.findIndex((r) => !r.done);
   const doneCount = rows.filter((r) => r.done).length;
   const ready = Boolean(d && me);
@@ -115,15 +72,12 @@ function CoBuyerPortal() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 text-foreground sm:px-6">
-      <div className="mb-8 overflow-hidden rounded-lg">
-        <PaymentTestModeBanner />
-      </div>
       <header>
         <div>
           <p className={EYEBROW}>Co-buyer portal</p>
           <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">Welcome{d?.name ? `, ${d.name.split(" ")[0]}` : ""}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {d ? `You are buying together with ${d.holderName}. You complete your own steps once, and sign for the shares bought with you.` : "Your own steps and signatures."}
+            {d ? `You are buying together with ${d.holderName}. You complete your own steps once, and you both sign for every share.` : "Your own steps and signatures."}
           </p>
         </div>
       </header>
@@ -214,28 +168,6 @@ function CoBuyerPortal() {
                   </div>
                 ) : null}
 
-                {next.key === "fee" ? (
-                  <div className="mt-4">
-                    <p className="text-sm text-muted-foreground">
-                      Your own one-time fee of {formatUsd(BUYER_ENROLLMENT_CENTS_PER_MEMBER)}. It does not change {d.holderName}'s account.
-                    </p>
-                    {confirming ? (
-                      <p className="mt-4 text-sm text-muted-foreground">Confirming your payment…</p>
-                    ) : showCheckout ? (
-                      <BuyerEnrollmentCheckout coBuyer actingMemberId={d.memberId} returnUrl={`${window.location.origin}/buyer/co/dashboard?session_id={CHECKOUT_SESSION_ID}`} />
-                    ) : (
-                      <>
-                        <label className="mt-4 flex items-start gap-3 text-sm">
-                          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-                          <span>I understand this fee is fully earned upon payment, is non-refundable, and applies regardless of transaction outcome.</span>
-                        </label>
-                        <button type="button" className={`${BTN} mt-4`} disabled={!agree} onClick={() => setShowCheckout(true)}>
-                          Pay {formatUsd(BUYER_ENROLLMENT_CENTS_PER_MEMBER)} now
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ) : null}
               </div>
 
               <ol className="mt-6 divide-y divide-border rounded-xl border border-border bg-card text-sm shadow-sm">
@@ -259,14 +191,14 @@ function CoBuyerPortal() {
               </span>
               <div>
                 <p className="font-display text-lg font-semibold">You're all set</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">All {rows.length} of your steps are complete. You have nothing more to do until {d.holderName} buys a share together with you.</p>
+                <p className="mt-0.5 text-sm text-muted-foreground">All {rows.length} of your steps are complete. Your Golden Ticket is issued once {d.holderName} has finished too.</p>
               </div>
             </div>
           )}
 
           <section className="mt-10">
-            <h2 className="font-display text-xl font-semibold">Shares bought with you</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Each share {d.holderName} buys together with you appears here, with the documents you sign for it.</p>
+            <h2 className="font-display text-xl font-semibold">Your shares</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Every share on your account appears here, with the documents you sign for it.</p>
             {d.shares.length === 0 ? (
               <p className="mt-4 rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No shares yet.</p>
             ) : (
@@ -275,7 +207,7 @@ function CoBuyerPortal() {
                   <li key={sh.reservationId} className="rounded-xl border border-border bg-card p-5 shadow-sm">
                     <p className="font-display text-base font-semibold">{sh.address || "Property"}</p>
                     <p className="text-xs text-muted-foreground">
-                      1/8th share · bought together with {d.holderName}
+                      1/8th share · with {d.holderName}
                       {todo.filter((t) => t.propertyId === sh.propertyId).length > 0 ? (
                         <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                           {todo.filter((t) => t.propertyId === sh.propertyId).length} to do

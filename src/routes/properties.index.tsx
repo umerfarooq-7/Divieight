@@ -9,7 +9,7 @@ import { PropertyMap, type MapPin } from "@/components/PropertyMap";
 import { getMarketplaceProperties, type MarketplaceProperty } from "@/lib/marketplace.functions";
 import { DEFAULT_AMENITIES } from "@/lib/amenities";
 import { geocodePlaces } from "@/lib/geocode";
-import { getBuyerAccount } from "@/lib/buyer";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { logAudit } from "@/lib/audit";
@@ -104,16 +104,11 @@ function MarketplacePage() {
       return;
     }
     (async () => {
-      const account = await getBuyerAccount(user.id);
+      const account = await loadAccountForPage(user.id);
       if (cancelled || !account) return;
       setBuyerAccountId(account.id);
 
-      const { data: full } = await supabase
-        .from("buyer_accounts")
-        .select("intent")
-        .eq("id", account.id)
-        .maybeSingle();
-      if (!cancelled) setBuyerIntent(full?.intent ?? null);
+      if (!cancelled) setBuyerIntent(account.intent);
 
       const { data: rows } = await supabase
         .from("wishlist")

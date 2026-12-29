@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { ActingMemberGate } from "@/components/ActingMemberGate";
 import { ADVERSE_ACTION_TITLE } from "@/lib/adverse-action";
@@ -64,7 +65,7 @@ function AdverseActionForMember({ actingMemberId }: { actingMemberId: string }) 
     }
     let cancelled = false;
     (async () => {
-      const { data: b } = await supabase.from("buyer_accounts").select("id").eq("auth_user_id", user.id).maybeSingle();
+      const b = await loadAccountForPage(user.id);
       if (cancelled || !b) {
         if (!cancelled) navigate({ to: "/buyer/dashboard", replace: true });
         return;

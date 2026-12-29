@@ -5,12 +5,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { addAccountMember } from "./helpers/shared-member";
 import { latency } from "./fake-db";
 import { seedPod, IDS, USERS } from "./fixtures";
 import { DECISION_PAGE_SPEC_VERSION, STANDARD_VERSION } from "@/constants/eligibilityCopy";
 import { BLOCK1_VERSION, BLOCK2_VERSION } from "@/constants/authorizationsCopy";
 import { ensureBuyerAccount } from "@/lib/buyer";
-import { addAccountMember, adminChangeAccountMember, confirmActingMember, getMyAccountMembers, remindAccountMember, removeAccountMember, saveMemberIdentityFn, updateAccountMember } from "@/lib/account-members.functions";
+import { adminChangeAccountMember, confirmActingMember, getMyAccountMembers, remindAccountMember, removeAccountMember, saveMemberIdentityFn, updateAccountMember } from "@/lib/account-members.functions";
 import { LOCKED_MESSAGE, SAME_EMAIL_MESSAGE, SAME_PERSON_MESSAGE, POD_MESSAGE, samePerson } from "@/lib/account-members";
 import { acceptAuthorizationFn, signMemberDocumentFn, submitW9Fn } from "@/lib/member-steps.functions";
 import { submitEligibilityDeclaration } from "@/lib/eligibility-declaration.functions";
@@ -118,6 +119,7 @@ beforeEach(async () => {
     return { ok: true } as Response;
   }));
   await buildTwoMemberAccount();
+  sent.length = 0; // the invitation itself is not what these tests look at
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -244,7 +246,7 @@ describe("3. the same email in both slots, or the same ID after scanning, is ref
     as(USERS.b1);
     await expect(updateAccountMember({ data: { actingMemberId: ALICE, memberId: BOB, fullName: "Bob Real", email: " ALICE.Real@Test.Local ", phone: null } as never })).rejects.toThrow(SAME_EMAIL_MESSAGE);
     await removeAccountMember({ data: { actingMemberId: ALICE, memberId: BOB } });
-    await expect(addAccountMember({ data: { actingMemberId: ALICE, fullName: "Bob Real", email: "alice.real@test.local", phone: null } as never })).rejects.toThrow(SAME_EMAIL_MESSAGE);
+    await expect(addAccountMember({ data: { actingMemberId: ALICE, fullName: "Bob Real", email: "alice.real@test.local", phone: null } as never })).rejects.toThrow("their own");
     expect(db().table("account_members").filter((m) => m.buyer_account_id === ACCOUNT && m.status === "active")).toHaveLength(1);
   });
 
@@ -890,5 +892,35 @@ describe("12. a removed member's historical records stay intact, and the admin c
     await removeAccountMember({ data: { actingMemberId: ALICE, memberId: BOB } });
     expect(audits("buyer.member_removed")).toHaveLength(1);
     expect(audits("buyer.member_removed")[0]!.metadata).toMatchObject({ member_id: BOB, acted_by_member_id: ALICE });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 13. The second person has their own login: the ticket still needs both
+// ---------------------------------------------------------------------------
+
+describe("13. two logins on one account: one Golden Ticket, only when both have finished", () => {
+  const BOB_LOGIN = "u-bob-own-login";
+  beforeEach(() => {
+    Object.assign(member(BOB), { auth_user_id: BOB_LOGIN });
+  });
+  const from = (login: string) => issueGoldenTicketIfEligible(db() as never, { userId: login });
+
+  it("nothing is issued while one is missing a step, whoever asks; the last one to finish gets it for both", async () => {
+    complete(ALICE);
+    expect((await from(USERS.b1)).issued).toBe(false);
+    expect((await from(BOB_LOGIN)).issued).toBe(false);
+    complete(BOB);
+    expect((await from(BOB_LOGIN)).issued).toBe(true);
+    expect(account().golden_ticket_issued).toBe(true);
+    expect((await from(USERS.b1)).issued).toBe(true);
+    expect(audits("buyer.golden_ticket_issued").length).toBeLessThanOrEqual(1);
+  });
+
+  it("one person held holds the account", async () => {
+    complete(ALICE);
+    complete(BOB, { result: "held" });
+    expect((await from(USERS.b1)).issued).toBe(false);
+    expect((await from(BOB_LOGIN)).issued).toBe(false);
   });
 });

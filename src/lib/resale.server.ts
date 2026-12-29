@@ -21,6 +21,8 @@ import {
   type ResaleTransactionStatus,
   type RofrPosition,
 } from "@/lib/resale";
+import { signsInSeparately } from "@/lib/account-members";
+import { accountLogin, buyerAccountByLogin } from "@/lib/property-members.server";
 import { assertShareListable, shareLock } from "@/lib/retention.server";
 import { isIncompatibleIntent } from "@/lib/substitution";
 import { rankedHolders } from "@/lib/use-calendar.server";
@@ -65,7 +67,7 @@ const ownerLink = (propertyId: string) => `/owner/properties/${propertyId}/resal
 /** The read-only page for a seller who no longer holds a share on the property. */
 export const formerSellerLink = (propertyId: string) => `/owner/former/${propertyId}`;
 
-async function tell(db: Db, listing: ResaleListingRow, recipients: Array<{ authUserId: string; email: string | null }>, subject: string, message: string, dedupeKey?: string) {
+async function tell(db: Db, listing: ResaleListingRow, recipients: Array<{ authUserId: string; email: string | null; onlyThem?: boolean }>, subject: string, message: string, dedupeKey?: string) {
   for (const r of recipients) {
     await deliver(db as never, r, { subject, message, link: ownerLink(listing.property_id), type: "resale_activity", propertyId: listing.property_id, dedupeKey });
   }
@@ -90,7 +92,8 @@ async function activeElections(db: Db, listingId: string): Promise<ElectionRow[]
 /** Everyone else holding shares on this property, and only this property. */
 async function otherCoOwners(db: Db, listing: Pick<ResaleListingRow, "property_id" | "seller_user_id">) {
   const recipients = await holderRecipients(db, listing.property_id);
-  return recipients.filter((r) => r.authUserId !== listing.seller_user_id) as Array<{ authUserId: string; email: string | null }>;
+  const seller = await accountLogin(db, listing.seller_user_id);
+  return recipients.filter((r) => r.accountLogin !== seller);
 }
 
 export interface ResaleTransactionRow {
@@ -170,7 +173,7 @@ async function resolveElections(db: Db, listing: ResaleListingRow): Promise<bool
   await tell(db, listing, loserRecipients, "Right of first refusal: another co-owner was confirmed", `Another co-owner was confirmed as the buyer of share #${listing.share_number}. ${ROFR_WINNER_RULE}.`, winnerKey);
   await tell(db, listing, [await userRecipient(db, listing.seller_user_id)], "A co-owner is buying your share", `A co-owner is confirmed as the buyer of share #${listing.share_number} at ${resaleMoney(listing.asking_price)}. divieight will contact you about closing.`, winnerKey);
   // Same key throughout: each owner hears this once, the most specific message first.
-  await tell(db, listing, await holderRecipients(db, listing.property_id) as Array<{ authUserId: string; email: string | null }>, "A co-owner was confirmed as a resale buyer", `A co-owner was confirmed as the buyer of share #${listing.share_number}.`, winnerKey);
+  await tell(db, listing, await holderRecipients(db, listing.property_id), "A co-owner was confirmed as a resale buyer", `A co-owner was confirmed as the buyer of share #${listing.share_number}.`, winnerKey);
   await tellAdmins(db, "Resale winner confirmed", `Share #${listing.share_number} has a confirmed buyer and is ready for closing.`);
   return true;
 }
@@ -316,10 +319,12 @@ export async function expireOpenMarketListings(db: Db): Promise<number> {
 
 async function members(db: Db, holder: { type: string; buyerAccountId: string | null; holderKey: string }, listingId: string): Promise<MemberPosition[]> {
   if (holder.type !== "buyer" || !holder.buyerAccountId) return [];
-  const { data: rows } = await db.from("account_members").select("id, full_name").eq("buyer_account_id", holder.buyerAccountId).eq("status", "active");
+  // People with their own logins don't record a position first: either of them decides for the account.
+  const { data: all } = await db.from("account_members").select("*").eq("buyer_account_id", holder.buyerAccountId).eq("status", "active");
+  const rows = ((all ?? []) as Array<Parameters<typeof signsInSeparately>[0] & { id: string; full_name: string | null }>).filter((m) => !signsInSeparately(m));
   const { data: positions } = await db.from("resale_rofr_member_positions").select("account_member_id, position").eq("listing_id", listingId).eq("holder_key", holder.holderKey);
   const byMember = new Map(((positions ?? []) as Array<{ account_member_id: string; position: string }>).map((p) => [p.account_member_id, p.position]));
-  return ((rows ?? []) as Array<{ id: string; full_name: string | null }>).map((m) => ({
+  return rows.map((m) => ({
     memberId: m.id,
     name: m.full_name || "Account Member",
     position: byMember.get(m.id) ?? null,
@@ -464,7 +469,8 @@ export async function createListing(
       property_id: params.propertyId,
       share_number: params.shareNumber,
       seller_holder_key: holder.holderKey,
-      seller_user_id: params.userId,
+      // Kept under the account holder's login, whichever of the two people listed it (the audit log names who did).
+      seller_user_id: await accountLogin(db, params.userId),
       asking_price: params.askingPrice,
       status: "rofr_open",
       rofr_opens_at: opensAt.toISOString(),
@@ -556,7 +562,7 @@ export async function exerciseRofr(db: Db, params: { userId: string; propertyId:
   const { data: existing } = await db.from("resale_rofr_elections").select("id, status").eq("listing_id", listing.id).eq("holder_key", holder.holderKey).maybeSingle();
   if (existing?.status === "active") return { error: "You've already exercised on this share." };
   const rank = (await rankedHolders(db as never, listing.property_id)).find((h) => h.holderKey === holder.holderKey)?.rank ?? null;
-  const row = { user_id: params.userId, elected_at: new Date().toISOString(), priority_rank_at_election: rank, status: "active" };
+  const row = { user_id: await accountLogin(db, params.userId), elected_at: new Date().toISOString(), priority_rank_at_election: rank, status: "active" };
   const { error } = existing
     ? await db.from("resale_rofr_elections").update(row).eq("id", existing.id)
     : await db.from("resale_rofr_elections").insert({ listing_id: listing.id, holder_key: holder.holderKey, ...row });
@@ -623,8 +629,8 @@ export interface OpenMarketListing {
 }
 
 async function onboardedBuyer(db: Db, userId: string) {
-  const { data } = await db.from("buyer_accounts").select("id, email, intent, onboarding_status").eq("auth_user_id", userId).maybeSingle();
-  return data?.onboarding_status === "active" ? (data as { id: string; email: string | null; intent: string | null }) : null;
+  const account = await buyerAccountByLogin<{ id: string; auth_user_id: string; email: string | null; intent: string | null; onboarding_status: string }>(db, userId, "id, auth_user_id, email, intent, onboarding_status");
+  return account?.onboarding_status === "active" ? account : null;
 }
 
 /** /resale: open-market shares for onboarded buyers. Nothing about the seller is returned. */
@@ -639,7 +645,7 @@ export async function openMarketListings(db: Db, userId: string): Promise<{ allo
   const interested = new Set(((interest ?? []) as Array<{ listing_id: string }>).map((i) => i.listing_id));
   const { propertyCard } = await import("@/lib/owner.functions");
   const out: OpenMarketListing[] = [];
-  for (const l of ((data ?? []) as ResaleListingRow[]).filter((row) => row.seller_user_id !== userId)) {
+  for (const l of ((data ?? []) as ResaleListingRow[]).filter((row) => row.seller_user_id !== buyer.auth_user_id)) {
     const { data: p } = await db.from("properties").select("usage_tag").eq("id", l.property_id).maybeSingle();
     const { label, photo } = await propertyCard(db, l.property_id);
     const usageTag = (p?.usage_tag as string | null) ?? null;
@@ -664,7 +670,7 @@ export async function expressInterest(db: Db, params: { userId: string; listingI
   await settleRofr(db);
   const { data } = await db.from("resale_listings").select("*").eq("id", params.listingId).maybeSingle();
   const listing = data as ResaleListingRow | null;
-  if (!listing || listing.status !== "open_market" || listing.seller_user_id === params.userId) return { error: "This listing isn't available." };
+  if (!listing || listing.status !== "open_market" || listing.seller_user_id === buyer.auth_user_id) return { error: "This listing isn't available." };
   const { error } = await db.from("resale_interest_requests").insert({ listing_id: listing.id, buyer_account_id: buyer.id, user_id: params.userId });
   if (error?.code === "23505") return { error: "You've already expressed interest in this share." };
   if (error) return { error: "This isn't available yet. Please try again later." };
@@ -947,7 +953,7 @@ export interface FormerSellerWeeks {
 export async function formerSellerWeeks(db: Db, userId: string, propertyId: string): Promise<FormerSellerWeeks> {
   const none: FormerSellerWeeks = { allowed: false, propertyLabel: "", weeks: [] };
   if (await holderFor(db, userId, propertyId)) return none;
-  const { data: sold } = await db.from("resale_listings").select("seller_holder_key").eq("property_id", propertyId).eq("seller_user_id", userId).eq("status", "sold");
+  const { data: sold } = await db.from("resale_listings").select("seller_holder_key").eq("property_id", propertyId).eq("seller_user_id", await accountLogin(db, userId)).eq("status", "sold");
   const keys = [...new Set(((sold ?? []) as Array<{ seller_holder_key: string }>).map((l) => l.seller_holder_key))];
   if (keys.length === 0) return none;
   const { data: weeks } = await db

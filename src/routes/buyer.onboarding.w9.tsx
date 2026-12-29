@@ -22,7 +22,7 @@ export const Route = createFileRoute("/buyer/onboarding/w9")({
 function W9Screen() {
   return (
     <ActingMemberGate step="Step 5 · W-9" journey>
-      {({ member, members, switchPerson }) => <W9ForMember key={member.id} actingMemberId={member.id} onSwitch={switchPerson} multi={members.length > 1} coBuyer={Boolean(member.coBuyer)} />}
+      {({ member, members, switchPerson }) => <W9ForMember key={member.id} actingMemberId={member.id} onSwitch={switchPerson} multi={members.length > 1} coBuyer={Boolean(member.hasLogin)} />}
     </ActingMemberGate>
   );
 }
@@ -40,7 +40,7 @@ function W9ForMember({ actingMemberId, onSwitch, multi, coBuyer }: { actingMembe
       const { members } = await loadMembers();
       const me = members.find((m) => m.id === actingMemberId);
       // A co-buyer has their own, shorter list: it lives in their portal.
-      if (me?.coBuyer) {
+      if (me?.hasLogin) {
         navigate({ to: "/buyer/co/dashboard" });
         return;
       }

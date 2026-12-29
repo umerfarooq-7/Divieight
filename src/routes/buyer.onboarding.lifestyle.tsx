@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
 import { DEFAULT_AMENITIES } from "@/lib/amenities";
@@ -52,11 +53,7 @@ function LifestyleScreen() {
     }
     let cancelled = false;
     (async () => {
-      const { data: account } = await supabase
-        .from("buyer_accounts")
-        .select("id, target_zip_codes, non_negotiable_amenities")
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
+      const account = await loadAccountForPage(user.id);
       if (cancelled) return;
       if (!account) {
         navigate({ to: "/buyer/register" });

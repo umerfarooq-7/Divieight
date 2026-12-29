@@ -62,20 +62,19 @@ export interface ChecklistItem {
 }
 
 /**
- * A co-buyer: an Account Member (never the account holder) who has been invited to sign in with a login of their own, or already does.
- * They are a limited sub-account: they do their own steps and sign for the shares bought with them, and are not part of the account's own
- * Golden Ticket, status or agent. A second member without a login of their own is the older kind, who is acted for by the account holder.
+ * The second person has a login of their own, or has been invited to create one. They do their own steps and sign for themselves; the account holder never acts
+ * for them. The one exception is a member of an older account where two people share one login: until they accept their invitation, the shared login keeps working.
  */
-export const isCoBuyer = (m: { role?: string | null; auth_user_id?: string | null; invite_token_hash?: string | null }): boolean =>
-  m.role === "member" && Boolean(m.auth_user_id || m.invite_token_hash);
+export const signsInSeparately = (m: { role?: string | null; auth_user_id?: string | null; invite_token_hash?: string | null; shared_login_until_joined?: boolean | null }): boolean =>
+  m.role === "member" && Boolean(m.auth_user_id || (m.invite_token_hash && !m.shared_login_until_joined));
 
 export interface AccountMemberView {
   id: string;
   role: "primary" | "member";
-  /** A co-buyer (a sub-account with a login of their own, or invited to have one). */
-  coBuyer?: boolean;
-  /** They have signed in at least once with their own login. */
+  /** They have joined with a login of their own. */
   hasLogin?: boolean;
+  /** An invitation to create their own login is open. */
+  invited?: boolean;
   fullName: string;
   email: string | null;
   phone: string | null;

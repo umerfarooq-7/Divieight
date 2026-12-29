@@ -221,11 +221,8 @@ export const listBuyerEarnestMoney = createServerFn({ method: "GET" })
     const userId = context.claims?.sub as string;
     const db = await adminDb();
 
-    const { data: account } = await db
-      .from("buyer_accounts")
-      .select("id")
-      .eq("auth_user_id", userId)
-      .maybeSingle();
+    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+    const account = await buyerAccountByLogin<{ id: string }>(db, userId, "id");
     if (!account) return { rows: [] as BuyerEarnestRow[] };
 
     let query = db
