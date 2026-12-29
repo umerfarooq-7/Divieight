@@ -17,7 +17,7 @@ const LIVE_ENV = { APP_ENV: "production", STRIPE_SECRET_KEY: "sk_live_" + "abcde
 describe("production refuses simulated adapters", () => {
   it("lists every simulated adapter from the environment", () => {
     const keys = simulatedAdapters({}).map((a) => a.key);
-    expect(keys).toEqual(expect.arrayContaining(["liveness", "sanctions", "bank_feed", "ach_disbursement", "title_escrow", "stripe"]));
+    expect(keys).toEqual(expect.arrayContaining(["liveness", "sanctions", "bank_feed", "title_escrow", "stripe"]));
   });
   it("a test Stripe key, Plaid sandbox, and missing Qualia credentials are each reported", () => {
     const keys = simulatedAdapters({ STRIPE_SECRET_KEY: "sk_test_x", PLAID_CLIENT_ID: "c", PLAID_SECRET: "s", PLAID_ENV: "sandbox" }).map((a) => a.key);
@@ -43,8 +43,8 @@ describe("production refuses simulated adapters", () => {
     expect(() => assertProductionReadiness({})).not.toThrow();
     expect(() => assertProductionReadiness({ APP_ENV: "staging" })).not.toThrow();
   });
-  it("the ACH rail and the vendors stay simulated, so production still refuses even with every key set (nothing real exists to run on)", () => {
-    expect(() => assertProductionReadiness(LIVE_ENV)).toThrow(/ach_disbursement|liveness|sanctions/);
+  it("the identity vendors stay simulated, so production still refuses even with every other key set", () => {
+    expect(() => assertProductionReadiness(LIVE_ENV)).toThrow(/liveness|sanctions/);
   });
   it("server.ts runs the gate before serving, and sends the headers on every path", () => {
     const src = readFileSync("src/server.ts", "utf8");

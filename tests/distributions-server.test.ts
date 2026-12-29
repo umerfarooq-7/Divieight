@@ -1,22 +1,20 @@
-/** Month 6, Prompt 9, the app side: the Manager's flow around the database, the simulated ACH rail, the member's payout method and the owner's view. */
+/** Month 6, Prompt 9 and client change A7b, the app side: the Manager's flow around the database, recording payments made outside the platform, and the owner's view. */
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { seedPod, USERS, IDS } from "./fixtures";
 import * as dist from "@/lib/distributions.server";
-import { SimulatedDisbursementAdapter } from "@/lib/disbursement-adapters/simulated";
-import { bankDetailsProblem, distributionNoticeText, routingNumberValid, splitDistribution } from "@/lib/distributions";
+import { DISTRIBUTION_STATUS_LABELS, distributionNoticeText, paymentRecordProblem, splitDistribution } from "@/lib/distributions";
 
 const db = () => harness.db as any;
 const A = IDS.property;
-const ROUTING = "021000021"; // a routing number that passes the ABA checksum
 const FAR = new Date(Date.now() + 5000 * 3_600_000).toISOString();
 
-type Pay = { id: string; distribution_id: string; property_id: string; holder_key: string; shares: number; amount_cents: number; status: string; payout_method_id: string | null; bank_last4: string | null; failure_reason: string | null };
+type Pay = { id: string; distribution_id: string; property_id: string; holder_key: string; shares: number; amount_cents: number; status: string; sent_at: string | null; reversed_at: string | null };
 let calls: Array<[string, Record<string, any>]> = [];
 
 /** A tiny in-memory stand-in for the database functions, so the app's orchestration can be tested without Postgres. */
-function wireRpc(distributionId: string) {
+function wireRpc() {
   const d = db();
   const rec = (fn: string, a: Record<string, any>) => calls.push([fn, a]);
   d.rpcResults.distributable_cash = vi.fn(() => ({ cash_cents: 1_000_000, reserve_cents: 100_000, committed_cents: 0, distributable_cents: 900_000 }));
@@ -28,62 +26,39 @@ function wireRpc(distributionId: string) {
     rec("authorize_distribution", a);
     return { status: "authorized" };
   });
-  d.rpcResults.claim_distribution_payments = vi.fn((a: any) => {
-    rec("claim_distribution_payments", a);
-    const rows = d.table("distribution_payments") as Pay[];
-    const send: any[] = [];
-    const held: any[] = [];
-    for (const p of rows.filter((r) => r.distribution_id === a._id)) {
-      if (a._holder_key ? !(p.holder_key === a._holder_key && p.status === "held") : !["pending", "held"].includes(p.status)) continue;
-      const m = (d.table("member_payout_methods") as any[]).find((x) => x.holder_key === p.holder_key && x.status === "active");
-      if (m) {
-        p.status = "processing";
-        p.payout_method_id = m.id;
-        p.bank_last4 = m.last4;
-        send.push({ payment_id: p.id, holder_key: p.holder_key, amount_cents: p.amount_cents, token: m.token, last4: m.last4 });
-      } else if (p.status === "pending") {
-        p.status = "held";
-        held.push({ payment_id: p.id, holder_key: p.holder_key, amount_cents: p.amount_cents });
-      }
-    }
-    return { send, held };
-  });
-  d.rpcResults.record_payment_result = vi.fn((a: any) => {
-    rec("record_payment_result", a);
-    const p = (d.table("distribution_payments") as Pay[]).find((x) => x.id === a._payment)!;
-    if (p.status !== "processing") return { status: `already_${p.status}` };
-    if (a._state === "sent") {
+  const state = (ev: any) => {
+    const rows = (d.table("distribution_payments") as Pay[]).filter((r) => r.distribution_id === ev.id);
+    const n = rows.filter((r) => r.status === "sent").length;
+    return (ev.status = n === 0 ? "authorized" : n === rows.length ? "paid" : "partly_paid");
+  };
+  d.rpcResults.record_distribution_payments = vi.fn((a: any) => {
+    rec("record_distribution_payments", a);
+    const recorded = [];
+    for (const k of a._holder_keys) {
+      const p = (d.table("distribution_payments") as Pay[]).find((r) => r.distribution_id === a._id && r.holder_key === k)!;
+      if (p.status === "sent") throw new Error("This payment is already recorded. Nothing was recorded twice.");
       p.status = "sent";
-      d.table("journal_posts").push({ payment: p.id, cents: p.amount_cents }); // the entry the real function posts
-    } else if (a._state === "failed") {
-      p.status = "failed";
-      p.failure_reason = a._reason;
+      const id = `rec-${d.table("distribution_payment_records").length + 1}`;
+      d.table("distribution_payment_records").push({ id, payment_id: p.id, distribution_id: a._id, holder_key: k, amount_cents: p.amount_cents, paid_on: a._paid_on, method: a._method, reference: a._reference, note: a._note, recorded_at: new Date().toISOString(), reversed_at: null, reversal_reason: null });
+      p.sent_at = `${a._paid_on}T00:00:00Z`;
+      recorded.push({ record_id: id, holder_key: k, amount_cents: p.amount_cents });
     }
-    return { status: a._state };
+    return { status: state((d.table("distribution_events") as any[]).find((e) => e.id === a._id)), recorded };
   });
-  d.rpcResults.finalize_distribution = vi.fn((a: any) => {
-    const rows = (d.table("distribution_payments") as Pay[]).filter((r) => r.distribution_id === a._id);
-    const n = (s: string[]) => rows.filter((r) => s.includes(r.status)).length;
-    const ev = (d.table("distribution_events") as any[]).find((e) => e.id === a._id)!;
-    if (n(["processing"]) === 0) {
-      if (n(["sent"]) > 0) ev.status = "executed";
-      else if (n(["held", "pending"]) === 0 && n(["failed"]) > 0) ev.status = "failed";
-    }
-    return { status: ev.status, sent: n(["sent"]), processing: n(["processing"]), waiting: n(["held", "pending"]), failed: n(["failed"]) };
+  d.rpcResults.reverse_distribution_payment = vi.fn((a: any) => {
+    rec("reverse_distribution_payment", a);
+    const r = (d.table("distribution_payment_records") as any[]).find((x) => x.id === a._record)!;
+    r.reversed_at = new Date().toISOString();
+    r.reversal_reason = a._reason;
+    const p = (d.table("distribution_payments") as Pay[]).find((x) => x.id === r.payment_id)!;
+    p.status = "pending";
+    p.sent_at = null;
+    return { status: state((d.table("distribution_events") as any[]).find((e) => e.id === r.distribution_id)), distribution_id: r.distribution_id, holder_key: r.holder_key, amount_cents: r.amount_cents };
   });
-  d.rpcResults.save_payout_method = vi.fn((a: any) => {
-    rec("save_payout_method", a);
-    for (const m of d.table("member_payout_methods") as any[]) if (m.holder_key === a._holder_key) m.status = "removed";
-    d.table("member_payout_methods").push({ id: `pm-${d.table("member_payout_methods").length + 1}`, holder_key: a._holder_key, token: a._token, last4: a._last4, status: "active" });
-    return "pm";
-  });
-  void distributionId;
 }
 
-const payment = (id: string, holder: string, cents: number, status = "pending"): Pay => ({ id, distribution_id: "dist-1", property_id: A, holder_key: holder, shares: 1, amount_cents: cents, status, payout_method_id: null, bank_last4: null, failure_reason: null });
-const addMethod = (holder: string, token: string, last4 = "4321") => db().table("member_payout_methods").push({ id: `pm-${holder}`, holder_key: holder, token, last4, status: "active" });
+const payment = (id: string, holder: string, cents: number, status = "pending"): Pay => ({ id, distribution_id: "dist-1", property_id: A, holder_key: holder, shares: 1, amount_cents: cents, status, sent_at: null, reversed_at: null });
 const notes = () => (db().table("notifications") as any[]).map((n) => ({ to: n.seller_id, type: n.type, message: n.message as string }));
-const paid = () => (db().table("journal_posts") as any[]).map((p) => [p.payment, p.cents]);
 
 beforeEach(() => {
   seedPod(db());
@@ -100,12 +75,12 @@ beforeEach(() => {
   db().seed("cap_table_history", []);
   db().seed("distribution_events", [{ id: "dist-1", property_id: A, workflow: "payout", status: "authorized", total_cents: 100_001, total_amount: 1000.01, record_date: "2026-10-01", reason: "Q3 distribution", created_at: new Date().toISOString() }]);
   db().seed("distribution_payments", [payment("pay-1", IDS.b1, 50_001), payment("pay-2", IDS.b2, 50_000)]);
-  db().seed("member_payout_methods", []);
-  db().seed("journal_posts", []);
-  wireRpc("dist-1");
+  db().seed("distribution_payment_records", []);
+  wireRpc();
 });
 
-const run = (adapter: SimulatedDisbursementAdapter, o: Partial<Parameters<typeof dist.executeDistribution>[1]> = {}) => dist.executeDistribution(db(), { userId: USERS.admin, distributionId: "dist-1", adapter, ...o });
+const PAID = { paidOn: "2026-12-01", method: "check", reference: "1001" };
+const rec = (o: Partial<Parameters<typeof dist.recordDistributionPayments>[1]> = {}) => dist.recordDistributionPayments(db(), { userId: USERS.admin, distributionId: "dist-1", holderKeys: [IDS.b1, IDS.b2], ...PAID, ...o });
 
 describe("initiating and previewing", () => {
   it("only the Manager previews or creates, and neither writes anything unless asked", async () => {
@@ -119,12 +94,10 @@ describe("initiating and previewing", () => {
     expect(r.holders.map((h) => h.holderKey)).toEqual([IDS.b1, IDS.b2]);
   });
 
-  it("shows who would be paid and who would be held, and flags a total above the distributable cash", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_abcdef123456", "6789");
+  it("flags a total above the distributable cash, and asks nothing about anyone's bank", async () => {
     const base = { userId: USERS.admin, propertyId: A, recordDate: "2026-10-01", reason: "Q3", method: "pro_rata" as const };
     const r = await dist.previewDistribution(db(), { ...base, totalAmount: 1000 });
-    expect(r.lines.map((l) => [l.holderKey, l.payoutLast4])).toEqual([[IDS.b1, "6789"], [IDS.b2, null]]);
-    expect(r.willBeHeld).toBe(1);
+    expect(JSON.stringify(r)).not.toMatch(/last4|payout|held/i);
     expect(r.exceeds).toBe(false);
     expect(r.cash.distributableCents).toBe(900_000);
     expect((await dist.previewDistribution(db(), { ...base, totalAmount: 9000 })).exceeds).toBe(false); // exactly the distributable cash
@@ -202,202 +175,66 @@ describe("authorizing with a typed signature", () => {
     expect(text).toContain("$500.01");
     expect(text).toContain("record date 2026-10-01");
     expect(text).toContain("Reason: Q3");
+    expect(text).toContain("The Manager pays it from the LLC's bank account");
+    expect(text).not.toMatch(/payout|ACH|divieight/);
   });
 });
 
-describe("executing through the simulated ACH rail", () => {
-  it("pays every member who has a payout method and posts once per payment; the adapter gets the token and the amount, never an account number", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter();
-    const r = await run(adapter);
-    expect(r).toMatchObject({ status: "executed", sent: 2, failed: 0, processing: 0, held: 0 });
-    expect(adapter.sent.map((s) => [s.memberBankRef, s.amountCents, s.idempotencyKey])).toEqual([
-      ["tok_sim_ok_aaaaaaaaaaaa", 50_001, "pay-1"],
-      ["tok_sim_ok_bbbbbbbbbbbb", 50_000, "pay-2"],
-    ]);
-    expect(paid()).toEqual([["pay-1", 50_001], ["pay-2", 50_000]]);
-    expect(notes().filter((n) => n.message.includes("was sent by ACH"))).toHaveLength(2);
+describe("recording what the Manager paid", () => {
+  it("records each owner with the date, method and reference, moves the status, and tells the owner the date", async () => {
+    expect(await rec({ holderKeys: [IDS.b1], note: " By post " })).toEqual({ status: "partly_paid", recorded: 1 });
+    expect(calls.at(-1)).toEqual(["record_distribution_payments", expect.objectContaining({ _id: "dist-1", _holder_keys: [IDS.b1], _paid_on: "2026-12-01", _method: "check", _reference: "1001", _note: "By post", _actor: USERS.admin })]);
+    const n = notes().filter((x) => x.message.includes("recorded as paid on 2026-12-01 by check"));
+    expect(n.map((x) => x.to)).toEqual([USERS.b1]);
+    expect(n[0]!.message).toContain("$500.01");
+    expect(n[0]!.message).toContain("The Manager paid it from the LLC's bank account");
+    expect(await rec({ holderKeys: [IDS.b2], method: "ach" })).toEqual({ status: "paid", recorded: 1 });
   });
 
-  it("exactly once: executing again sends nothing and posts nothing", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter();
-    await run(adapter);
-    await run(adapter);
-    await run(adapter);
-    expect(adapter.sent).toHaveLength(2);
-    expect(paid()).toHaveLength(2);
-    expect(notes().filter((n) => n.message.includes("was sent by ACH"))).toHaveLength(2);
+  it("all owners at once, and a second click records nothing and tells no one twice", async () => {
+    expect(await rec()).toEqual({ status: "paid", recorded: 2 });
+    await expect(rec()).rejects.toThrow("already recorded");
+    expect(db().table("distribution_payment_records")).toHaveLength(2);
+    expect(notes()).toHaveLength(2);
   });
 
-  it("a failed ACH posts nothing, alerts the Manager, and is retried only when asked", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter().fail("tok_sim_ok_aaaaaaaaaaaa", "Account closed");
-    const r = await run(adapter);
-    expect(r).toMatchObject({ status: "executed", sent: 1, failed: 1 });
-    expect(paid()).toEqual([["pay-2", 50_000]]); // nothing for the failed one
-    expect((db().table("distribution_payments") as Pay[]).find((p) => p.id === "pay-1")).toMatchObject({ status: "failed", failure_reason: "Account closed" });
-    const alert = notes().find((n) => n.to === USERS.admin && n.message.includes("failed"));
-    expect(alert?.message).toContain("Account closed");
-    expect(alert?.message).toContain("Nothing was posted");
-    // running again does not resend the failed one on its own
-    await run(adapter);
-    expect(adapter.sent.filter((s) => s.idempotencyKey === "pay-1")).toHaveLength(1);
+  it("only the Manager, a real date that isn't in the future, a known method, a reference, and someone to record", async () => {
+    await expect(rec({ userId: USERS.b1 })).rejects.toThrow("Only the Manager");
+    await expect(rec({ paidOn: "2999-01-01" })).rejects.toThrow("future");
+    await expect(rec({ paidOn: "" })).rejects.toThrow("date it was paid");
+    await expect(rec({ method: "cash" })).rejects.toThrow("check, ACH, wire or other");
+    await expect(rec({ method: "toString" })).rejects.toThrow("check, ACH, wire or other");
+    await expect(rec({ reference: "  " })).rejects.toThrow("reference");
+    await expect(rec({ holderKeys: [] })).rejects.toThrow("who was paid");
+    expect(calls).toHaveLength(0);
+    expect(paymentRecordProblem({ ...PAID, today: "2026-12-01" })).toBeNull();
   });
 
-  it("when every payment fails the distribution is failed and nothing is posted", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter().fail("tok_sim_ok_aaaaaaaaaaaa").fail("tok_sim_ok_bbbbbbbbbbbb");
-    const r = await run(adapter);
-    expect(r.status).toBe("failed");
-    expect(paid()).toEqual([]);
-    expect(notes().filter((n) => n.to === USERS.admin)).toHaveLength(2);
-  });
-
-  it("a member without a payout method is held and told; the rest are paid and nothing waits on them", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    const adapter = new SimulatedDisbursementAdapter();
-    const r = await run(adapter);
-    expect(r).toMatchObject({ status: "executed", sent: 1, held: 1 });
-    expect(adapter.sent.map((s) => s.idempotencyKey)).toEqual(["pay-1"]);
-    expect(paid()).toEqual([["pay-1", 50_001]]);
-    expect((db().table("distribution_payments") as Pay[]).find((p) => p.id === "pay-2")!.status).toBe("held");
-    const held = notes().find((n) => n.to === USERS.b2);
-    expect(held?.message).toContain("not paid because you have no payout method");
-    expect(held?.message).toContain("held for you");
-    expect(notes().filter((n) => n.to === USERS.b2)).toHaveLength(1);
-    // asking again does not tell them twice
-    await run(adapter);
-    expect(notes().filter((n) => n.to === USERS.b2)).toHaveLength(1);
-  });
-
-  it("a delayed transfer stays with the bank, posts nothing yet, and settles when checked", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter().delay("tok_sim_ok_aaaaaaaaaaaa");
-    const r = await run(adapter);
-    expect(r).toMatchObject({ status: "authorized", sent: 1, processing: 1 }); // still open while the bank has one
-    expect(paid()).toEqual([["pay-2", 50_000]]);
-    adapter.settle("pay-1", "sent");
-    const s = await dist.settleDistribution(db(), { userId: USERS.admin, distributionId: "dist-1", adapter });
-    expect(s).toMatchObject({ status: "executed", sent: 2, processing: 0 });
-    expect(paid()).toEqual([["pay-2", 50_000], ["pay-1", 50_001]]);
-    expect(adapter.sent).toHaveLength(2); // settling asked the rail, it did not send again
-    await dist.settleDistribution(db(), { userId: USERS.admin, distributionId: "dist-1", adapter });
-    expect(paid()).toHaveLength(2);
-  });
-
-  it("a delayed transfer that ends in failure posts nothing", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter().delay("tok_sim_ok_aaaaaaaaaaaa");
-    await run(adapter);
-    adapter.settle("pay-1", "failed", "Returned");
-    const s = await dist.settleDistribution(db(), { userId: USERS.admin, distributionId: "dist-1", adapter });
-    expect(s.failed).toBe(1);
-    expect(paid()).toEqual([["pay-2", 50_000]]);
-  });
-
-  it("when the rail doesn't answer the payment stays with the bank: neither lost nor sent twice", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    addMethod(IDS.b2, "tok_sim_ok_bbbbbbbbbbbb");
-    const adapter = new SimulatedDisbursementAdapter();
-    const real = adapter.sendAch.bind(adapter);
-    let down = true;
-    adapter.sendAch = async (ref, cents, key) => {
-      if (down && key === "pay-1") throw new Error("timeout");
-      return real(ref, cents, key);
-    };
-    await expect(run(adapter)).rejects.toThrow("didn't answer");
-    expect((db().table("distribution_payments") as Pay[]).find((p) => p.id === "pay-1")!.status).toBe("processing");
-    expect(paid()).toEqual([["pay-2", 50_000]]);
-    await run(adapter); // claims nothing again: the payment is not sent a second time
-    down = false;
-    expect((db().table("distribution_payments") as Pay[]).find((p) => p.id === "pay-1")!.status).toBe("processing");
-    const s = await dist.settleDistribution(db(), { userId: USERS.admin, distributionId: "dist-1", adapter });
-    expect(s.sent).toBe(2); // the rail is asked by the same key and answers
-    expect(paid()).toHaveLength(2);
-  });
-
-  it("only the Manager executes, settles or retries", async () => {
-    const adapter = new SimulatedDisbursementAdapter();
-    await expect(run(adapter, { userId: USERS.b1 })).rejects.toThrow("Only the Manager");
-    await expect(dist.settleDistribution(db(), { userId: USERS.b1, distributionId: "dist-1", adapter })).rejects.toThrow("Only the Manager");
-    await expect(dist.retryPayment(db(), { userId: USERS.b1, paymentId: "pay-1", adapter })).rejects.toThrow("Only the Manager");
-    expect(adapter.sent).toHaveLength(0);
-  });
-});
-
-describe("a member's payout method", () => {
-  it("the bank details are checked, tokenized and dropped: only a token and the last four go to the database", async () => {
-    const adapter = new SimulatedDisbursementAdapter();
-    const r = await dist.savePayoutMethod(db(), { userId: USERS.b1, propertyId: A, routing: ROUTING, account: "000123456789", bankName: "First Bank", adapter });
-    expect(r.released).toBe(0);
-    const args = calls.find(([f]) => f === "save_payout_method")![1];
-    expect(args).toMatchObject({ _holder_key: IDS.b1, _last4: "6789", _bank_name: "First Bank", _actor: USERS.b1 });
-    expect(String(args._token)).toMatch(/^tok_sim_ok_/);
-    // Nowhere in what was sent or stored is a full number.
-    const everything = JSON.stringify([calls, db().table("member_payout_methods"), db().table("audit_log")]);
-    expect(everything).not.toContain("000123456789");
-    expect(everything).not.toContain(ROUTING);
-  });
-
-  it("rejects bad numbers, and only an owner of the property can add one", async () => {
-    const adapter = new SimulatedDisbursementAdapter();
-    await expect(dist.savePayoutMethod(db(), { userId: USERS.b1, propertyId: A, routing: "123456789", account: "000123456789", adapter })).rejects.toThrow("routing number");
-    await expect(dist.savePayoutMethod(db(), { userId: USERS.b1, propertyId: A, routing: ROUTING, account: "12", adapter })).rejects.toThrow("account number");
-    await expect(dist.savePayoutMethod(db(), { userId: "u-nobody", propertyId: A, routing: ROUTING, account: "000123456789", adapter })).rejects.toThrow("don't have ownership");
-    expect(calls.filter(([f]) => f === "save_payout_method")).toHaveLength(0);
-    expect(routingNumberValid(ROUTING)).toBe(true);
-    expect(routingNumberValid("12345678")).toBe(false);
-    expect(bankDetailsProblem(ROUTING, "000123456789")).toBeNull();
-  });
-
-  it("adding one releases that member's HELD payment, and only theirs", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    const adapter = new SimulatedDisbursementAdapter();
-    await run(adapter); // b2 is held
-    expect(paid()).toEqual([["pay-1", 50_001]]);
-    // A third member's pending payment must not be sent by someone else adding a method.
-    (db().table("distribution_payments") as Pay[]).push(payment("pay-3", IDS.b3, 10, "pending"));
-    const r = await dist.savePayoutMethod(db(), { userId: USERS.b2, propertyId: A, routing: ROUTING, account: "000123456789", adapter });
-    expect(r.released).toBe(1);
-    expect(paid()).toEqual([["pay-1", 50_001], ["pay-2", 50_000]]);
-    expect((db().table("distribution_payments") as Pay[]).find((p) => p.id === "pay-3")!.status).toBe("pending");
-    expect(adapter.sent.map((s) => s.idempotencyKey)).toEqual(["pay-1", "pay-2"]);
-    expect(calls.filter(([f]) => f === "claim_distribution_payments").pop()![1]).toMatchObject({ _holder_key: IDS.b2, _actor: null });
-  });
-
-  it("the simulator's account numbers choose the outcome so every case can be seen live", async () => {
-    const a = new SimulatedDisbursementAdapter();
-    expect((await a.tokenizeBank({ routing: ROUTING, account: "000000000002" })).token).toMatch(/^tok_sim_fail_/);
-    expect((await a.tokenizeBank({ routing: ROUTING, account: "000000000003" })).token).toMatch(/^tok_sim_slow_/);
-    const ok = await a.tokenizeBank({ routing: ROUTING, account: "000000001234" });
-    expect(ok.last4).toBe("1234");
-    expect((await a.sendAch(ok.token, 100, "k1")).state).toBe("sent");
-    expect((await a.sendAch((await a.tokenizeBank({ routing: ROUTING, account: "000000000002" })).token, 100, "k2")).state).toBe("failed");
+  it("a wrong record is reversed with a reason, the owner is told, and the board keeps it", async () => {
+    await rec();
+    await expect(dist.reverseDistributionPayment(db(), { userId: USERS.b1, recordId: "rec-1", reason: "x" })).rejects.toThrow("Only the Manager");
+    await expect(dist.reverseDistributionPayment(db(), { userId: USERS.admin, recordId: "rec-1", reason: " " })).rejects.toThrow("Say why");
+    expect(await dist.reverseDistributionPayment(db(), { userId: USERS.admin, recordId: "rec-1", reason: "Wrong check" })).toEqual({ status: "partly_paid" });
+    expect(notes().find((n) => n.to === USERS.b1 && n.message.includes("was reversed"))!.message).toContain("Reason: Wrong check");
+    const board = await dist.distributionBoard(db(), USERS.admin, null);
+    const pay = board.events[0]!.payments.find((p) => p.holderKey === IDS.b1)!;
+    expect(pay).toMatchObject({ status: "pending", paidOn: null, record: null, reversed: [{ id: "rec-1", reference: "1001", reason: "Wrong check" }] });
+    expect(board.events[0]!.payments.find((p) => p.holderKey === IDS.b2)).toMatchObject({ paidOn: "2026-12-01", record: { id: "rec-2", method: "check", reference: "1001" } });
   });
 });
 
 describe("what the owner sees", () => {
   it("their own payment on each distribution, never another member's amount", async () => {
-    addMethod(IDS.b1, "tok_sim_ok_aaaaaaaaaaaa");
-    await run(new SimulatedDisbursementAdapter());
+    await rec({ holderKeys: [IDS.b1], note: "private note" });
     const r = await dist.ownerDistributions(db(), { userId: USERS.b1, propertyId: A });
     expect(r.allowed).toBe(true);
     if (!r.allowed) return;
-    expect(r.payoutMethod).toMatchObject({ last4: "4321" });
     expect(r.distributions).toHaveLength(1);
-    expect(r.distributions[0]).toMatchObject({ amountCents: 50_001, status: "sent", recordDate: "2026-10-01", reason: "Q3 distribution" });
-    expect(JSON.stringify(r)).not.toContain("tok_sim");
+    expect(r.distributions[0]).toMatchObject({ amountCents: 50_001, status: "sent", paidOn: "2026-12-01", recordDate: "2026-10-01", reason: "Q3 distribution" });
+    expect(JSON.stringify(r)).not.toMatch(/private note|1001|last4|payout/);
     const other = await dist.ownerDistributions(db(), { userId: USERS.b2, propertyId: A });
     if (!other.allowed) throw new Error("expected allowed");
-    expect(other.payoutMethod).toBeNull();
-    expect(other.distributions[0]).toMatchObject({ amountCents: 50_000, status: "held" });
+    expect(other.distributions[0]).toMatchObject({ amountCents: 50_000, status: "pending", paidOn: null });
     expect(await dist.ownerDistributions(db(), { userId: "u-nobody", propertyId: A })).toEqual({ allowed: false });
   });
 });
@@ -413,9 +250,14 @@ describe("what does not block, and the wiring", () => {
 
   it("the screens carry the steps the Manager and the owner need", () => {
     const admin = readFileSync("src/routes/admin.distributions.tsx", "utf8");
-    for (const label of ["Preview each owner's amount", "Sign and authorize", "Execute: pay the owners", "Check payments with the bank", "Retry", "Void and make a corrected one", "Save reserve", "No payout method: will be held"]) expect(admin, label).toContain(label);
+    for (const label of ["Preview each owner's amount", "Sign and authorize", "Record payment", "Reverse record", "Date paid", "Reference", "Void and make a corrected one", "Save reserve"]) expect(admin, label).toContain(label);
     const owner = readFileSync("src/routes/owner.properties.$propertyId.distributions.tsx", "utf8");
-    for (const label of ["Where you are paid", "Save payout method", "held for you"]) expect(owner, label).toContain(label);
+    expect(owner).toContain("Paid on");
+    for (const src of [admin, owner]) expect(src).not.toMatch(/routing|account number|payout method|simulated|Execute: pay/i);
+    // The code that pretended to send money is gone.
+    expect(existsSync("src/lib/disbursement-adapters")).toBe(false);
+    expect(Object.keys(dist)).not.toEqual(expect.arrayContaining(["savePayoutMethod"]));
+    expect(DISTRIBUTION_STATUS_LABELS).toMatchObject({ draft: "Draft", authorized: "Authorized", partly_paid: "Partly paid", paid: "Paid", voided: "Voided", executed: "Executed" });
     expect(readFileSync("src/components/owner/OwnerSidebar.tsx", "utf8")).toContain("/distributions");
   });
 });

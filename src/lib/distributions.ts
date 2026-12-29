@@ -1,30 +1,48 @@
 /**
- * Distributions (shared and pure): the split, the status words, the notice text, and the checks on a member's bank details.
- * The database (distributions.sql) does the real work and re-checks every line. Nothing here moves money.
+ * Distributions (shared and pure): the split, the status words, the notice text, and the checks on a payment the Manager records.
+ * The database (distributions.sql, record-distributions.sql) does the real work and re-checks every line. divieight never moves money: the
+ * Manager pays owners from the LLC's own bank account and records each payment.
  */
 import { expenseMoney, fromCents, percentsProblem, splitByPercents, splitProRata, toCents, type SplitHolder, type SplitLine } from "@/lib/expenses";
 
-export type DistributionStatus = "draft" | "authorized" | "executed" | "failed" | "voided" | "posted";
+export type DistributionStatus = "draft" | "authorized" | "partly_paid" | "paid" | "voided" | "executed" | "failed" | "posted";
 export type PaymentStatus = "pending" | "held" | "processing" | "sent" | "failed" | "cancelled";
 export type SplitMethod = "pro_rata" | "oa_override";
 
 export const DISTRIBUTION_STATUS_LABELS: Record<DistributionStatus, string> = {
-  draft: "Draft: not authorized",
+  draft: "Draft",
   authorized: "Authorized",
+  partly_paid: "Partly paid",
+  paid: "Paid",
+  voided: "Voided",
+  // Only on distributions made before payments were recorded by hand.
   executed: "Executed",
   failed: "Failed: nothing was posted",
-  voided: "Voided",
   posted: "Notice posted",
 };
 
+/** A payment as people see it. "held", "processing" and "failed" exist only on old distributions: none of those was paid. */
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
-  pending: "Waiting to be sent",
-  held: "Held: no payout method yet",
-  processing: "With the bank",
+  pending: "Not paid yet",
+  held: "Not paid yet",
+  processing: "Not paid yet",
+  failed: "Not paid yet",
   sent: "Paid",
-  failed: "Failed",
   cancelled: "Cancelled",
 };
+export const isUnpaid = (s: PaymentStatus) => s === "pending" || s === "held" || s === "processing" || s === "failed";
+
+export type PaymentMethod = "check" | "ach" | "wire" | "other";
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { check: "Check", ach: "ACH", wire: "Wire", other: "Other" };
+
+/** A problem with what the Manager typed about a payment, or null. The database checks it all again. */
+export function paymentRecordProblem(p: { paidOn: string; method: string; reference: string; today: string }): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.paidOn)) return "Enter the date it was paid.";
+  if (p.paidOn > p.today) return "The date paid can't be in the future.";
+  if (!Object.hasOwn(PAYMENT_METHOD_LABELS, p.method)) return "The method is check, ACH, wire or other.";
+  if (!p.reference.trim()) return "Enter the reference: the check number or the bank's reference.";
+  return null;
+}
 
 /** ASSUMPTION (shown on the launch readiness page): until the Operating Agreement or the Manager sets one, every property keeps this much in Cash. */
 export const DEFAULT_MINIMUM_RESERVE_CENTS = 100_000;
@@ -64,30 +82,11 @@ export function distributionNoticeText(d: { totalCents: number; recordDate: stri
   const own = `Your amount is ${expenseMoney(fromCents(line.amountCents))} (${line.shares} ${line.shares === 1 ? "share" : "shares"}).`;
   const base = `A distribution of ${expenseMoney(fromCents(d.totalCents))} was authorized for record date ${d.recordDate}. ${own}`;
   const why = d.reason ? ` Reason: ${d.reason}.` : "";
-  return `${base}${why} It is paid by ACH to the payout method on your account; you'll be told when it goes out. If you have no payout method yet, add one under your distributions and your payment is held until you do.`;
+  return `${base}${why} The Manager pays it from the LLC's bank account. The date it was paid shows under your distributions once it is recorded.`;
 }
 
-export const heldNoticeText = (amountCents: number, recordDate: string) =>
-  `Your ${expenseMoney(fromCents(amountCents))} distribution (record date ${recordDate}) was not paid because you have no payout method. It is held for you: add a payout method under your distributions and it is sent. Nobody else's payment is waiting on yours.`;
+export const paidNoticeText = (amountCents: number, recordDate: string, paidOn: string, method: PaymentMethod) =>
+  `Your distribution of ${expenseMoney(fromCents(amountCents))} (record date ${recordDate}) was recorded as paid on ${paidOn}${method === "other" ? "" : ` by ${method === "ach" ? "ACH" : method}`}. The Manager paid it from the LLC's bank account.`;
 
-export const paidNoticeText = (amountCents: number, last4: string | null) =>
-  `Your distribution of ${expenseMoney(fromCents(amountCents))} was sent by ACH${last4 ? ` to the account ending ${last4}` : ""}.`;
-
-// ---------------------------------------------------------------------------------------------------------
-// A member's bank details, checked before they are tokenized. They are never stored.
-// ---------------------------------------------------------------------------------------------------------
-/** The ABA routing number check: nine digits and a weighted sum of 3-7-1 that divides by 10. */
-export function routingNumberValid(routing: string): boolean {
-  if (!/^\d{9}$/.test(routing)) return false;
-  const d = routing.split("").map(Number);
-  return (3 * (d[0]! + d[3]! + d[6]!) + 7 * (d[1]! + d[4]! + d[7]!) + (d[2]! + d[5]! + d[8]!)) % 10 === 0;
-}
-
-export function bankDetailsProblem(routing: string, account: string): string | null {
-  if (!routingNumberValid(routing.replace(/\s/g, ""))) return "That routing number isn't valid. It is nine digits.";
-  if (!/^\d{4,17}$/.test(account.replace(/\s/g, ""))) return "The account number is four to seventeen digits.";
-  return null;
-}
-
-/** Everything an owner (or the Manager) sees of a payout method. Never a full number. */
-export const maskedAccount = (last4: string) => `Account ending ${last4}`;
+export const paymentReversedNoticeText = (amountCents: number, recordDate: string, reason: string) =>
+  `The payment record for your distribution of ${expenseMoney(fromCents(amountCents))} (record date ${recordDate}) was reversed. Reason: ${reason}. It shows as not paid until a corrected record is made.`;

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-/** Callable surface for distributions: the Manager initiates, previews, authorizes and executes; owners read their own and set their payout method. */
+/** Callable surface for distributions: the Manager initiates, previews, authorizes and records each payment; owners read their own. */
 
 type Db = Parameters<(typeof import("@/lib/distributions.server"))["distributionBoard"]>[0];
 
@@ -82,20 +82,22 @@ export const authorizeDistributionFn = createServerFn({ method: "POST" })
     return (await server()).authorizeDistribution(db, { userId: context.userId, ...data, managerName: name, request: await request() });
   });
 
-export const executeDistributionFn = createServerFn({ method: "POST" })
+export const recordDistributionPaymentsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { distributionId: string }) => ({ distributionId: id(input?.distributionId, "distribution") }))
-  .handler(async ({ data, context }) => (await server()).executeDistribution(await adminDb(), { userId: context.userId, ...data, request: await request() }));
+  .inputValidator((input: { distributionId: string; holderKeys: string[]; paidOn: string; method: string; reference: string; note?: string | null }) => ({
+    distributionId: id(input?.distributionId, "distribution"),
+    holderKeys: (Array.isArray(input?.holderKeys) ? input.holderKeys : []).slice(0, 20).map((k) => id(k, "owner")),
+    paidOn: String(input?.paidOn ?? "").trim().slice(0, 10),
+    method: String(input?.method ?? "").trim().slice(0, 10),
+    reference: String(input?.reference ?? "").trim().slice(0, 200),
+    note: String(input?.note ?? "").trim().slice(0, 1000) || null,
+  }))
+  .handler(async ({ data, context }) => (await server()).recordDistributionPayments(await adminDb(), { userId: context.userId, ...data, request: await request() }));
 
-export const settleDistributionFn = createServerFn({ method: "POST" })
+export const reverseDistributionPaymentFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { distributionId: string }) => ({ distributionId: id(input?.distributionId, "distribution") }))
-  .handler(async ({ data, context }) => (await server()).settleDistribution(await adminDb(), { userId: context.userId, ...data, request: await request() }));
-
-export const retryPaymentFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { paymentId: string }) => ({ paymentId: id(input?.paymentId, "payment") }))
-  .handler(async ({ data, context }) => (await server()).retryPayment(await adminDb(), { userId: context.userId, ...data, request: await request() }));
+  .inputValidator((input: { recordId: string; reason: string }) => ({ recordId: id(input?.recordId, "payment record"), reason: String(input?.reason ?? "").trim().slice(0, 1000) }))
+  .handler(async ({ data, context }) => (await server()).reverseDistributionPayment(await adminDb(), { userId: context.userId, ...data, request: await request() }));
 
 export const voidPayoutDistributionFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -119,21 +121,3 @@ export const getOwnerDistributions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { propertyId: string }) => ({ propertyId: id(input?.propertyId, "property") }))
   .handler(async ({ data, context }) => (await server()).ownerDistributions(await adminDb(), { userId: context.userId, ...data }));
-
-export const savePayoutMethodFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { propertyId: string; routing: string; account: string; bankName?: string | null }) => ({
-    propertyId: id(input?.propertyId, "property"),
-    routing: String(input?.routing ?? "").replace(/\s/g, "").slice(0, 9),
-    account: String(input?.account ?? "").replace(/\s/g, "").slice(0, 17),
-    bankName: String(input?.bankName ?? "").trim().slice(0, 100) || null,
-  }))
-  .handler(async ({ data, context }) => (await server()).savePayoutMethod(await adminDb(), { userId: context.userId, ...data, request: await request() }));
-
-export const removePayoutMethodFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { propertyId: string }) => ({ propertyId: id(input?.propertyId, "property") }))
-  .handler(async ({ data, context }) => {
-    await (await server()).removePayoutMethod(await adminDb(), { userId: context.userId, ...data, request: await request() });
-    return { ok: true };
-  });

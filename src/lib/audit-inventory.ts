@@ -95,6 +95,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Expenses", "Expense created and paid", "covered", { actions: ["expense.created", "expense.marked_paid"], files: ["src/lib/expenses.server.ts"], tables: ["expenses"] }),
   E("Capital calls", "Capital call created and paid", "covered", { actions: ["capital_call.created", "capital_call.marked_paid"], files: ["src/lib/expenses.server.ts"], tables: ["capital_calls"] }),
   E("Distributions", "Distribution created and posted", "covered", { actions: ["distribution.created", "distribution.reserve_set"], files: ["distributions.sql"], tables: ["distribution_events"] }),
+  E("Distributions", "Owner payment recorded, record reversed, distribution voided", "covered", { actions: ["distribution.payment_recorded", "distribution.payment_reversed", "distribution.voided"], files: ["record-distributions.sql"], tables: ["distribution_events"] }),
   E("Journal", "Journal entry posted, reversed, period closed", "covered", { actions: ["ledger.entry_posted", "ledger.entry_reversed", "ledger.period_closed"], files: ["bookkeeping.sql"], tables: ["journal_entries"] }),
   E("Statements", "Monthly statement drafted and issued", "covered", { actions: ["statement.drafted", "statement.issued"], files: ["monthly-statements.sql"], tables: ["monthly_statements"] }),
   // ---- CPA, exports, TINs -------------------------------------------------------------------------

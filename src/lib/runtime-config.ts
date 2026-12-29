@@ -10,7 +10,7 @@ import { IDENTITY_CHECKS, identityProviders, providerState, type IdentityProvide
 type Env = Record<string, string | undefined>;
 
 export interface SimulatedAdapter {
-  key: "id_scan" | "liveness" | "sanctions" | "bank_feed" | "ach_disbursement" | "title_escrow" | "stripe";
+  key: "id_scan" | "liveness" | "sanctions" | "bank_feed" | "title_escrow" | "stripe";
   message: string;
 }
 
@@ -33,8 +33,6 @@ export function simulatedAdapters(env: Env = process.env, providers: IdentityPro
   }
   if (!(env["PLAID_CLIENT_ID"] && env["PLAID_SECRET"])) out.push({ key: "bank_feed", message: "Bank feed is simulated (no Plaid credentials)." });
   else if (env["PLAID_ENV"] !== "production") out.push({ key: "bank_feed", message: "Bank feed is on Plaid sandbox (PLAID_ENV is not production)." });
-  // Only the simulated ACH rail exists (src/lib/disbursement-adapters): nothing leaves any bank account.
-  out.push({ key: "ach_disbursement", message: "ACH disbursement is simulated: no money moves." });
   if (!env["QUALIA_API_URL"] || !env["QUALIA_API_TOKEN"]) out.push({ key: "title_escrow", message: "Title and escrow is simulated (no Qualia credentials)." });
   const stripeKey = env["STRIPE_SECRET_KEY"] ?? "";
   if (!stripeKey.startsWith("sk_live_")) out.push({ key: "stripe", message: stripeKey.startsWith("sk_test_") ? "Stripe is in test mode (sk_test_ key)." : "Stripe has no live key." });

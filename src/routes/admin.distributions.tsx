@@ -5,15 +5,15 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/format-date";
 import { expenseMoney, ROUNDING_RULE_TEXT } from "@/lib/expenses";
-import { DISTRIBUTION_RULES_TEXT, DISTRIBUTION_STATUS_LABELS, MINIMUM_RESERVE_ASSUMPTION, PAYMENT_STATUS_LABELS, fromCents, maskedAccount } from "@/lib/distributions";
-import { authorizeDistributionFn, createDistributionFn, executeDistributionFn, getDistributionBoard, previewDistributionFn, repostPayoutDistributionFn, retryPaymentFn, setMinimumReserveFn, settleDistributionFn, voidPayoutDistributionFn } from "@/lib/distributions.functions";
+import { DISTRIBUTION_RULES_TEXT, DISTRIBUTION_STATUS_LABELS, MINIMUM_RESERVE_ASSUMPTION, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, fromCents, isUnpaid, paymentRecordProblem } from "@/lib/distributions";
+import { authorizeDistributionFn, createDistributionFn, getDistributionBoard, previewDistributionFn, recordDistributionPaymentsFn, repostPayoutDistributionFn, reverseDistributionPaymentFn, setMinimumReserveFn, voidPayoutDistributionFn } from "@/lib/distributions.functions";
 import { repostDistributionEvent, voidDistributionEvent } from "@/lib/owner-notifications.functions";
 
 export const Route = createFileRoute("/admin/distributions")({
   head: () => ({
     meta: [
       { title: "Distributions — divieight admin" },
-      { name: "description", content: "Initiate, authorize and execute a distribution to the owners." },
+      { name: "description", content: "Initiate and authorize a distribution to the owners, and record each payment." },
       { property: "og:title", content: "Distributions — divieight admin" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -31,39 +31,172 @@ const KEY = ["admin-distribution-board"];
 type Board = Awaited<ReturnType<typeof getDistributionBoard>>;
 type Event = Board["events"][number];
 
-function PaymentsTable({ event, onRetry, busy }: { event: Event; onRetry: (paymentId: string) => void; busy: boolean }) {
+type Payment = Event["payments"][number];
+
+/** What the Manager already paid from the LLC's bank account: for one owner, or for everyone not yet paid. */
+function RecordPaymentForm({ distributionId, payments, close, refresh }: { distributionId: string; payments: Payment[]; close: () => void; refresh: () => void }) {
+  const record = useServerFn(recordDistributionPaymentsFn);
+  const today = new Date().toISOString().slice(0, 10);
+  const [paidOn, setPaidOn] = useState(today);
+  const [method, setMethod] = useState("check");
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
+  const m = useMutation({
+    mutationFn: () => record({ data: { distributionId, holderKeys: payments.map((p) => p.holderKey), paidOn, method, reference, note } }),
+    onSuccess: (r) => {
+      toast.success(`${r.recorded === 1 ? "Payment recorded" : `${r.recorded} payments recorded`}. The books are updated.`);
+      close();
+      refresh();
+    },
+    onError: (e: Error) => {
+      toast.error(e.message);
+      refresh();
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!m.isPending) m.mutate();
+  };
   return (
-    <ul className="mt-3 divide-y divide-border rounded-lg border border-border text-sm">
-      {event.payments.map((p) => (
-        <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <span className="min-w-0 break-words">
-            {p.label} <span className="text-muted-foreground">({p.shares} {p.shares === 1 ? "share" : "shares"})</span>
-          </span>
-          <span className="flex items-center gap-3">
-            <span>{money(p.amountCents)}</span>
-            <span className={p.status === "failed" ? "text-destructive" : p.status === "held" ? "text-amber-600" : "text-muted-foreground"}>
-              {PAYMENT_STATUS_LABELS[p.status]}
-              {p.last4 ? ` · ${maskedAccount(p.last4)}` : ""}
+    <form onSubmit={submit} className="w-full space-y-2 rounded-lg border border-border p-3">
+      <p className="text-sm text-muted-foreground">
+        {payments.length === 1 ? `${payments[0]!.label}: ${money(payments[0]!.amountCents)}.` : `All ${payments.length} owners not yet paid: ${money(payments.reduce((t, p) => t + p.amountCents, 0))} in total.`} Record this after you have paid from the LLC's bank account.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label className="block text-xs font-medium text-foreground">
+          Date paid
+          <input required type="date" max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
+        </label>
+        <label className="block text-xs font-medium text-foreground">
+          Method
+          <select value={method} onChange={(e) => setMethod(e.target.value)} className={FIELD}>
+            {Object.entries(PAYMENT_METHOD_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-medium text-foreground">
+          Reference
+          <input required maxLength={200} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Check number or bank reference" className={FIELD} />
+        </label>
+      </div>
+      <label className="block text-xs font-medium text-foreground">
+        Note (optional)
+        <input maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} className={FIELD} />
+      </label>
+      <div className="flex gap-2">
+        <button type="submit" className={PRIMARY} disabled={m.isPending || !!paymentRecordProblem({ paidOn, method, reference, today })}>
+          {m.isPending ? "Recording…" : payments.length === 1 ? "Record payment" : `Record ${payments.length} payments`}
+        </button>
+        <button type="button" className={SECONDARY} onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ReverseRecordForm({ recordId, close, refresh }: { recordId: string; close: () => void; refresh: () => void }) {
+  const reverse = useServerFn(reverseDistributionPaymentFn);
+  const [reason, setReason] = useState("");
+  const m = useMutation({
+    mutationFn: () => reverse({ data: { recordId, reason } }),
+    onSuccess: () => {
+      toast.success("Record reversed, in the books too. You can record the payment again.");
+      close();
+      refresh();
+    },
+    onError: (e: Error) => {
+      toast.error(e.message);
+      refresh();
+    },
+  });
+  return (
+    <div className="w-full space-y-2 rounded-lg border border-border p-3">
+      <p className="text-sm text-muted-foreground">The record stays in the history, marked reversed, and the books entry is reversed. The owner is told and sees your reason.</p>
+      <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} placeholder="Reason for reversing" aria-label="Reason for reversing" className={FIELD} />
+      <div className="flex gap-2">
+        <button type="button" className={PRIMARY} disabled={!reason.trim() || m.isPending} onClick={() => m.mutate()}>
+          {m.isPending ? "Reversing…" : "Reverse this record"}
+        </button>
+        <button type="button" className={SECONDARY} onClick={close}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PaymentsTable({ event, refresh }: { event: Event; refresh: () => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const live = event.status !== "voided";
+  const unpaid = event.payments.filter((p) => isUnpaid(p.status));
+  const close = () => setOpen(null);
+  return (
+    <>
+      <ul className="mt-3 divide-y divide-border rounded-lg border border-border text-sm">
+        {event.payments.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <span className="min-w-0 break-words">
+              {p.label} <span className="text-muted-foreground">({p.shares} {p.shares === 1 ? "share" : "shares"})</span>
             </span>
-            {p.status === "failed" ? (
-              <button type="button" disabled={busy} onClick={() => onRetry(p.id)} className="text-sm font-medium text-primary hover:underline disabled:opacity-50">
-                Retry
-              </button>
+            <span className="flex flex-wrap items-center gap-3">
+              <span>{money(p.amountCents)}</span>
+              <span className="text-muted-foreground">{p.paidOn ? `${live ? "Paid on" : "Reversed. Was paid on"} ${formatDate(p.paidOn)}` : PAYMENT_STATUS_LABELS[p.status]}</span>
+              {live && isUnpaid(p.status) ? (
+                <button type="button" onClick={() => setOpen(p.id)} className="text-sm font-medium text-primary hover:underline">
+                  Record payment
+                </button>
+              ) : null}
+              {live && p.record ? (
+                <button type="button" onClick={() => setOpen(p.id)} className="text-sm font-medium text-muted-foreground hover:underline">
+                  Reverse record
+                </button>
+              ) : null}
+            </span>
+            {p.record ? (
+              <span className="w-full break-words text-xs text-muted-foreground">
+                {PAYMENT_METHOD_LABELS[p.record.method]} · Reference {p.record.reference}
+                {p.record.note ? ` · ${p.record.note}` : ""}
+              </span>
             ) : null}
-          </span>
-          {p.failureReason ? <span className="w-full text-xs text-destructive">{p.failureReason}</span> : null}
-        </li>
-      ))}
-    </ul>
+            {live
+              ? p.reversed.map((x) => (
+                  <span key={x.id} className="w-full break-words text-xs text-muted-foreground">
+                    Reversed record: {PAYMENT_METHOD_LABELS[x.method]}, {formatDate(x.paidOn)}, reference {x.reference}. Reason: {x.reason}
+                  </span>
+                ))
+              : null}
+            {live && open === p.id ? (
+              p.record ? (
+                <ReverseRecordForm recordId={p.record.id} close={close} refresh={refresh} />
+              ) : isUnpaid(p.status) ? (
+                <RecordPaymentForm distributionId={event.id} payments={[p]} close={close} refresh={refresh} />
+              ) : null
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {live && unpaid.length > 1 ? (
+        <div className="mt-3">
+          {open === "all" ? (
+            <RecordPaymentForm distributionId={event.id} payments={unpaid} close={close} refresh={refresh} />
+          ) : (
+            <button type="button" className={PRIMARY} onClick={() => setOpen("all")}>
+              Record payment for all {unpaid.length} unpaid owners
+            </button>
+          )}
+        </div>
+      ) : null}
+    </>
   );
 }
 
 function PayoutCard({ event: r }: { event: Event }) {
   const qc = useQueryClient();
   const authorize = useServerFn(authorizeDistributionFn);
-  const execute = useServerFn(executeDistributionFn);
-  const settle = useServerFn(settleDistributionFn);
-  const retry = useServerFn(retryPaymentFn);
   const voidIt = useServerFn(voidPayoutDistributionFn);
   const repost = useServerFn(repostPayoutDistributionFn);
   const [open, setOpen] = useState<null | "authorize" | "void" | "repost">(null);
@@ -76,21 +209,16 @@ function PayoutCard({ event: r }: { event: Event }) {
     toast.error(e.message);
     refresh();
   };
-  const summary = (s: { status: string; sent: number; failed: number; processing: number; held: number }) =>
-    toast.success(`${s.sent} paid · ${s.held} held · ${s.failed} failed · ${s.processing} with the bank. Distribution: ${s.status}.`);
   const authorizeM = useMutation({
     mutationFn: () => authorize({ data: { distributionId: r.id, signedName: signature } }),
     onSuccess: () => {
-      toast.success("Authorized. Each owner was told their amount.");
+      toast.success("Authorized. Each owner was told their amount. Pay them from the LLC's bank account, then record each payment.");
       setOpen(null);
       setSignature("");
       refresh();
     },
     onError: fail,
   });
-  const executeM = useMutation({ mutationFn: () => execute({ data: { distributionId: r.id } }), onSuccess: (s) => { summary(s); refresh(); }, onError: fail });
-  const settleM = useMutation({ mutationFn: () => settle({ data: { distributionId: r.id } }), onSuccess: (s) => { summary(s); refresh(); }, onError: fail });
-  const retryM = useMutation({ mutationFn: (paymentId: string) => retry({ data: { paymentId } }), onSuccess: (s) => { summary(s); refresh(); }, onError: fail });
   const voidM = useMutation({
     mutationFn: () => voidIt({ data: { distributionId: r.id, reason } }),
     onSuccess: () => {
@@ -112,10 +240,7 @@ function PayoutCard({ event: r }: { event: Event }) {
     onError: fail,
   });
   const voided = r.status === "voided";
-  const waiting = r.payments.some((p) => p.status === "pending" || p.status === "held");
-  const processing = r.payments.some((p) => p.status === "processing");
-  const heldOnly = r.payments.some((p) => p.status === "held");
-  const busy = executeM.isPending || settleM.isPending || retryM.isPending;
+  const anyPaid = r.payments.some((p) => p.status === "sent");
   return (
     <section className={`rounded-xl border border-border bg-card p-5 shadow-sm ${voided ? "opacity-80" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -125,14 +250,14 @@ function PayoutCard({ event: r }: { event: Event }) {
       <p className="mt-1 text-xs text-muted-foreground">
         {DISTRIBUTION_STATUS_LABELS[r.status]} · Record date {formatDate(r.recordDate)} · Created {formatDate(r.createdAt)}
         {r.authorizedAt ? ` · Authorized ${formatDate(r.authorizedAt)}` : ""}
-        {r.executedAt ? ` · Executed ${formatDate(r.executedAt)}` : ""}
+        {r.executedAt && r.status === "executed" ? ` · Executed ${formatDate(r.executedAt)}` : ""}
         {r.splitMethod === "oa_override" ? ` · Split by the Operating Agreement override (${r.oaSection})` : " · Split pro rata"}
         {r.replacesId ? " · Replaces an earlier, voided distribution" : ""}
         {r.replacedById ? " · A corrected distribution was made" : ""}
       </p>
       {r.reason ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground">{r.reason}</p> : null}
       {voided ? <p className="mt-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">Voided: {r.voidReason}</p> : null}
-      {r.payments.length > 0 ? <PaymentsTable event={r} onRetry={(id) => retryM.mutate(id)} busy={busy} /> : null}
+      {r.payments.length > 0 ? <PaymentsTable event={r} refresh={refresh} /> : null}
       {!voided ? (
         <div className="mt-3 space-y-2">
           {open === null ? (
@@ -140,16 +265,6 @@ function PayoutCard({ event: r }: { event: Event }) {
               {r.status === "draft" ? (
                 <button type="button" className={PRIMARY} onClick={() => setOpen("authorize")}>
                   Authorize with your signature
-                </button>
-              ) : null}
-              {r.status === "authorized" || (r.status === "executed" && waiting) ? (
-                <button type="button" className={PRIMARY} disabled={busy} onClick={() => executeM.mutate()}>
-                  {executeM.isPending ? "Sending…" : r.status === "executed" ? "Send the held payments" : "Execute: pay the owners"}
-                </button>
-              ) : null}
-              {processing ? (
-                <button type="button" className={SECONDARY} disabled={busy} onClick={() => settleM.mutate()}>
-                  Check payments with the bank
                 </button>
               ) : null}
               {r.splitMethod !== "oa_override" ? (
@@ -164,7 +279,7 @@ function PayoutCard({ event: r }: { event: Event }) {
           ) : open === "authorize" ? (
             <div className="space-y-2 rounded-lg border border-border p-3">
               <p className="text-sm text-muted-foreground">
-                Authorizing tells every owner their amount and lets you execute the payments. Type your full legal name to sign.
+                Authorizing tells every owner their amount. You then pay them from the LLC's bank account and record each payment here. Type your full legal name to sign.
               </p>
               <input value={signature} onChange={(e) => setSignature(e.target.value)} placeholder="Your full legal name" aria-label="Your full legal name" className={FIELD} />
               <div className="flex gap-2">
@@ -179,7 +294,7 @@ function PayoutCard({ event: r }: { event: Event }) {
           ) : (
             <div className="space-y-2 rounded-lg border border-border p-3">
               <p className="text-sm text-muted-foreground">
-                {r.status === "executed" ? "Entries that were posted are reversed in the books (nothing is deleted). Any money already sent by ACH has to be recovered from the owner outside divieight." : "Nothing was posted, so nothing is reversed."}
+                {anyPaid ? "Every payment recorded is reversed in the books (nothing is deleted). Money already paid to an owner has to be recovered outside divieight." : "No payment was recorded, so nothing is reversed."}
               </p>
               <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} placeholder="Reason for voiding (owners see this)" aria-label="Reason for voiding" className={FIELD} />
               {open === "repost" ? (
@@ -198,7 +313,7 @@ function PayoutCard({ event: r }: { event: Event }) {
               </div>
             </div>
           )}
-          {heldOnly ? <p className="text-xs text-muted-foreground">A held owner is paid automatically as soon as they add a payout method. Nobody else's payment waits on theirs.</p> : null}
+          {anyPaid ? <p className="text-xs text-muted-foreground">These payments are already in the books. When the same amount appears in the bank feed, mark it ignored in Books, so it isn't counted twice.</p> : null}
         </div>
       ) : null}
     </section>
@@ -409,10 +524,7 @@ function InitiateForm({ properties, propertyId, setPropertyId, done }: { propert
                   <span>
                     {l.label} <span className="text-muted-foreground">({l.shares} {l.shares === 1 ? "share" : "shares"})</span>
                   </span>
-                  <span className="flex gap-3">
-                    <span className="font-medium">{money(l.amountCents)}</span>
-                    <span className={l.payoutLast4 ? "text-muted-foreground" : "text-amber-600"}>{l.payoutLast4 ? maskedAccount(l.payoutLast4) : "No payout method: will be held"}</span>
-                  </span>
+                  <span className="font-medium">{money(l.amountCents)}</span>
                 </li>
               ))}
             </ul>
@@ -438,7 +550,7 @@ function AdminDistributionsPage() {
     <div>
       <h1 className="font-display text-2xl font-semibold text-foreground">Distributions</h1>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        A real distribution has four steps: initiate it (refused above the distributable cash), preview each owner's amount, authorize it with your signature, then execute it. Each payment that goes out posts to the books and moves that owner's capital account, once. Payments run through a simulated ACH rail: no real money moves. A mistake is voided with a reason and a corrected one is made; every version is kept.
+        Four steps: initiate it (refused above the distributable cash), preview each owner's amount, authorize it with your signature, then pay the owners from the LLC's bank account and record each payment here. divieight never sends money. Each payment you record posts to the books and lowers that owner's capital account, once. A wrong record is reversed with a reason, a wrong distribution is voided and a corrected one is made; every version is kept.
       </p>
       <div className="mt-6 space-y-4">
         {isLoading ? (

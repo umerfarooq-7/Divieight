@@ -29,6 +29,7 @@
   "declaration_untrue_findings",
   "diligence_retriggers",
   "distribution_events",
+  "distribution_payment_records",
   "distribution_payments",
   "distribution_settings",
   "document_review_acknowledgments",
@@ -427,6 +428,14 @@
    "cmd": "SELECT",
    "roles": "{authenticated}",
    "using_": "(has_role(auth.uid(), 'admin'::app_role) OR (is_property_owner(auth.uid(), property_id) AND (status <> 'draft'::text)))",
+   "check_": ""
+  },
+  {
+   "tablename": "distribution_payment_records",
+   "policyname": "managers read payment records",
+   "cmd": "SELECT",
+   "roles": "{authenticated}",
+   "using_": "has_role(auth.uid(), 'admin'::app_role)",
    "check_": ""
   },
   {
@@ -1373,6 +1382,11 @@
   },
   {
    "table_name": "distribution_events",
+   "grantee": "authenticated",
+   "privs": "SELECT"
+  },
+  {
+   "table_name": "distribution_payment_records",
    "grantee": "authenticated",
    "privs": "SELECT"
   },

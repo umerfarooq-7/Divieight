@@ -1,19 +1,18 @@
 /**
- * Distributions (server side): the Manager initiates, previews, authorizes with a typed signature and executes; owners see their
- * own history and set their own payout method. The database (distributions.sql) enforces every rule; this orchestrates the
- * simulated ACH rail around it. Retention Lock and overdue expenses are never consulted here: neither blocks a distribution.
+ * Distributions (server side): the Manager initiates, previews, authorizes with a typed signature, pays each owner from the LLC's own bank
+ * account outside divieight, and records each payment here. Owners see their own history. The database (distributions.sql,
+ * record-distributions.sql) enforces every rule. Retention Lock and overdue expenses are never consulted here: neither blocks a distribution.
  */
-import { adminRecipients, deliver } from "@/lib/authorization.notify.server";
-import { getDisbursementAdapter } from "@/lib/disbursement-adapters";
-import type { DisbursementAdapter } from "@/lib/disbursement";
+import { deliver } from "@/lib/authorization.notify.server";
 import {
-  bankDetailsProblem,
   DEFAULT_MINIMUM_RESERVE_CENTS,
   distributionNoticeText,
-  heldNoticeText,
   paidNoticeText,
+  paymentRecordProblem,
+  paymentReversedNoticeText,
   splitDistribution,
   type DistributionStatus,
+  type PaymentMethod,
   type PaymentStatus,
   type SplitMethod,
 } from "@/lib/distributions";
@@ -28,7 +27,7 @@ export interface RequestContext {
   ip: string | null;
   userAgent: string | null;
 }
-const MISSING = "Database is missing distributions: run distributions.sql in Supabase.";
+const MISSING = "Database is missing distributions: run distributions.sql, then record-distributions.sql, in Supabase.";
 const meta = (r?: RequestContext) => ({ ip_address: r?.ip ?? null, user_agent: r?.userAgent ?? null });
 
 async function requireManager(db: Db, userId: string) {
@@ -47,13 +46,6 @@ async function call<T = Record<string, any>>(db: Db, fn: string, args: Record<st
 }
 
 const link = (propertyId: string) => `/owner/properties/${propertyId}/distributions`;
-
-/** Tell the Manager something needs them (a failed payment). */
-async function alertManagers(db: Db, subject: string, message: string, dedupeKey: string) {
-  for (const admin of await adminRecipients(db as never)) {
-    await deliver(db as never, admin, { subject, message, link: "/admin/distributions", type: "distribution_event", dedupeKey: `${dedupeKey}:${admin.authUserId}` });
-  }
-}
 
 // ---------------------------------------------------------------------------------------------------------
 // Preview and create
@@ -95,7 +87,7 @@ async function buildLines(db: Db, p: DistributionParams) {
   return splitDistribution({ totalCents: toCents(p.totalAmount), holders, method: p.method, percents: p.percents });
 }
 
-/** The preview the Manager signs off on: each member's amount, whether they would be paid or held, and the cash it draws on. Writes nothing. */
+/** The preview the Manager signs off on: each owner's amount and the cash it draws on. Writes nothing. */
 export async function previewDistribution(db: Db, p: DistributionParams) {
   await requireManager(db, p.userId);
   const cash = await cashPosition(db, p.propertyId);
@@ -115,11 +107,8 @@ export async function previewDistribution(db: Db, p: DistributionParams) {
     for (const h of await holdersAsOf(db, p.propertyId, p.recordDate)) holders.push({ holderKey: h.holderKey, label: await labelOf(h.holderKey), shares: h.shares });
   }
   const out = [];
-  for (const l of lines) {
-    const { data: method } = await db.from("member_payout_methods").select("last4").eq("holder_key", l.holder_key).eq("status", "active").maybeSingle();
-    out.push({ holderKey: l.holder_key, label: await labelOf(l.holder_key), shares: l.share_count, amountCents: toCents(l.amount), payoutLast4: (method?.last4 as string | undefined) ?? null });
-  }
-  return { cash, totalCents, exceeds, problem, holders, lines: out, willBeHeld: out.filter((l) => !l.payoutLast4).length };
+  for (const l of lines) out.push({ holderKey: l.holder_key, label: await labelOf(l.holder_key), shares: l.share_count, amountCents: toCents(l.amount) });
+  return { cash, totalCents, exceeds, problem, holders, lines: out };
 }
 
 /** Initiate: a draft, after the database has checked the cash and every line. */
@@ -142,7 +131,7 @@ export async function createDistribution(db: Db, p: DistributionParams & { reque
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Authorize, execute
+// Authorize, record what was paid
 // ---------------------------------------------------------------------------------------------------------
 interface EventRow {
   id: string;
@@ -161,9 +150,19 @@ interface PaymentRow {
   shares: number;
   amount_cents: number;
   status: PaymentStatus;
-  bank_last4: string | null;
-  payout_method_id: string | null;
-  failure_reason: string | null;
+  sent_at: string | null;
+  reversed_at: string | null;
+}
+interface RecordRow {
+  id: string;
+  payment_id: string;
+  paid_on: string;
+  method: PaymentMethod;
+  reference: string;
+  note: string | null;
+  recorded_at: string;
+  reversed_at: string | null;
+  reversal_reason: string | null;
 }
 
 async function eventRow(db: Db, id: string): Promise<EventRow> {
@@ -199,111 +198,63 @@ export async function authorizeDistribution(db: Db, p: { userId: string; distrib
   return { status: "authorized" as const };
 }
 
-export interface RunSummary {
-  status: DistributionStatus;
-  sent: number;
-  failed: number;
-  processing: number;
-  held: number;
-}
-
-async function tellHeld(db: Db, e: EventRow, held: Array<{ payment_id: string; holder_key: string; amount_cents: number }>) {
-  for (const h of held) {
-    const recipient = await holderRecipient(db, h.holder_key);
-    if (recipient) {
-      await deliver(db as never, recipient, {
-        subject: "Your distribution is held",
-        message: heldNoticeText(Number(h.amount_cents), e.record_date),
-        link: link(e.property_id),
-        type: "distribution_event",
-        propertyId: e.property_id,
-        dedupeKey: `distribution_held:${h.payment_id}`,
-      });
-    }
-    await db.from("distribution_payments").update({ held_notified_at: new Date().toISOString() }).eq("id", h.payment_id);
-  }
-}
-
-async function afterResult(db: Db, e: EventRow, pay: { payment_id: string; holder_key: string; amount_cents: number; last4: string | null }, state: "sent" | "failed" | "processing", reason: string | null) {
-  if (state === "sent") {
-    const recipient = await holderRecipient(db, pay.holder_key);
-    if (recipient) {
-      await deliver(db as never, recipient, {
-        subject: "Your distribution was sent",
-        message: paidNoticeText(Number(pay.amount_cents), pay.last4),
-        link: link(e.property_id),
-        type: "distribution_event",
-        propertyId: e.property_id,
-        dedupeKey: `distribution_paid:${pay.payment_id}`,
-      });
-    }
-  } else if (state === "failed") {
-    const label = await (await holderLabeller(db))(pay.holder_key);
-    await alertManagers(db, "A distribution payment failed", `The ${fromCents(Number(pay.amount_cents)).toFixed(2)} USD payment to ${label} failed${reason ? `: ${reason}` : ""}. Nothing was posted for it. You can retry it from Distributions.`, `distribution_failed:${pay.payment_id}`);
-  }
-}
-
-/** Pay what can be paid now, record every result, and move the distribution on. Safe to call again: nothing is sent or posted twice. */
-export async function executeDistribution(db: Db, p: { userId: string | null; distributionId: string; holderKey?: string | null; adapter?: DisbursementAdapter; request?: RequestContext }): Promise<RunSummary> {
-  if (p.userId) await requireManager(db, p.userId);
-  const adapter = p.adapter ?? getDisbursementAdapter();
+/**
+ * Record payments the Manager already made from the LLC's bank account: one owner or several, all or nothing. The database posts one books
+ * entry per payment and refuses a second record for the same owner, so a double click records it once.
+ */
+export async function recordDistributionPayments(
+  db: Db,
+  p: { userId: string; distributionId: string; holderKeys: string[]; paidOn: string; method: string; reference: string; note?: string | null; request?: RequestContext },
+): Promise<{ status: DistributionStatus; recorded: number }> {
+  await requireManager(db, p.userId);
+  const problem = paymentRecordProblem({ ...p, today: new Date().toISOString().slice(0, 10) });
+  if (problem) throw new Error(problem);
+  if (p.holderKeys.length === 0) throw new Error("Choose who was paid.");
   const e = await eventRow(db, p.distributionId);
-  const claim = await call<{ send: Array<{ payment_id: string; holder_key: string; amount_cents: number; token: string; last4: string }>; held: Array<{ payment_id: string; holder_key: string; amount_cents: number }> }>(db, "claim_distribution_payments", {
+  const r = await call<{ status: DistributionStatus; recorded: Array<{ record_id: string; holder_key: string; amount_cents: number }> }>(db, "record_distribution_payments", {
     _id: p.distributionId,
+    _holder_keys: p.holderKeys,
+    _paid_on: p.paidOn,
+    _method: p.method,
+    _reference: p.reference.trim(),
+    _note: p.note?.trim() || null,
     _actor: p.userId,
     _meta: meta(p.request),
-    _holder_key: p.holderKey ?? null,
   });
-  await tellHeld(db, e, claim.held);
-  let errored: string | null = null;
-  for (const pay of claim.send) {
-    let result: Awaited<ReturnType<DisbursementAdapter["sendAch"]>>;
-    try {
-      result = await adapter.sendAch(pay.token, Number(pay.amount_cents), pay.payment_id);
-    } catch (err) {
-      // The outcome is unknown (the call may have gone through). It stays with the bank: checking later asks the rail by the same key, so it is neither sent twice nor lost.
-      errored = (err as Error).message;
-      continue;
-    }
-    await call(db, "record_payment_result", { _payment: pay.payment_id, _state: result.state, _ref: result.ref, _reason: result.reason ?? null, _actor: p.userId, _meta: meta(p.request) });
-    await afterResult(db, e, pay, result.state, result.reason ?? null);
+  for (const x of r.recorded) {
+    const recipient = await holderRecipient(db, x.holder_key);
+    if (!recipient) continue;
+    await deliver(db as never, recipient, {
+      subject: "Your distribution was recorded as paid",
+      message: paidNoticeText(Number(x.amount_cents), e.record_date, p.paidOn, p.method as PaymentMethod),
+      link: link(e.property_id),
+      type: "distribution_event",
+      propertyId: e.property_id,
+      dedupeKey: `distribution_paid:${x.record_id}`,
+    });
   }
-  const summary = await finish(db, p.distributionId, p.userId, p.request);
-  if (errored) throw new Error(`The payment rail didn't answer (${errored}). The payment is held with the bank: use "Check payments with the bank" to settle it.`);
-  return summary;
+  return { status: r.status, recorded: r.recorded.length };
 }
 
-async function finish(db: Db, distributionId: string, userId: string | null, request?: RequestContext): Promise<RunSummary> {
-  const r = await call<Record<string, any>>(db, "finalize_distribution", { _id: distributionId, _actor: userId, _meta: meta(request) });
-  const { data: held } = await db.from("distribution_payments").select("id").eq("distribution_id", distributionId).eq("status", "held");
-  return { status: r.status as DistributionStatus, sent: Number(r.sent), failed: Number(r.failed), processing: Number(r.processing), held: (held ?? []).length };
-}
-
-/** Ask the rail where the payments still with the bank now stand, and record the answers. */
-export async function settleDistribution(db: Db, p: { userId: string | null; distributionId: string; adapter?: DisbursementAdapter; request?: RequestContext }): Promise<RunSummary> {
-  if (p.userId) await requireManager(db, p.userId);
-  const adapter = p.adapter ?? getDisbursementAdapter();
-  const e = await eventRow(db, p.distributionId);
-  const { data: rows } = await db.from("distribution_payments").select("*").eq("distribution_id", p.distributionId).eq("status", "processing");
-  for (const pay of (rows ?? []) as PaymentRow[]) {
-    const { data: m } = pay.payout_method_id ? await db.from("member_payout_methods").select("token").eq("id", pay.payout_method_id).maybeSingle() : { data: null };
-    if (!m?.token) continue;
-    const result = await adapter.checkAch(m.token as string, pay.id);
-    if (result.state === "processing") continue;
-    await call(db, "record_payment_result", { _payment: pay.id, _state: result.state, _ref: result.ref, _reason: result.reason ?? null, _actor: p.userId, _meta: meta(p.request) });
-    await afterResult(db, e, { payment_id: pay.id, holder_key: pay.holder_key, amount_cents: pay.amount_cents, last4: pay.bank_last4 }, result.state, result.reason ?? null);
-  }
-  return finish(db, p.distributionId, p.userId, p.request);
-}
-
-/** Put a failed payment back, then send it. */
-export async function retryPayment(db: Db, p: { userId: string; paymentId: string; adapter?: DisbursementAdapter; request?: RequestContext }): Promise<RunSummary> {
+/** A wrong record is reversed with a reason, never edited. The books entry is reversed with it, and the payment can be recorded again. */
+export async function reverseDistributionPayment(db: Db, p: { userId: string; recordId: string; reason: string; request?: RequestContext }): Promise<{ status: DistributionStatus }> {
   await requireManager(db, p.userId);
-  const { data: pay } = await db.from("distribution_payments").select("distribution_id").eq("id", p.paymentId).maybeSingle();
-  if (!pay) throw new Error("Payment not found.");
-  const r = await call<{ status: string }>(db, "retry_failed_payment", { _payment: p.paymentId, _actor: p.userId, _meta: meta(p.request) });
-  if (r.status !== "pending") throw new Error("Only a failed payment can be retried.");
-  return executeDistribution(db, { userId: p.userId, distributionId: pay.distribution_id as string, adapter: p.adapter, request: p.request });
+  const reason = p.reason.trim();
+  if (!reason) throw new Error("Say why this record is being reversed.");
+  const r = await call<{ status: DistributionStatus; distribution_id: string; holder_key: string; amount_cents: number }>(db, "reverse_distribution_payment", { _record: p.recordId, _reason: reason, _actor: p.userId, _meta: meta(p.request) });
+  const e = await eventRow(db, r.distribution_id);
+  const recipient = await holderRecipient(db, r.holder_key);
+  if (recipient) {
+    await deliver(db as never, recipient, {
+      subject: "A distribution payment record was reversed",
+      message: paymentReversedNoticeText(Number(r.amount_cents), e.record_date, reason),
+      link: link(e.property_id),
+      type: "distribution_event",
+      propertyId: e.property_id,
+      dedupeKey: `distribution_payment_reversed:${p.recordId}`,
+    });
+  }
+  return { status: r.status };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -351,6 +302,9 @@ export async function setMinimumReserve(db: Db, p: { userId: string; propertyId:
   await call(db, "set_minimum_reserve", { _property: p.propertyId, _cents: toCents(p.reserveAmount), _actor: p.userId, _meta: meta(p.request) });
 }
 
+/** The date it was paid: from the record, or for an old distribution the day it was marked sent. */
+const paidOnOf = (p: PaymentRow, r?: { paid_on: string }): string | null => r?.paid_on ?? (p.status === "sent" && p.sent_at ? p.sent_at.slice(0, 10) : null);
+
 export async function distributionBoard(db: Db, userId: string, propertyId: string | null) {
   await requireManager(db, userId);
   const { data: cap } = await db.from("cap_table_entries").select("property_id");
@@ -368,9 +322,23 @@ export async function distributionBoard(db: Db, userId: string, propertyId: stri
   const events = [];
   for (const r of (rows ?? []) as Array<Record<string, any>>) {
     const { data: pays } = r.workflow === "payout" ? await db.from("distribution_payments").select("*").eq("distribution_id", r.id) : { data: [] };
+    const { data: recs } = r.workflow === "payout" ? await db.from("distribution_payment_records").select("*").eq("distribution_id", r.id) : { data: [] };
+    const records = ((recs ?? []) as RecordRow[]).sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
     const payments = [];
     for (const p of ((pays ?? []) as PaymentRow[]).sort((a, b) => a.holder_key.localeCompare(b.holder_key))) {
-      payments.push({ id: p.id, holderKey: p.holder_key, label: await labelOf(p.holder_key), shares: p.shares, amountCents: Number(p.amount_cents), status: p.status, last4: p.bank_last4, failureReason: p.failure_reason });
+      const mine = records.filter((x) => x.payment_id === p.id);
+      const now = mine.find((x) => !x.reversed_at);
+      payments.push({
+        id: p.id,
+        holderKey: p.holder_key,
+        label: await labelOf(p.holder_key),
+        shares: p.shares,
+        amountCents: Number(p.amount_cents),
+        status: p.status,
+        paidOn: paidOnOf(p, now),
+        record: now ? { id: now.id, method: now.method, reference: now.reference, note: now.note } : null,
+        reversed: mine.filter((x) => x.reversed_at).map((x) => ({ id: x.id, paidOn: x.paid_on, method: x.method, reference: x.reference, reason: x.reversal_reason ?? "" })),
+      });
     }
     events.push({
       id: r.id as string,
@@ -400,14 +368,13 @@ export async function distributionBoard(db: Db, userId: string, propertyId: stri
 // ---------------------------------------------------------------------------------------------------------
 // The owner's side
 // ---------------------------------------------------------------------------------------------------------
-/** An owner's own distributions on a property, and whether they have a payout method. Never another member's amount. */
+/** An owner's own distributions on a property. Never another member's amount, and no bank detail of anyone's. */
 export async function ownerDistributions(db: Db, p: { userId: string; propertyId: string }) {
   const holder = await holderFor(db as never, p.userId, p.propertyId);
   if (!holder) return { allowed: false as const };
-  const { data: method } = await db.from("member_payout_methods").select("last4, bank_name, created_at").eq("holder_key", holder.holderKey).eq("status", "active").maybeSingle();
   const { data: pays } = await db.from("distribution_payments").select("*").eq("property_id", p.propertyId).eq("holder_key", holder.holderKey);
   const out = [];
-  for (const pay of (pays ?? []) as Array<PaymentRow & { sent_at: string | null; reversed_at: string | null }>) {
+  for (const pay of (pays ?? []) as PaymentRow[]) {
     const { data: d } = await db.from("distribution_events").select("record_date, reason, status, created_at, authorized_at, void_reason").eq("id", pay.distribution_id).maybeSingle();
     if (!d) continue;
     out.push({
@@ -419,55 +386,11 @@ export async function ownerDistributions(db: Db, p: { userId: string; propertyId
       amountCents: Number(pay.amount_cents),
       shares: pay.shares,
       status: pay.status,
-      last4: pay.bank_last4,
-      sentAt: pay.sent_at,
+      paidOn: paidOnOf(pay),
       reversed: !!pay.reversed_at,
       voidReason: (d.void_reason ?? null) as string | null,
     });
   }
   out.sort((a, b) => (a.authorizedAt < b.authorizedAt ? 1 : -1));
-  return { allowed: true as const, holderKey: holder.holderKey, payoutMethod: method ? { last4: method.last4 as string, bankName: (method.bank_name ?? null) as string | null } : null, distributions: out };
-}
-
-/**
- * The member adds a payout method. The bank details are checked, tokenized by the adapter and dropped: only the token and the last four
- * are stored. Any payment that was held for them is then released.
- */
-export async function savePayoutMethod(
-  db: Db,
-  p: { userId: string; propertyId: string; routing: string; account: string; bankName?: string | null; adapter?: DisbursementAdapter; request?: RequestContext },
-): Promise<{ released: number }> {
-  const holder = await holderFor(db as never, p.userId, p.propertyId);
-  if (!holder) throw new Error("You don't have ownership in that property.");
-  const routing = p.routing.replace(/\s/g, "");
-  const account = p.account.replace(/\s/g, "");
-  const problem = bankDetailsProblem(routing, account);
-  if (problem) throw new Error(problem);
-  const adapter = p.adapter ?? getDisbursementAdapter();
-  const { token, last4 } = await adapter.tokenizeBank({ routing, account });
-  await call(db, "save_payout_method", { _holder_key: holder.holderKey, _token: token, _last4: last4, _bank_name: p.bankName ?? null, _actor: p.userId, _meta: meta(p.request) });
-  return { released: await releaseHeldPayments(db, { holderKey: holder.holderKey, adapter }) };
-}
-
-export async function removePayoutMethod(db: Db, p: { userId: string; propertyId: string; request?: RequestContext }) {
-  const holder = await holderFor(db as never, p.userId, p.propertyId);
-  if (!holder) throw new Error("You don't have ownership in that property.");
-  await call(db, "remove_payout_method", { _holder_key: holder.holderKey, _actor: p.userId, _meta: meta(p.request) });
-}
-
-/** The Manager already authorized these: they go out as soon as the member has somewhere to be paid. Nothing else about the distribution changes. */
-export async function releaseHeldPayments(db: Db, p: { holderKey: string; adapter?: DisbursementAdapter }): Promise<number> {
-  const { data: held } = await db.from("distribution_payments").select("distribution_id").eq("holder_key", p.holderKey).eq("status", "held");
-  const ids = [...new Set(((held ?? []) as Array<{ distribution_id: string }>).map((h) => h.distribution_id))];
-  let released = 0;
-  for (const id of ids) {
-    try {
-      const before = await db.from("distribution_payments").select("id").eq("distribution_id", id).eq("holder_key", p.holderKey).eq("status", "held");
-      const summary = await executeDistribution(db, { userId: null, distributionId: id, holderKey: p.holderKey, adapter: p.adapter });
-      if (summary) released += (before.data ?? []).length;
-    } catch {
-      // The Manager sees a payment that could not go out on the board, and can send it from there.
-    }
-  }
-  return released;
+  return { allowed: true as const, holderKey: holder.holderKey, distributions: out };
 }
