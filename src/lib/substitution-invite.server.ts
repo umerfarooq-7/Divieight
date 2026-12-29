@@ -358,7 +358,7 @@ export async function respondToInvitation(
     .maybeSingle();
   if (!buyer?.liquidity_verified) return { ok: false, reason: "not_liquidity_verified" as const };
 
-  const { data: inserted } = await db
+  const { data: inserted, error: insertError } = await db
     .from("pod_reservations")
     .insert({
       property_id: invitation.property_id,
@@ -368,6 +368,12 @@ export async function respondToInvitation(
     })
     .select("id")
     .maybeSingle();
+  // The database refuses a ninth share or a second one for the same account: the place is not theirs then.
+  if (insertError || !inserted) {
+    if (!String(insertError?.message ?? "").includes("POD_FULL")) return { ok: false, reason: "error" as const };
+    await db.from("substitution_invitations").update({ status: "superseded", responded_at: respondedAt }).eq("id", invitation.id);
+    return { ok: false, reason: "pod_full" as const };
+  }
 
   await db
     .from("substitution_invitations")

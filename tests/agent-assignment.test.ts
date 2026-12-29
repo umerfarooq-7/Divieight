@@ -134,7 +134,7 @@ describe("account-wide request", () => {
     as(USERS.b3);
     const state = await getDesignationState({ data: { buyerAccountId: IDS.b3 } });
     expect(state!.platformAssignment).toMatchObject({ status: "pending", agentName: null });
-    Object.assign(buyerRow(IDS.b3), { liquidity_verified: true });
+    Object.assign(buyerRow(IDS.b3), { liquidity_verified: true, golden_ticket_issued: true });
     expect(await createReservation({ data: { propertyId: B } })).toMatchObject({ ok: false, reason: "awaiting_platform_assignment" });
     expect(await checkReservationEligibility({ data: { propertyId: B } })).toMatchObject({ reason: "awaiting_platform_assignment" });
     expect(db().table("pod_reservations").filter((r) => r.buyer_account_id === IDS.b3)).toEqual([]);

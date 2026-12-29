@@ -232,6 +232,26 @@ export const listPods = createServerFn({ method: "POST" })
     return Promise.all((pods ?? []).map((p: any) => podSummary(db, p, props.get(p.property_id))));
   });
 
+/** Homes with more than eight shares taken (from before reservation-guard.sql). The list should be empty. */
+export const listOversoldHomes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<Array<{ propertyId: string; label: string; taken: number }>> => {
+    if (!(await requireAdmin(context.supabase, context.userId))) return [];
+    const db = await admin();
+    const { data: rows } = await db.from("pod_reservations").select("property_id, shares_reserved").eq("status", "reserved");
+    const reserved = new Map<string, number>();
+    for (const r of rows ?? []) reserved.set(r.property_id, (reserved.get(r.property_id) ?? 0) + (r.shares_reserved ?? 0));
+    if (reserved.size === 0) return [];
+    const { data: homes } = await db.from("properties").select("id, address, city, state, exit_type, retained_shares").in("id", [...reserved.keys()]);
+    return (homes ?? [])
+      .map((p: any) => ({
+        propertyId: p.id as string,
+        label: [p.address, p.city, p.state].filter(Boolean).join(", "),
+        taken: (reserved.get(p.id) ?? 0) + (p.exit_type === "hybrid_exit" ? (p.retained_shares ?? 0) : 0),
+      }))
+      .filter((h: { taken: number }) => h.taken > 8);
+  });
+
 export const getPodSelection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { podId: string }) => input)

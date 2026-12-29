@@ -48,7 +48,7 @@ function seed() {
   db().seed("properties", [
     { id: B, address: "9 Listing Ln", city: "Cody", state: "WY", zip: "82414", seller_id: IDS.seller, listing_status: "forming", listing_agent_id: IDS.ra, exit_type: "full_exit" },
   ]);
-  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { tether_status: "tethered", liquidity_verified: true });
+  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { tether_status: "tethered", liquidity_verified: true, golden_ticket_issued: true });
   // The agent the buyer will name: active, so they can accept.
   Object.assign(db().table("agents").find((a) => a.id === IDS.ra2)!, { onboarding_status: "complete", license_verified: true });
   // The RPC runs inside Postgres; mirror property-agent.sql here.

@@ -18,6 +18,7 @@ export interface ReservationEligibility {
     | "ok"
     | "no_buyer_account"
     | "not_liquidity_verified"
+    | "no_golden_ticket"
     | "not_tethered"
     | "awaiting_platform_assignment"
     | "not_found"
@@ -77,6 +78,9 @@ export interface MyReservation {
   coBuyerName?: string | null;
 }
 
+/** Said to the buyer who comes second for the last share. */
+export const LAST_SHARE_TAKEN = "The last share was just taken.";
+
 export const RESERVATION_BLOCK_COPY: Record<
   Exclude<ReservationEligibility["reason"], "ok">,
   { title: string; body: string }
@@ -88,6 +92,10 @@ export const RESERVATION_BLOCK_COPY: Record<
   not_liquidity_verified: {
     title: "Liquidity verification required",
     body: "Your funds haven't cleared the Liquidity Gate yet. Verified liquidity of at least 1.2× your target budget is required before you can hold a share.",
+  },
+  no_golden_ticket: {
+    title: "Finish your vetting first",
+    body: "You can reserve a share once every step is done and your Golden Ticket is issued.",
   },
   not_tethered: {
     title: "Agent tethering required",

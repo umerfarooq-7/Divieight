@@ -145,7 +145,7 @@ function ReservePage() {
     }
     if (!result.ok) {
       const copy = RESERVATION_BLOCK_COPY[result.reason as keyof typeof RESERVATION_BLOCK_COPY];
-      toast.error(copy?.title ?? "Reservation failed", { description: copy?.body });
+      toast.error(result.message ?? copy?.title ?? "Reservation failed", { description: copy?.body });
       void refetch();
       return;
     }
@@ -311,6 +311,13 @@ function ReservePage() {
                 className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
               >
                 Complete liquidity verification
+              </Link>
+            ) : blocked === "no_golden_ticket" ? (
+              <Link
+                to="/buyer/golden-ticket"
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              >
+                See what is left
               </Link>
             ) : blocked === "no_buyer_account" ? (
               <Link

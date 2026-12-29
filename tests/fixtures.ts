@@ -36,7 +36,33 @@ export const USERS = {
   broker: "u-broker",
 };
 
+/** reserve_share() runs inside Postgres; this mirrors reservation-guard.sql (tested for real in reservation-guard-sql.test.ts). */
+export function mirrorReserveShare(db: FakeDb) {
+  db.rpcResults.reserve_share = (a: { p_property_id: string; p_buyer_account_id: string }) => {
+    const no = (reason: string) => ({ ok: false, reason });
+    const p = db.table("properties").find((x) => x.id === a.p_property_id);
+    const b = db.table("buyer_accounts").find((x) => x.id === a.p_buyer_account_id);
+    if (!p) return no("not_found");
+    if (!b) return no("no_buyer_account");
+    if (!b.liquidity_verified) return no("not_liquidity_verified");
+    if (!b.golden_ticket_issued) return no("no_golden_ticket");
+    if (b.tether_status !== "tethered") return no("not_tethered");
+    const active = db.table("pod_reservations").filter((r) => r.property_id === p.id && r.status === "reserved");
+    if (active.some((r) => r.buyer_account_id === b.id)) return no("already_reserved");
+    const free = 8 - (p.exit_type === "hybrid_exit" ? (p.retained_shares ?? 0) : 0) - active.reduce((s, r) => s + (r.shares_reserved ?? 0), 0);
+    if (free < 1) return no("sold_out");
+    const id = `res-${p.id}-${b.id}`;
+    db.seed("pod_reservations", [{ id, property_id: p.id, buyer_account_id: b.id, shares_reserved: 1, status: "reserved" }]);
+    const hard = !p.hard_locked;
+    const full = free === 1 && p.listing_status !== "system_lock";
+    if (hard) Object.assign(p, { hard_locked: true, hard_locked_at: new Date().toISOString() });
+    if (full) p.listing_status = "system_lock";
+    return { ok: true, reason: "ok", reservation_id: id, hard_lock_applied: hard, system_lock_applied: full, available_after: free - 1 };
+  };
+}
+
 export function seedPod(db: FakeDb) {
+  mirrorReserveShare(db);
   db.rpcResults.has_role = (a: { _user_id: string; _role: string }) =>
     a._role === "admin" && a._user_id === USERS.admin;
   db.seed("user_roles", [{ user_id: USERS.admin, role: "admin" }]);

@@ -106,10 +106,10 @@ describe.skipIf(!PGLITE_AVAILABLE)("RLS audit: every table", () => {
     const g = await ok("SELECT table_name FROM information_schema.role_table_grants WHERE table_schema = 'public' AND grantee = 'authenticated' AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE') GROUP BY 1 ORDER BY 1");
     expect(g.map((r) => r.table_name)).toEqual([
       "account_members", "audit_log", "buyer_accounts", "buyer_enrollment_payments", "contact_submissions", "enrollment_payments", "governance_rules", "notifications", "owner_notices",
-      "pod_reservations", "properties", "property_documents", "property_media", "sellers", "signed_documents", "support_tickets", "wishlist",
+      "properties", "property_documents", "property_media", "sellers", "signed_documents", "support_tickets", "wishlist",
     ]);
     // Every one of them has a row-level policy that names who may write: a write grant with no policy would be deny-all, and one with a loose policy is what this guards.
-    for (const t of ["account_members", "buyer_accounts", "buyer_enrollment_payments", "enrollment_payments", "governance_rules", "notifications", "owner_notices", "pod_reservations", "properties", "property_documents", "property_media", "sellers", "signed_documents", "wishlist"]) {
+    for (const t of ["account_members", "buyer_accounts", "buyer_enrollment_payments", "enrollment_payments", "governance_rules", "notifications", "owner_notices", "properties", "property_documents", "property_media", "sellers", "signed_documents", "wishlist"]) {
       const n = await ok("SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'public' AND tablename = $1 AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')", [t]);
       expect(n[0]!.n, t).toBeGreaterThan(0);
     }
@@ -284,8 +284,8 @@ describe.skipIf(!PGLITE_AVAILABLE)("nobody writes another property's or another 
   });
   it("a buyer cannot reserve for, change, or read another buyer's account", async () => {
     await asUser(BA, async () => {
-      expect(await fails("INSERT INTO public.pod_reservations (property_id, buyer_account_id, shares_reserved, status) VALUES ($1, $2, 1, 'reserved')", [PL, ACC_B])).toMatch(/row-level security/);
-      expect((await pg.query("UPDATE public.pod_reservations SET shares_reserved = 8 WHERE buyer_account_id = $1 RETURNING id", [ACC_B])).rows).toHaveLength(0);
+      expect(await fails("INSERT INTO public.pod_reservations (property_id, buyer_account_id, shares_reserved, status) VALUES ($1, $2, 1, 'reserved')", [PL, ACC_B])).toMatch(/permission denied/);
+      expect(await fails("UPDATE public.pod_reservations SET shares_reserved = 8 WHERE buyer_account_id = $1 RETURNING id", [ACC_B])).toMatch(/permission denied/);
       expect((await pg.query("UPDATE public.buyer_accounts SET golden_ticket_issued = true WHERE id = $1 RETURNING id", [ACC_B])).rows).toHaveLength(0);
       expect((await pg.query("UPDATE public.account_members SET full_name = 'Hacked' WHERE buyer_account_id = $1 RETURNING id", [ACC_B])).rows).toHaveLength(0);
       expect(await fails("INSERT INTO public.signed_documents (buyer_account_id, document_type, document_version, signed_name) VALUES ($1, 'PRA', 'v1', 'Forged')", [ACC_B])).toMatch(/row-level security|must name/);

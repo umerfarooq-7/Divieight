@@ -766,22 +766,6 @@
   },
   {
    "tablename": "pod_reservations",
-   "policyname": "Buyers can create their own reservations",
-   "cmd": "INSERT",
-   "roles": "{authenticated}",
-   "using_": "",
-   "check_": "(EXISTS ( SELECT 1 FROM buyer_accounts b WHERE ((b.id = pod_reservations.buyer_account_id) AND (b.auth_user_id = auth.uid()))))"
-  },
-  {
-   "tablename": "pod_reservations",
-   "policyname": "Buyers can update their own reservations",
-   "cmd": "UPDATE",
-   "roles": "{authenticated}",
-   "using_": "(EXISTS ( SELECT 1 FROM buyer_accounts b WHERE ((b.id = pod_reservations.buyer_account_id) AND (b.auth_user_id = auth.uid()))))",
-   "check_": "(EXISTS ( SELECT 1 FROM buyer_accounts b WHERE ((b.id = pod_reservations.buyer_account_id) AND (b.auth_user_id = auth.uid()))))"
-  },
-  {
-   "tablename": "pod_reservations",
    "policyname": "Buyers can view their own reservations",
    "cmd": "SELECT",
    "roles": "{authenticated}",
@@ -1611,7 +1595,7 @@
   {
    "table_name": "pod_reservations",
    "grantee": "authenticated",
-   "privs": "INSERT,SELECT,UPDATE"
+   "privs": "SELECT"
   },
   {
    "table_name": "properties",

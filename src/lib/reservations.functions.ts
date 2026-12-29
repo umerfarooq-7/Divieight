@@ -7,6 +7,7 @@ import type {
   ReservationEligibility,
   ReservationResult,
 } from "@/lib/pod";
+import { LAST_SHARE_TAKEN } from "@/lib/pod";
 
 /** Public read: how many of the eight shares are taken. No buyer PII is exposed. */
 export const getPodComposition = createServerFn({ method: "GET" })
@@ -33,7 +34,7 @@ export const checkReservationEligibility = createServerFn({ method: "GET" })
     // tether_status post-dates the generated types; loose client here.
     const { data: buyer } = await (supabase as any)
       .from("buyer_accounts")
-      .select("id, liquidity_verified, liquidity_status, target_budget, tether_status")
+      .select("id, liquidity_verified, liquidity_status, target_budget, tether_status, golden_ticket_issued")
       .eq("auth_user_id", userId)
       .maybeSingle();
 
@@ -59,6 +60,7 @@ export const checkReservationEligibility = createServerFn({ method: "GET" })
     info.existingShares = (mine ?? []).reduce((s, r) => s + (r.shares_reserved ?? 0), 0);
 
     if (!buyer.liquidity_verified) return { ok: false, reason: "not_liquidity_verified", ...info };
+    if (!buyer.golden_ticket_issued) return { ok: false, reason: "no_golden_ticket", ...info };
     // Browsing stays open in Pending Tether; only commitment waits on the tether.
     const assignment = await import("@/lib/agent-assignment.server");
     const { supabaseAdmin: assignmentDb } = await import("@/integrations/supabase/admin.server");
@@ -87,9 +89,11 @@ export const checkReservationEligibility = createServerFn({ method: "GET" })
   });
 
 /**
- * Creates the reservation, applies the Hard-Lock on first reservation
- * (freezing price-per-share / commission fields) and flips the listing to
- * `system_lock` when all eight shares are accounted for.
+ * Creates the reservation. reserve_share() (reservation-guard.sql) does it in one
+ * transaction: it locks the home, checks the buyer and the free shares, reserves,
+ * applies the Hard-Lock on the first reservation (freezing price-per-share /
+ * commission fields) and flips the listing to `system_lock` when all eight shares
+ * are accounted for. The checks before it only decide what to tell the buyer.
  */
 export const createReservation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -117,11 +121,12 @@ export const createReservation = createServerFn({ method: "POST" })
 
     const { data: buyer } = await (supabase as any)
       .from("buyer_accounts")
-      .select("id, liquidity_verified, tether_status")
+      .select("id, liquidity_verified, tether_status, golden_ticket_issued")
       .eq("auth_user_id", userId)
       .maybeSingle();
     if (!buyer) return fail("no_buyer_account");
     if (!buyer.liquidity_verified) return fail("not_liquidity_verified");
+    if (!buyer.golden_ticket_issued) return fail("no_golden_ticket");
     // Browsing stays open in Pending Tether; only commitment waits on the tether.
     if ((buyer as { tether_status?: string | null }).tether_status !== "tethered") {
       const { openAssignmentRequest } = await import("@/lib/agent-assignment.server");
@@ -131,7 +136,7 @@ export const createReservation = createServerFn({ method: "POST" })
 
     const before = await fetchPodComposition(data.propertyId);
     if (!before) return fail("not_found");
-    if (before.availableShares < 1) return fail("sold_out");
+    if (before.availableShares < 1) return { ...fail("sold_out"), message: LAST_SHARE_TAKEN };
 
     const { data: mine } = await supabase
       .from("pod_reservations")
@@ -164,7 +169,7 @@ export const createReservation = createServerFn({ method: "POST" })
       ? await propertyAgent.reservationAgentConflict(adminDb as never, agentInfo, data.propertyId)
       : null;
 
-    let inserted: { id: string } | null = null;
+    let inserted: { id: string; hardLockApplied: boolean; systemLockApplied: boolean; availableAfter: number } | null = null;
     let agentChange: ReservationResult["agentChange"] = null;
     if (conflict) {
       const assignment = await import("@/lib/agent-assignment.server");
@@ -225,83 +230,87 @@ export const createReservation = createServerFn({ method: "POST" })
       }
       return { ...fail("awaiting_platform_assignment"), conflict };
     } else {
-      const { data: row, error } = await supabase
-        .from("pod_reservations")
-        .insert({
-          property_id: data.propertyId,
-          buyer_account_id: buyer.id,
-          shares_reserved: 1,
-          status: "reserved",
-        })
-        .select("id")
-        .maybeSingle();
-
-      if (error || !row) return fail("error");
-      inserted = row;
+      const { data: made, error } = await (adminDb as any).rpc("reserve_share", { p_property_id: data.propertyId, p_buyer_account_id: buyer.id });
+      if (error || !made) {
+        if (error) console.error("reserve_share failed", error);
+        return fail("error");
+      }
+      // There was a free share a moment ago, so someone else took it.
+      if (made.reason === "dual_agency_conflict") return { ...fail("error"), message: "Your agent lists this home. Choose a different agent for it first." };
+      if (!made.ok) return made.reason === "sold_out" ? { ...fail("sold_out"), message: LAST_SHARE_TAKEN } : fail(made.reason);
+      inserted = {
+        id: made.reservation_id,
+        hardLockApplied: Boolean(made.hard_lock_applied),
+        systemLockApplied: Boolean(made.system_lock_applied),
+        availableAfter: Number(made.available_after),
+      };
     }
 
     const after = await fetchPodComposition(data.propertyId);
-    const systemLocked = (after?.availableShares ?? 1) === 0;
+    const systemLocked = inserted.availableAfter === 0;
 
-    // Hard-Lock + System Lock need to bypass seller-scoped RLS on properties.
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
-
-      const applyHardLock = !before.hardLocked;
-      const applySystemLock = systemLocked && before.listingStatus !== "system_lock";
-      if (applyHardLock || applySystemLock) {
-        await supabaseAdmin
-          .from("properties")
-          .update({
-            ...(applyHardLock
-              ? { hard_locked: true, hard_locked_at: new Date().toISOString() }
-              : {}),
-            ...(applySystemLock ? { listing_status: "system_lock" as const } : {}),
-          })
-          .eq("id", data.propertyId);
-        // The lock itself is recorded (only the Entity Genesis step after it used to be).
-        const lockWhen = new Date().toISOString();
-        for (const [applied, action] of [[applyHardLock, "pod.hard_locked"], [applySystemLock, "pod.system_locked"]] as const) {
-          if (!applied) continue;
-          await supabaseAdmin.from("audit_log").insert({
-            actor_id: userId,
-            actor_type: "buyer",
-            action_type: action,
-            entity_type: "property",
-            entity_id: data.propertyId,
-            metadata: { property_id: data.propertyId, triggered_by_reservation_of: buyer.id, at: lockWhen, shares_available_after: after?.availableShares ?? null },
-          });
-        }
+    // The share and the lock status were saved together above. What follows is told to others or can be repeated:
+    // a step that fails is recorded for the Manager, and never undoes the reservation or stops the next step.
+    const followUp = async (step: string, run: () => Promise<unknown>) => {
+      try {
+        await run();
+      } catch (e) {
+        console.error(`reservation follow-up failed: ${step}`, e);
+        await adminDb.from("audit_log").insert({
+          actor_id: userId,
+          actor_type: "buyer",
+          action_type: "reservation.follow_up_failed",
+          entity_type: "property",
+          entity_id: data.propertyId,
+          metadata: { reservation_id: inserted!.id, step, error: e instanceof Error ? e.message : String(e) },
+        });
       }
+    };
 
-      // Entity Genesis Stage 1 reacts to the Hard-Lock trigger. It never
-      // touches the price-freeze itself; the cap table then stays live on
-      // every subsequent reservation.
+    // The lock itself is recorded.
+    const lockWhen = new Date().toISOString();
+    for (const [applied, action] of [[inserted.hardLockApplied, "pod.hard_locked"], [inserted.systemLockApplied, "pod.system_locked"]] as const) {
+      if (!applied) continue;
+      await adminDb.from("audit_log").insert({
+        actor_id: userId,
+        actor_type: "buyer",
+        action_type: action,
+        entity_type: "property",
+        entity_id: data.propertyId,
+        metadata: { property_id: data.propertyId, triggered_by_reservation_of: buyer.id, at: lockWhen, shares_available_after: inserted.availableAfter },
+      });
+    }
+
+    // Entity Genesis Stage 1 reacts to the Hard-Lock trigger. It never
+    // touches the price-freeze itself; the cap table then stays live on
+    // every subsequent reservation.
+    await followUp("entity_genesis", async () => {
       const { ensureDigitalGenesis } = await import("@/lib/entity-genesis.server");
-      await ensureDigitalGenesis(supabaseAdmin as never, {
+      await ensureDigitalGenesis(adminDb as never, {
         propertyId: data.propertyId,
         actorId: userId,
-        reason: applyHardLock ? "hard_lock" : "share_reserved",
+        reason: inserted!.hardLockApplied ? "hard_lock" : "share_reserved",
       });
+    });
 
-      // Dual-agency safeguard at Hard-Lock. Should never fire; if it does,
-      // it logs a compliance alert because it means an earlier check missed.
+    // Dual-agency safeguard at Hard-Lock. Should never fire; if it does,
+    // it logs a compliance alert because it means an earlier check missed.
+    await followUp("dual_agency_check", async () => {
       const { verifyPodDualAgency } = await import("@/lib/dual-agency");
-      await verifyPodDualAgency(supabaseAdmin as any, {
+      await verifyPodDualAgency(adminDb as any, {
         propertyId: data.propertyId,
         actorId: userId,
       });
-      // Required documents already on file still need this buyer's
-      // acknowledgment — tell them (and their agent) right away.
+    });
+    // Required documents already on file still need this buyer's
+    // acknowledgment — tell them (and their agent) right away.
+    await followUp("due_diligence_notice", async () => {
       const { notifyOutstandingDiligence } = await import("@/lib/due-diligence-notify.server");
-      await notifyOutstandingDiligence(supabaseAdmin as never, {
+      await notifyOutstandingDiligence(adminDb as never, {
         propertyId: data.propertyId,
         buyerAccountId: buyer.id,
       });
-    } catch {
-      // reservation stands even if the lock write fails; maintenance can retry
-    }
-
+    });
 
     // Together: the co-buyer is added to this share. The reservation is the main buyer's either way.
     let withCoBuyer: ReservationResult["withCoBuyer"] = null;
@@ -326,7 +335,7 @@ export const createReservation = createServerFn({ method: "POST" })
       metadata: {
         reservation_id: inserted.id,
         shares_reserved: 1,
-        hard_lock_applied: !before.hardLocked,
+        hard_lock_applied: inserted.hardLockApplied,
         system_lock: systemLocked,
       } as never,
     });
@@ -431,12 +440,17 @@ export const withdrawReservation = createServerFn({ method: "POST" })
       }
     }
 
-    const { error } = await supabase
+    // Buyers can't write reservations themselves (reservation-guard.sql). The account was checked above.
+    const { supabaseAdmin: writer } = await import("@/integrations/supabase/admin.server");
+    const { data: released, error } = await writer
       .from("pod_reservations")
       .update({ status: "withdrawn" })
       .eq("id", reservation.id)
-      .eq("buyer_account_id", buyer.id);
+      .eq("buyer_account_id", buyer.id)
+      .eq("status", "reserved")
+      .select("id");
     if (error) return { ok: false, reason: "error" };
+    if (!released?.length) return { ok: false, reason: "not_active" };
 
     // Releasing System Lock needs to bypass seller-scoped RLS on properties.
     let candidateCount = 0;

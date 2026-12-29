@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Boxes } from "lucide-react";
-import { listPods } from "@/lib/hla.functions";
+import { listOversoldHomes, listPods } from "@/lib/hla.functions";
 import { HLA_STATUS_LABELS } from "@/lib/hla";
 import { when, StatusToneClass } from "@/lib/admin";
 
@@ -16,6 +16,8 @@ function AdminPods() {
     queryKey: ["admin-pods"],
     queryFn: () => load({}),
   });
+  const loadOversold = useServerFn(listOversoldHomes);
+  const { data: oversold = [] } = useQuery({ queryKey: ["admin-oversold-homes"], queryFn: () => loadOversold({}) });
 
   return (
     <div>
@@ -28,6 +30,20 @@ function AdminPods() {
           roster of tethered Resident Agents is known before a Heavy Lifting Agent is chosen.
         </p>
       </header>
+
+      {oversold.length > 0 ? (
+        <div role="alert" className="mb-6 rounded-xl border border-destructive/40 bg-destructive/5 p-5 text-sm">
+          <p className="font-medium text-foreground">These homes have more than eight shares taken</p>
+          <p className="mt-1 text-muted-foreground">Nothing was changed. No new share can be reserved in them.</p>
+          <ul className="mt-3 list-disc pl-5 text-foreground">
+            {oversold.map((h) => (
+              <li key={h.propertyId}>
+                {h.label}: {h.taken} of 8 shares
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading pods…</p>
