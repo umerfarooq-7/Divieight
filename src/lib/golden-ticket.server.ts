@@ -2,10 +2,10 @@
  * Issues the Golden Ticket. Server only: it finds the account from the signed-in login and reads every step itself, so nothing the browser says counts.
  * The rule for who gets one is evaluateGoldenTicket (golden-ticket.ts).
  */
-import { loadMemberSteps, type MemberSteps } from "@/lib/account-rollup";
+import { loadMemberSteps, missingSteps, type MemberSteps } from "@/lib/account-rollup";
 import { evaluateGoldenTicket, type GoldenTicketStatus } from "@/lib/golden-ticket";
 
-import { accountPeople, buyerAccountByLogin } from "@/lib/property-members.server";
+import { accountPeople, actableMemberIds, buyerAccountByLogin } from "@/lib/property-members.server";
 
 type Db = { from: (t: string) => any };
 
@@ -65,6 +65,25 @@ export async function issueGoldenTicketIfEligible(db: Db, params: { userId: stri
     console.error("[golden-ticket] resident agent tethering failed", e);
   }
   return { ...status, issued: true, issuedNow: true, issuedAt: now, members };
+}
+
+/**
+ * The outcome as one login may see it. A person with their own login is told whether the other person has finished, never that person's result or which step
+ * is open or held.
+ */
+export async function ticketOutcomeForLogin(db: Db, userId: string, outcome: GoldenTicketOutcome): Promise<GoldenTicketOutcome & { others: Array<{ name: string; done: boolean }> }> {
+  const account = await buyerAccountByLogin<{ id: string }>(db, userId, "id");
+  if (!account) return { ...outcome, others: [] };
+  const mine = new Set(await actableMemberIds(db, userId, account.id, outcome.members.map((m) => m.memberId)));
+  const members = outcome.members.filter((m) => mine.has(m.memberId));
+  const others = outcome.members.filter((m) => !mine.has(m.memberId)).map((m) => ({ name: m.name, done: m.result === "eligible" && missingSteps(m).length === 0 }));
+  if (others.length === 0) return { ...outcome, others };
+  if (outcome.issued) return { ...outcome, members, others, missing: [] };
+  // What is open for me and for the account, then one line for the other person.
+  const { data } = await db.from("buyer_accounts").select("liquidity_verified, liquidity_status").eq("id", account.id).maybeSingle();
+  const a = (data ?? {}) as { liquidity_verified?: boolean; liquidity_status?: string };
+  const own = evaluateGoldenTicket({ goldenTicketIssued: false, liquidityVerified: Boolean(a.liquidity_verified), liquidityStatus: a.liquidity_status ?? "", members });
+  return { ...outcome, members, others, missing: [...own.missing, ...others.filter((o) => !o.done).map((o) => `Waiting for ${o.name || "the other person on your account"} to finish`)] };
 }
 
 export interface IncompleteTicket {

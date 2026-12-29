@@ -71,7 +71,7 @@ function OwnerDocuments({ propertyId, label }: { propertyId: string; label: stri
   const loadRecords = useServerFn(listMyPropertyRecords);
   const records = useQuery({ queryKey: ["my-property-records"], queryFn: () => loadRecords(), retry: false });
   const prop = records.data?.properties.find((p) => p.propertyId === propertyId) ?? null;
-  // Which kinds of account this login has: a buyer's, a seller's, or both. A co-buyer's login has neither row of its own and signs as a buyer.
+  // Which kinds of account this login has: a buyer's, a seller's, or both. The second person's own login has neither row and signs as a buyer.
   const [roles, setRoles] = useState<{ buyer: boolean; seller: boolean } | null>(null);
   useEffect(() => {
     if (!user) return;

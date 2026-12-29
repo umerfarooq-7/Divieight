@@ -180,11 +180,13 @@ export async function myAccountMembers(db: Db, userId: string): Promise<{ accoun
   // Never the other person's result or contact details beyond what the account holder typed: only how far they are.
   const otherRow = allMembers.find((m) => !members.includes(m)) ?? null;
   const other = otherRow ? { ...view(otherRow), eligibility: "pending" as const, phone: null, email: account.viaMemberId ? null : otherRow.email } : null;
+  // The other person being held is theirs to know.
+  const { status } = accountRollup(steps);
   return {
     accountId: account.id,
     isHolder: !account.viaMemberId,
     locked,
-    accountStatus: accountRollup(steps).status,
+    accountStatus: otherRow && status === "held" && !members.some((m) => stepsOf(m.id)?.result === "held") ? "pending" : status,
     canAdd: !locked && !account.viaMemberId && allMembers.length < MAX_ACTIVE_MEMBERS,
     members: members.map(view),
     other,
@@ -288,7 +290,7 @@ export async function removeSecondMember(db: Db, params: { userId: string; actin
   if (error) throw new Error(friendly(error));
   if (!data) throw new Error("This member was just changed. Reload and try again.");
   // The removed member has no login, so email is how they hear. Their records stay; the account holder's screen still
-  // says the fee isn't affected.
+  // says the fee stays the same.
   let emailed = false;
   if (target.email) {
     const { sendEmail } = await import("@/lib/authorization.notify.server");

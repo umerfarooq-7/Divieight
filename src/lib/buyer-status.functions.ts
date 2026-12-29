@@ -21,7 +21,11 @@ const documentsOf = (v: unknown) =>
 
 export const issueGoldenTicketFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => (await import("@/lib/golden-ticket.server")).issueGoldenTicketIfEligible(await adminDb(), { userId: context.userId }));
+  .handler(async ({ context }) => {
+    const { issueGoldenTicketIfEligible, ticketOutcomeForLogin } = await import("@/lib/golden-ticket.server");
+    const db = await adminDb();
+    return ticketOutcomeForLogin(db, context.userId, await issueGoldenTicketIfEligible(db, { userId: context.userId }));
+  });
 
 export const saveBuyerGoalsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

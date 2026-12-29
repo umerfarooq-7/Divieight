@@ -37,7 +37,7 @@ export function Block5AdviceNotice({
   actorId: string;
   members: Block5Member[];
   onAccepted: () => void;
-  /** A co-buyer: their own acknowledgment is recorded by the server for this member only. */
+  /** One person: their own acknowledgment is recorded by the server for this member only. */
   viaServerFor?: string;
 }) {
   const roster = members.length ? members : [];

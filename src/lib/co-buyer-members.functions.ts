@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-/** Callable surface for co-buyers (limited sub-accounts). */
+/** Callable surface for the second person on a Buyer Account: their invitation, and the account their login belongs to. */
 
 type Db = { from: (t: string) => any };
 
@@ -19,16 +19,6 @@ const text = (value: unknown, label: string, max: number) => {
   if (!t) throw new Error(`Enter ${label}`);
   return t.slice(0, max);
 };
-
-/** The co-buyer's own portal. */
-export const getCoBuyerSelf = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => (await server()).coBuyerSelf(await adminDb(), { userId: context.userId }));
-
-/** What is waiting on this co-buyer personally, per share. */
-export const getCoBuyerActionsFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => (await server()).coBuyerActions(await adminDb(), { userId: context.userId }));
 
 /** The account behind this login, for the shared pages. */
 export const getMyAccountRowFn = createServerFn({ method: "GET" })

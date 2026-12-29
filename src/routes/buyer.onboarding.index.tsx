@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { getBuyerAccount } from "@/lib/buyer";
+import { loadAccountForPage } from "@/lib/buyer";
 
 export const Route = createFileRoute("/buyer/onboarding/")({
   head: () => ({
@@ -34,7 +34,7 @@ function BuyerOnboardingPage() {
         navigate({ to: "/buyer/login" });
         return;
       }
-      const account = await getBuyerAccount(data.user.id);
+      const account = await loadAccountForPage(data.user.id);
       if (cancelled) return;
       if (!account) {
         navigate({ to: "/buyer/register" });

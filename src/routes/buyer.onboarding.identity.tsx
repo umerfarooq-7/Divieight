@@ -89,7 +89,7 @@ function IdentityForMember({ actingMemberId, isPrimary }: { actingMemberId: stri
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [accountId, setAccountId] = useState<string | null>(null);
-  // A co-buyer's login: the account is the holder's, so nothing on it is changed from here.
+  // The second person's own login: the account is the holder's, so nothing on it is changed from here.
   const [coBuyerLogin, setCoBuyerLogin] = useState(false);
   const [memberId, setMemberId] = useState<string | null>(null);
   const [bootstrapping, setBootstrapping] = useState(true);

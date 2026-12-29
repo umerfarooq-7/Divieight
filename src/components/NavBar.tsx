@@ -23,7 +23,7 @@ export function NavBar() {
   const { isAdmin } = useAdmin();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const [portal, setPortal] = useState<"buyer" | "seller" | "agent" | "broker" | "cobuyer" | null>(null);
+  const [portal, setPortal] = useState<"buyer" | "seller" | "agent" | "broker" | null>(null);
   const [isCoOwner, setIsCoOwner] = useState(false);
   const loadOwnership = useServerFn(getMyOwnership);
   const [isOwner, setIsOwner] = useState(false);
@@ -74,7 +74,7 @@ export function NavBar() {
       return;
     }
     if (metadataRole === "co_buyer") {
-      setPortal("cobuyer");
+      setPortal("buyer");
       return;
     }
     if (metadataRole === "buyer") {
@@ -86,7 +86,7 @@ export function NavBar() {
       getBuyerAccount(user.id),
       getAgentProfile(user.id),
       getBrokerProfile(user.id),
-      // A co-buyer has no buyer account of their own: they are a limited member of someone else's.
+      // The second person on an account has no account row of their own: they joined someone's.
       (supabase as any).from("account_members").select("id").eq("auth_user_id", user.id).eq("status", "active").maybeSingle(),
     ]).then(
       ([buyer, agent, broker, asMember]) => {
@@ -99,7 +99,7 @@ export function NavBar() {
               : buyer
               ? "buyer"
               : asMember?.data
-                ? "cobuyer"
+                ? "buyer"
                 : metadataRole === "seller"
                   ? "seller"
                   : null,
@@ -225,8 +225,6 @@ export function NavBar() {
                         ? "/agent/dashboard"
                         : portal === "broker"
                           ? "/broker/dashboard"
-                          : portal === "cobuyer"
-                          ? "/buyer/co/dashboard"
                           : portal === "buyer"
                             ? "/buyer/dashboard"
                             : "/dashboard"
@@ -238,8 +236,6 @@ export function NavBar() {
                       ? "Professional Portal"
                       : portal === "broker"
                         ? "Broker dashboard"
-                        : portal === "cobuyer"
-                        ? "Co-buyer dashboard"
                         : portal === "buyer"
                         ? isCoOwner
                           ? "Co-owner dashboard"

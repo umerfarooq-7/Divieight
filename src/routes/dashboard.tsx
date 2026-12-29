@@ -10,7 +10,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { EightSlicesTracker } from "@/components/EightSlicesTracker";
 import { ListingStatusTimeline, type ListingStatus } from "@/components/ListingStatusTimeline";
 import { resumeRouteForStep } from "@/lib/listing-progress";
-import { getBuyerAccount } from "@/lib/buyer";
+import { loadAccountForPage } from "@/lib/buyer";
 
 import { CheckCircle2, Home, LayoutGrid, Lock, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -116,7 +116,7 @@ function Dashboard() {
       if (cancelled) return;
       if (!sellerData) {
         // Not a seller — buyers get bounced to their own dashboard.
-        const buyer = await getBuyerAccount(user.id);
+        const buyer = await loadAccountForPage(user.id);
         if (cancelled) return;
         navigate({ to: buyer ? "/buyer/dashboard" : "/login" });
         return;

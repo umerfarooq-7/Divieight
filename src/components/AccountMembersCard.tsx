@@ -18,6 +18,9 @@ import { HELD_BUYER_TEXT, RESULT_TONES } from "@/lib/eligibility-engine";
 // Held has its own colour: never the refused or unpaid tones.
 const TONE: Record<MemberEligibility, string> = RESULT_TONES;
 
+/** The Operating Agreement calls the account's contact person the Primary Joint Member: that is the account holder. */
+const memberRoleLabel = (role: string) => (role === "primary" ? "Account holder (Primary Joint Member)" : "Account Member");
+
 /** The buyer's own view: their members, each one's progress and status. Nobody else sees this. */
 export function AccountMembersCard() {
   const { user } = useAuth();
@@ -63,7 +66,7 @@ export function AccountMembersCard() {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">{memberDisplayName(m)}</p>
                       <p className="text-xs text-muted-foreground">
-                        {m.role === "primary" ? "Account holder" : "Second member"} · {done} of {m.checklist.length} steps done
+                        {memberRoleLabel(m.role)} · {done} of {m.checklist.length} steps done
                       </p>
                     </div>
                     <span className={cn("shrink-0 rounded-full border px-3 py-1 text-xs font-medium", TONE[m.eligibility])}>{ELIGIBILITY_LABELS[m.eligibility]}</span>
@@ -91,7 +94,7 @@ export function AccountMembersCard() {
                   ) : null}
                   {m.role === "member" && !data.locked && m.eligibility !== "eligible" ? (
                     <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-                      The account can continue without this member: the account holder removes them, and the account is evaluated on the account holder alone. The fee isn't affected once it has been paid: it is charged per member when the account pays, and a paid fee is not refunded automatically.
+                      The account can continue without this member: the account holder removes them, and the account is evaluated on the account holder alone. The fee stays the same: there is one per account.
                       <button type="button" onClick={() => setManaging(true)} className="ml-2 font-medium text-accent hover:underline">
                         Continue without this member
                       </button>
@@ -235,7 +238,7 @@ function OtherPerson({ m, canManage }: { m: NonNullable<Awaited<ReturnType<typeo
     <div className="rounded-xl border border-border bg-card p-4">
       <p className="truncate text-sm font-medium text-foreground">{name}</p>
       <p className="text-xs text-muted-foreground">
-        {m.role === "primary" ? "Account holder" : "Second member"} · {m.role === "primary" || m.hasLogin ? `${done} of ${m.checklist.length} steps done` : "Invited, waiting for them to create their login"}
+        {memberRoleLabel(m.role)} · {m.role === "primary" || m.hasLogin ? `${done} of ${m.checklist.length} steps done` : "Invited, waiting for them to create their login"}
       </p>
       {m.role === "primary" || m.hasLogin ? (
         <ul className="mt-3 grid gap-1.5 text-xs sm:grid-cols-2">

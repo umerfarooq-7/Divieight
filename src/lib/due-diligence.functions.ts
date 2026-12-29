@@ -141,7 +141,7 @@ export async function currentAgentAcks<
   return acks.filter((a) => a.actor_role !== "resident_agent" || a.agent_id === agentOn(a.property_id));
 }
 
-/** The people who acknowledge for this account on this property: the holder, and a co-buyer only on a share bought with them. */
+/** The people who acknowledge for this account on this property: everyone on the account. */
 async function loadMembers(db: Db, buyerAccountId: string, propertyId?: string | null): Promise<DdMember[]> {
   const { membersForProperty } = await import("@/lib/property-members.server");
   return (await membersForProperty<DdMember>(db, buyerAccountId, propertyId)).map((m) => ({ id: m.id, full_name: m.full_name, role: m.role }) as DdMember);
@@ -159,7 +159,7 @@ export interface BuyerDiligencePayload {
   noticeText: string;
   memberAckText: string;
   agentAckText: string;
-  /** The members this login may acknowledge for: a co-buyer only themselves; the account holder never a co-buyer. */
+  /** The members this login may acknowledge for: someone with their own login only themselves. */
   actableMemberIds: string[];
 }
 
@@ -212,7 +212,7 @@ export const getBuyerDiligence = createServerFn({ method: "GET" })
       if (a) agent = { id: a.id, name: a.full_name ?? null };
     }
 
-    // Who this login may acknowledge for: a co-buyer only themselves, the account holder everyone without a login of their own.
+    // Who this login may acknowledge for: someone with their own login only themselves, the account holder everyone without a login of their own.
     const { data: loginRows } = await db.from("account_members").select("id, auth_user_id").eq("buyer_account_id", buyer.id).eq("status", "active");
     const logins = (loginRows ?? []) as Array<{ id: string; auth_user_id?: string | null }>;
     const mine = logins.find((m) => m.auth_user_id === context.userId);

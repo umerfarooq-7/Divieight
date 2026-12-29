@@ -35,6 +35,7 @@ function GoldenTicketPage() {
   const [state, setState] = useState<"checking" | "issued" | "blocked">("checking");
   const [missing, setMissing] = useState<string[]>([]);
   const [members, setMembers] = useState<MemberSteps[]>([]);
+  const [others, setOthers] = useState<Array<{ name: string; done: boolean }>>([]);
 
   useEffect(() => {
     if (loading) return;
@@ -60,6 +61,7 @@ function GoldenTicketPage() {
       }
       setMissing(result.missing);
       setMembers(result.members);
+      setOthers(result.others);
       setState(result.issued ? "issued" : "blocked");
     })();
     return () => {
@@ -94,7 +96,7 @@ function GoldenTicketPage() {
             </li>
           ))}
         </ul>
-        <MemberStatuses members={members} />
+        <MemberStatuses members={members} others={others} />
         <Link
           to="/buyer/dashboard"
           className="mt-8 inline-block rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground"
@@ -137,7 +139,7 @@ function GoldenTicketPage() {
         ))}
       </ul>
 
-      <MemberStatuses members={members} />
+      <MemberStatuses members={members} others={others} />
 
       <div className="mt-10 flex flex-wrap justify-center gap-3">
         <Link
@@ -158,7 +160,7 @@ function GoldenTicketPage() {
 }
 
 /** The ticket belongs to the account; each member's own status is shown beneath it. */
-function MemberStatuses({ members }: { members: MemberSteps[] }) {
+function MemberStatuses({ members, others }: { members: MemberSteps[]; others: Array<{ name: string; done: boolean }> }) {
   if (!members.length) return null;
   return (
     <ul className="mx-auto mt-8 grid max-w-md gap-3 text-left">
@@ -176,6 +178,12 @@ function MemberStatuses({ members }: { members: MemberSteps[] }) {
           </li>
         );
       })}
+      {others.map((o) => (
+        <li key={o.name} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+          <span className="font-medium text-foreground">{o.name || "The other person on your account"}</span>
+          <span className="text-xs text-muted-foreground">{o.done ? "Done" : "Not done yet"}</span>
+        </li>
+      ))}
     </ul>
   );
 }

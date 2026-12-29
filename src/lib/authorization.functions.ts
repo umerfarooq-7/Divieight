@@ -366,7 +366,7 @@ export interface BuyerAuthorizationPayload {
   request: AuthorizationRequestRow | null;
   responses: AuthorizationResponseRow[];
   members: AuthorizationMember[];
-  /** The members this login may respond as: a co-buyer only themselves; the account holder never a co-buyer. */
+  /** The members this login may respond as: someone with their own login only themselves. */
   actableMemberIds: string[];
   property: { id: string; address: string; city: string; state: string } | null;
   agentName: string | null;

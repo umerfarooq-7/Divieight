@@ -266,8 +266,8 @@ describe("2. a removed member gets an email", () => {
     expect(db().audits("buyer.member_removed")[0]!.metadata).toMatchObject({ removed_member_emailed: false });
   });
 
-  it("the screen still says the fee isn't affected", () => {
-    expect(readFileSync("src/components/AccountMembersCard.tsx", "utf8")).toMatch(/The fee isn't affected/);
+  it("the screen still says the fee stays the same", () => {
+    expect(readFileSync("src/components/AccountMembersCard.tsx", "utf8")).toMatch(/The fee stays the same/);
   });
 });
 

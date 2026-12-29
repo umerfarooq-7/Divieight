@@ -7,7 +7,7 @@ import { checkInviteInput, CO_BUYER_MESSAGES } from "@/lib/co-buyer-members";
 vi.mock("@/lib/authorization.notify.server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/authorization.notify.server")>()), sendEmail: vi.fn(async () => true) }));
 vi.mock("@/lib/mailer.server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/mailer.server")>()), sendMail: vi.fn(async () => true) }));
 
-const { inviteCoBuyer, claimCoBuyerInvite, removeCoBuyer, inviteExistingMember, coBuyerSelf } = await import("@/lib/co-buyer-members.server");
+const { inviteCoBuyer, claimCoBuyerInvite, removeCoBuyer, inviteExistingMember, actionsForLogin } = await import("@/lib/co-buyer-members.server");
 const { accountFor } = await import("@/lib/account-members.server");
 const { membersForProperty, buyerAccountByLogin } = await import("@/lib/property-members.server");
 
@@ -106,13 +106,6 @@ describe("the co-buyer's login", () => {
     expect(await buyerAccountByLogin(db as never, "nobody", "id")).toBeNull();
   });
 
-  it("their portal shows their own steps and the holder's name", async () => {
-    await joined();
-    const self = await coBuyerSelf(db as never, { userId: COBUYER });
-    expect(self?.holderName).toBe("Holly Holder");
-    expect(self?.shares).toEqual([]);
-    expect(await coBuyerSelf(db as never, { userId: HOLDER })).toBeNull();
-  });
 });
 
 async function join() {
@@ -132,7 +125,6 @@ describe("a share belongs to the whole account", () => {
     await join();
     reservation();
     for (const p of [PROPERTY, "prop-2", null]) expect((await membersForProperty(db as never, accountId, p)).map((m) => m.full_name).sort()).toEqual(["Casey Co", "Holly Holder"]);
-    expect((await coBuyerSelf(db as never, { userId: COBUYER }))?.shares.map((s) => s.address)).toEqual(["1 Main St, Austin, TX"]);
   });
 
   it("someone who never joined is not counted, and someone who isn't on a locked cap table isn't added to it", async () => {
@@ -220,24 +212,22 @@ describe("the admin list of second payments", () => {
 describe("the co-buyer's own steps, end to end", () => {
   it("saves identity with a photo and a W-9 from their own login, and their page shows both done", async () => {
     process.env.W9_TIN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
-    const { saveMemberIdentity } = await import("@/lib/account-members.server");
+    const { saveMemberIdentity, myAccountMembers } = await import("@/lib/account-members.server");
     const { submitW9 } = await import("@/lib/w9.server");
     const token = await inviteAndToken();
     await claimCoBuyerInvite(db as never, { userId: COBUYER, email: "casey@example.com", token });
     const memberId = db.table("account_members").find((m) => m.email === "casey@example.com")!.id;
     const request = { ip: "1.1.1.1", userAgent: "test" } as never;
 
-    let self = await coBuyerSelf(db as never, { userId: COBUYER });
-    expect(self?.identityDone).toBe(false);
+    const done = async (key: string) => (await myAccountMembers(db as never, COBUYER)).members[0].checklist.find((c) => c.key === key)?.done;
+    expect(await done("identity")).toBe(false);
 
     await saveMemberIdentity(db as never, { userId: COBUYER, actingMemberId: memberId, fullName: "Casey Co", address: "9 Oak St", dateOfBirth: "1990-02-03", idDocumentNumber: "D1234567", idDocumentPath: `${COBUYER}/buyer-license-1.jpg`, request } as never);
-    self = await coBuyerSelf(db as never, { userId: COBUYER });
-    expect(self?.identityDone).toBe(true);
-    expect(self?.w9Done).toBe(false);
+    expect(await done("identity")).toBe(true);
+    expect(await done("w9")).toBe(false);
 
     await submitW9(db as never, { userId: COBUYER, actingMemberId: memberId, legalName: "Casey Co", taxClassification: "individual", address: "9 Oak St", tinKind: "ssn", tin: "123-45-6789", signedName: "Casey Co", request } as never);
-    self = await coBuyerSelf(db as never, { userId: COBUYER });
-    expect(self?.w9Done).toBe(true);
+    expect(await done("w9")).toBe(true);
   });
 });
 
@@ -334,18 +324,21 @@ describe("both people are told the same things", () => {
     expect(db.table("notifications").filter((n) => n.message === "Only for Holly").map((n) => n.seller_id)).toEqual([HOLDER]);
   });
 
-  it("the portal lists the documents and the Operating Agreement waiting on the co-buyer, by share", async () => {
-    const { coBuyerActions } = await import("@/lib/co-buyer-members.server");
+  it("each login is told what is waiting on them, and not what only the other person still has to do", async () => {
     const coId = await joinedOnShare();
     db.table("due_diligence_inventory").push({ id: "doc-1", property_id: PROPERTY, document_title: "Title commitment", required: true, superseded_by: null, content_hash: "h1", placed_at: new Date().toISOString() });
-    let list = await coBuyerActions(db as never, { userId: COBUYER });
+    let list = await actionsForLogin(db as never, { userId: COBUYER });
     expect(list.map((a) => a.kind)).toEqual(["due_diligence"]);
     expect(list[0].propertyLabel).toBe("1 Main St, Austin");
     // Once they have acknowledged, it is no longer theirs to do.
     db.table("due_diligence_acknowledgments").push({ id: "a1", document_id: "doc-1", property_id: PROPERTY, buyer_account_id: accountId, actor_role: "account_member", account_member_id: coId, content_hash: "h1" });
     db.table("entity_genesis").push({ id: "eg1", property_id: PROPERTY, final_oa_status: "awaiting_signatures", final_oa_hash: "oa1" });
-    list = await coBuyerActions(db as never, { userId: COBUYER });
+    list = await actionsForLogin(db as never, { userId: COBUYER });
     expect(list.map((a) => a.kind)).toEqual(["operating_agreement"]);
-    expect(await coBuyerActions(db as never, { userId: HOLDER })).toEqual([]);
+    expect((await actionsForLogin(db as never, { userId: HOLDER })).map((a) => a.kind)).toEqual(["due_diligence", "operating_agreement"]);
+    db.table("operating_agreement_signatures").push({ id: "s1", entity_genesis_id: "eg1", document_hash: "oa1", account_member_id: coId });
+    expect(await actionsForLogin(db as never, { userId: COBUYER })).toEqual([]);
+    expect((await actionsForLogin(db as never, { userId: HOLDER })).map((a) => a.kind)).toContain("operating_agreement");
+    expect(await actionsForLogin(db as never, { userId: "nobody" })).toEqual([]);
   });
 });

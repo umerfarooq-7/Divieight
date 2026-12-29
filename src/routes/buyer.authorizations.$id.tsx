@@ -161,7 +161,7 @@ function BuyerAuthorizationDetail() {
     () => (request ? diffTerms(request.terms ?? {}, request.prior_terms) : []),
     [request],
   );
-  // Who this login responds as. A co-buyer responds from their own login, so they are never offered here.
+  // Who this login responds as. A person with their own login responds from it, so they are never offered here.
   const actable = members.filter((m) => (payload?.actableMemberIds ?? []).includes(m.id));
   const signer = actable.find((m) => m.id === memberId) ?? null;
   const alreadyAnswered = (payload?.responses ?? []).some(

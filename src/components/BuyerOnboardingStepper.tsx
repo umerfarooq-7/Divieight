@@ -1,28 +1,24 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
-import { useIsCoBuyer } from "@/hooks/use-co-buyer";
+import { useSecondLogin } from "@/hooks/use-second-login";
 
 const STEPS = ["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity"] as const;
+/** The second person on an account signs the agreement on the same page, and never pays. */
+const SECOND_PERSON_STEPS = ["Identity", "Lifestyle", "Agreement", "Vetting", "W-9", "Liquidity"] as const;
 
 /** 1 is Identity, the first step; each page passes its own number. */
 export type BuyerOnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 export function BuyerOnboardingStepper({ current }: { current: BuyerOnboardingStep }) {
-  const isCoBuyer = useIsCoBuyer();
-  if (isCoBuyer) {
-    return (
-      <Link to="/buyer/co/dashboard" className="text-sm text-muted-foreground hover:text-foreground">
-        ← Back to your portal
-      </Link>
-    );
-  }
+  const { second, lifestyleDone } = useSecondLogin();
+  const steps = second ? SECOND_PERSON_STEPS : STEPS;
   return (
     <>
     <ol className="mx-auto flex w-full max-w-3xl items-center gap-1.5 sm:gap-2">
-      {STEPS.map((label, i) => {
+      {steps.map((label, i) => {
         const step = (i + 1) as BuyerOnboardingStep;
         const isActive = step === current;
-        const isDone = step < current;
+        const isDone = second && step === 2 ? lifestyleDone : step < current;
         return (
           <li key={label} className="flex flex-1 items-center gap-1.5 sm:gap-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -45,7 +41,7 @@ export function BuyerOnboardingStepper({ current }: { current: BuyerOnboardingSt
                 {label}
               </span>
             </div>
-            {i < STEPS.length - 1 ? (
+            {i < steps.length - 1 ? (
               <span className={cn("h-px flex-1", isDone ? "bg-primary" : "bg-border")} />
             ) : null}
           </li>

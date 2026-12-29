@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { AccountMembersCard } from "@/components/AccountMembersCard";
 import { nextOnboardingStep, memberDisplayName } from "@/lib/account-members";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
+import { issueGoldenTicketFn } from "@/lib/buyer-status.functions";
 import { verificationRequestCopy } from "@/constants/eligibilityCheckCopy";
 import { accountVettingDisplay } from "@/lib/eligibility-engine";
 import { LifestylePerksConsent } from "@/components/LifestylePerksConsent";
@@ -203,6 +204,7 @@ function BuyerDashboardPage() {
   const [vetting, setVetting] = useState<ReturnType<typeof accountVettingDisplay> | null>(null);
   const [docs, setDocs] = useState<SignedDoc[]>([]);
   const [loading, setLoading] = useState(true);
+  const [notOnAccount, setNotOnAccount] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -216,17 +218,20 @@ function BuyerDashboardPage() {
       const acct = await loadAccountForPage(auth.user.id);
       if (cancelled) return;
       if (!acct) {
+        // Joined someone's account once and is no longer on it.
+        if (auth.user.user_metadata?.account_type === "co_buyer") {
+          setNotOnAccount(true);
+          setLoading(false);
+          return;
+        }
         // Not a buyer — sellers get bounced back to their own dashboard.
         const seller = await getSellerAccount(auth.user.id);
         if (cancelled) return;
         navigate({ to: seller ? "/dashboard" : "/buyer/register" });
         return;
       }
-      if (acct.coBuyer) {
-        navigate({ to: "/buyer/co/dashboard", replace: true });
-        return;
-      }
-      setAccount(acct as AccountView);
+      // The second person sees the same account, under their own email.
+      setAccount({ ...acct, email: acct.coBuyer ? (auth.user.email ?? "") : acct.email });
       setAuthUserId(auth.user.id);
 
       const [{ data: mem }, { data: sd }] = await Promise.all([
@@ -255,6 +260,35 @@ function BuyerDashboardPage() {
     };
   }, [navigate]);
 
+  // Everyone's steps are done but the ticket isn't issued yet: whoever finished last opens this page, and the server checks everything again and issues it.
+  const people = accountMembersQuery.data;
+  const other = people?.other ?? null;
+  const allDone = Boolean(people && people.members.every((m) => !nextOnboardingStep(m)) && (!other || !nextOnboardingStep(other)));
+  const accountId = account?.id;
+  const readyForTicket = Boolean(account && !account.golden_ticket_issued && account.priority_rank_timestamp && allDone);
+  useEffect(() => {
+    if (!readyForTicket) return;
+    let cancelled = false;
+    void issueGoldenTicketFn()
+      .then((r) => {
+        if (cancelled || !r.issued) return;
+        setAccount((a) => (a ? { ...a, golden_ticket_issued: true, golden_ticket_issued_at: r.issuedAt, onboarding_status: "active" } : a));
+        toast.success("Your Golden Ticket is issued.");
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [readyForTicket, accountId]);
+
+  if (notOnAccount) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
+        <h1 className="font-display text-2xl font-semibold text-foreground">You're not on a Buyer Account</h1>
+        <p className="mt-2 text-sm text-muted-foreground">This login was removed from the account it joined. Ask the account holder to send you a new invitation, or contact divieight support.</p>
+      </div>
+    );
+  }
   if (loading || !account) return <DashboardSkeleton />;
 
   const primaryName =
@@ -380,7 +414,12 @@ function BuyerDashboardPage() {
         </div>
       ) : null}
 
-      {!onboardingComplete && !todo?.step ? (
+      {!account.golden_ticket_issued && people && !todo?.step && other && nextOnboardingStep(other) ? (
+        <div className="rounded-xl border border-accent/50 bg-accent/10 p-5">
+          <p className="font-display text-base font-semibold text-foreground">Your steps are done</p>
+          <p className="mt-1 text-sm text-muted-foreground">Your Golden Ticket is issued once {memberDisplayName(other)} has finished too.</p>
+        </div>
+      ) : !onboardingComplete && !todo?.step ? (
         <div className="grid gap-3 rounded-xl border border-accent/50 bg-accent/10 p-5 sm:grid-cols-[1fr_auto] sm:items-center">
           <div>
             <p className="font-display text-base font-semibold text-foreground">
@@ -624,7 +663,7 @@ function BuyerDashboardPage() {
         </section>
       ) : null}
 
-      {authUserId ? (
+      {authUserId && people?.isHolder ? (
         <div className={SECTION}>
           <LifestylePerksConsent buyerAccountId={account.id} authUserId={authUserId} />
         </div>

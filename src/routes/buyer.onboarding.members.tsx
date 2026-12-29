@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 /**
- * There is no Members step any more. Each buyer has their own account; buying with someone is a co-buyer, invited by email from the dashboard
- * (they sign up with their own account, onboarding and payment). Old links to this address go straight on to the identity step.
+ * There is no Members step any more. Each buyer has their own account; a second person joins it by an email invitation sent from the
+ * dashboard, with their own login and their own steps. Old links to this address go straight on to the identity step.
  */
 export const Route = createFileRoute("/buyer/onboarding/members")({
   head: () => ({

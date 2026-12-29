@@ -84,7 +84,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   const { user, loading } = useAuth();
 
   const [buyer, setBuyer] = useState<BuyerRow | null>(null);
-  // A co-buyer's login: the account is the holder's, so its progress is never touched from here.
+  // The second person's own login: the account is the holder's, so its progress is never touched from here.
   const [coBuyerLogin, setCoBuyerLogin] = useState(false);
   const [member, setMember] = useState<MemberRow | null>(null);
   const [ready, setReady] = useState(false);
@@ -123,7 +123,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         return;
       }
       setCoBuyerLogin(b.coBuyer);
-      // Route guard: vetting only unlocks once the enrollment payment cleared (a co-buyer pays from their portal).
+      // Route guard: vetting only unlocks once the enrollment payment cleared (the second person never pays, so nothing is asked of them here).
       if (!b.coBuyer && !b.priority_rank_timestamp) {
         navigate({ to: "/buyer/onboarding/payment", replace: true });
         return;
@@ -199,7 +199,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   async function continueFromDeclaration() {
     if (!buyer) return;
     // One person at a time: this member moves on as soon as their own declaration and hold harmless are in (read by the server, for this member only).
-    // The other member, or the co-buyer, does theirs in their own turn.
+    // The other member does theirs in their own turn.
     const [decl, hh] = await Promise.all([
       loadDeclaration(actingMemberId),
       getSignatureState({ data: { actingMemberId, documentType: "HOLD_HARMLESS" } }).catch(() => ({ signed: false })),
@@ -214,7 +214,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
       setHeld(true);
       return;
     }
-    // Cleared buyers now pass through the Plaid liquidity gate before the Golden Ticket can be issued. A co-buyer leaves the account alone.
+    // Cleared buyers now pass through the Plaid liquidity gate before the Golden Ticket can be issued. The second person's own login leaves the account's progress alone.
     if (!coBuyerLogin) {
       // The server checks this member's declaration, signature and result again before it moves the account on.
       try {

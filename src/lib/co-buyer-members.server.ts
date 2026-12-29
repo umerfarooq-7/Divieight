@@ -2,11 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { ACCOUNT_PAGE_COLUMNS, type AccountForPage } from "@/lib/account-page";
 import { LOCKED_MESSAGE, normalizeEmail, signsInSeparately } from "@/lib/account-members";
 import { accountFor, activeMembers, checkEmail, membersLocked, refuseLocked } from "@/lib/account-members.server";
+import { actableMemberIds, buyerAccountByLogin, membersForProperty } from "@/lib/property-members.server";
 import { checkInviteInput, CO_BUYER_MESSAGES, inviteLink } from "@/lib/co-buyer-members";
 
 /**
- * Co-buyers as limited sub-accounts (server side). The main buyer invites; the co-buyer signs up with their own login and becomes an Account Member of
- * that buyer's account. co-buyer-members.sql holds the same limits in the database.
+ * The second person on a Buyer Account (server side). The account holder invites; the person signs up with their own login and joins that account as a full
+ * member. co-buyer-members.sql and one-account-one-fee.sql hold the same limits in the database.
  */
 
 type Db = { from: (t: string) => any };
@@ -59,7 +60,7 @@ async function accountHolder(db: Db, accountId: string): Promise<{ authUserId: s
   return { authUserId: a?.auth_user_id ?? "", email: a?.email ?? "", name: ((primary as { full_name?: string } | null)?.full_name ?? "").trim() || (a?.email.split("@")[0] ?? "A buyer") };
 }
 
-/** The account's co-buyer, whether invited or signed up. */
+/** The second person, invited or signed up with their own login. */
 export async function coBuyerOf(db: Db, accountId: string): Promise<MemberRow | null> {
   const { data } = await db.from("account_members").select(COLS).eq("buyer_account_id", accountId).eq("role", "member").eq("status", "active");
   return (((data ?? []) as MemberRow[]).find((m) => m.auth_user_id || m.invite_token_hash) ?? null) as MemberRow | null;
@@ -88,7 +89,7 @@ export async function inviteExistingMember(db: Db, params: { userId: string }): 
   if (error) throw new Error("The invitation couldn't be saved. Run one-account-one-fee.sql in Supabase, then try again.");
   const holder = await accountHolder(db, account.id);
   const emailed = await sendInvite(db, { to: email, toName: member.full_name ?? "", holderName: holder.name, token });
-  await audit(db, params.userId, account.id, "buyer.co_buyer_invited", { member_id: member.id, invitee_email: email, emailed, existing_member: true });
+  await audit(db, params.userId, account.id, "buyer.member_invited", { member_id: member.id, invitee_email: email, emailed, existing_member: true });
   return { emailed };
 }
 
@@ -103,7 +104,7 @@ async function sendInvite(db: Db, p: { to: string; toName: string; holderName: s
   }
 }
 
-/** The account holder invites a co-buyer by name and email. */
+/** The account holder invites the second person by name and email. */
 export async function inviteCoBuyer(db: Db, params: { userId: string; name: string; email: string; request?: { ip: string | null; userAgent: string | null } }): Promise<{ memberId: string; emailed: boolean }> {
   const { name, email } = checkInviteInput(params);
   const account = await accountFor(db, params.userId);
@@ -134,7 +135,7 @@ export async function inviteCoBuyer(db: Db, params: { userId: string; name: stri
   }
   const holder = await accountHolder(db, account.id);
   const emailed = await sendInvite(db, { to: email, toName: name, holderName: holder.name, token });
-  await audit(db, params.userId, account.id, "buyer.co_buyer_invited", { member_id: data.id, invitee_email: email, emailed });
+  await audit(db, params.userId, account.id, "buyer.member_invited", { member_id: data.id, invitee_email: email, emailed });
   return { memberId: data.id as string, emailed };
 }
 
@@ -149,7 +150,7 @@ export async function resendCoBuyerInvite(db: Db, params: { userId: string }): P
   await db.from("account_members").update({ invite_token_hash: hashToken(token), invited_at: new Date().toISOString() }).eq("id", member.id);
   const holder = await accountHolder(db, account.id);
   const emailed = await sendInvite(db, { to: member.email, toName: member.full_name ?? "", holderName: holder.name, token });
-  await audit(db, params.userId, account.id, "buyer.co_buyer_invite_resent", { member_id: member.id, emailed });
+  await audit(db, params.userId, account.id, "buyer.member_invite_resent", { member_id: member.id, emailed });
   return { emailed };
 }
 
@@ -183,8 +184,8 @@ export async function claimCoBuyerInvite(db: Db, params: { userId: string; email
     .maybeSingle();
   if (error || !updated) throw new Error(CO_BUYER_MESSAGES.notFound);
   const holder = await accountHolder(db, m.buyer_account_id);
-  await audit(db, params.userId, m.buyer_account_id, "buyer.co_buyer_joined", { member_id: m.id });
-  await tell(db, holder.authUserId, holder.email, `${m.full_name ?? "Your co-buyer"} joined`, `${m.full_name ?? "Your co-buyer"} created their login. They now complete their own steps. Your Golden Ticket is issued once both of you have finished.`, "/buyer/dashboard", "Open your dashboard");
+  await audit(db, params.userId, m.buyer_account_id, "buyer.member_joined", { member_id: m.id });
+  await tell(db, holder.authUserId, holder.email, `${m.full_name || "The person you invited"} joined`, `${m.full_name || "The person you invited"} created their login. They now complete their own steps. Your Golden Ticket is issued once both of you have finished.`, "/buyer/dashboard", "Open your dashboard");
   return { holderName: holder.name };
 }
 
@@ -199,43 +200,11 @@ export async function removeCoBuyer(db: Db, params: { userId: string }): Promise
   if (!member) throw new Error(CO_BUYER_MESSAGES.notFound);
   if ((member.auth_user_id || !signsInSeparately(member)) && (await membersLocked(db, account))) throw new Error(LOCKED_MESSAGE);
   await db.from("account_members").update({ status: "removed", removed_at: new Date().toISOString(), invite_token_hash: null }).eq("id", member.id);
-  await audit(db, params.userId, account.id, "buyer.co_buyer_removed", { member_id: member.id });
-  if (member.auth_user_id) await tell(db, member.auth_user_id, member.email, "You were removed as a co-buyer", "You were removed as a co-buyer. You no longer have access to that account.", null, "OK");
+  await audit(db, params.userId, account.id, "buyer.member_removed", { member_id: member.id });
+  if (member.auth_user_id) await tell(db, member.auth_user_id, member.email, "You were removed from a Buyer Account", "The account holder removed you from their Buyer Account on divieight. You no longer have access to it.", null, "OK");
 }
 
-/** The shares this account holds: they belong to everyone on it. */
-async function sharesOfAccount(db: Db, accountId: string): Promise<Array<{ reservationId: string; propertyId: string; address: string }>> {
-  const { data } = await db.from("pod_reservations").select("id, property_id").eq("buyer_account_id", accountId).eq("status", "reserved");
-  const out: Array<{ reservationId: string; propertyId: string; address: string }> = [];
-  for (const r of (data ?? []) as Array<{ id: string; property_id: string }>) {
-    const { data: p } = await db.from("properties").select("address, city, state").eq("id", r.property_id).maybeSingle();
-    const prop = p as { address?: string; city?: string; state?: string } | null;
-    out.push({ reservationId: r.id, propertyId: r.property_id, address: [prop?.address, prop?.city, prop?.state].filter(Boolean).join(", ") });
-  }
-  return out;
-}
-
-/** The signed-in co-buyer's own portal (null when this login is not a co-buyer). */
-export async function coBuyerSelf(db: Db, params: { userId: string }): Promise<import("@/lib/co-buyer-members").CoBuyerSelf | null> {
-  const { data } = await db.from("account_members").select("*").eq("auth_user_id", params.userId).eq("status", "active").maybeSingle();
-  const m = data as MemberRow | null;
-  if (!m) return null;
-  const { loadMemberSteps } = await import("@/lib/account-rollup");
-  const steps = (await loadMemberSteps(db, m.buyer_account_id)).find((s) => s.memberId === m.id);
-  const holder = await accountHolder(db, m.buyer_account_id);
-  const shares = await sharesOfAccount(db, m.buyer_account_id);
-  return {
-    memberId: m.id,
-    name: m.full_name ?? "",
-    email: m.email,
-    holderName: holder.name,
-    identityDone: Boolean(steps?.idScan),
-    w9Done: Boolean(steps?.w9),
-    shares,
-  };
-}
-
-/** The few account fields the shared onboarding screens need for a co-buyer's login (never the rest of the holder's account). */
+/** The account's own fields the shared pages need (never the other person's details or documents). */
 export async function accountRowForLogin(db: Db, params: { userId: string }): Promise<AccountForPage | null> {
   const account = await accountFor(db, params.userId);
   const { data } = await db.from("buyer_accounts").select(ACCOUNT_PAGE_COLUMNS).eq("id", account.id).maybeSingle();
@@ -243,7 +212,7 @@ export async function accountRowForLogin(db: Db, params: { userId: string }): Pr
   return { ...(data as Omit<AccountForPage, "coBuyer">), coBuyer: Boolean(account.viaMemberId) };
 }
 
-/** The co-buyer's own Independent Professional Advice acknowledgment (Block 5), recorded on the server for them alone. */
+/** One person's own Independent Professional Advice acknowledgment (Block 5), recorded on the server for them alone. */
 export async function acceptAdviceNotice(db: Db, params: { userId: string; actingMemberId: string; documentHash: string; documentVersion: string; ip: string | null }): Promise<void> {
   const { requireActingMember } = await import("@/lib/account-members.server");
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
@@ -271,7 +240,9 @@ export async function adviceNoticeState(db: Db, params: { userId: string; acting
   return { accepted: ((data ?? []) as Array<{ account_member_id: string | null }>).some((d) => d.account_member_id === member.id || (!d.account_member_id && member.role === "primary")) };
 }
 
-export interface CoBuyerAction {
+const everyoneIn = (rows: unknown, ids: string[]) => ids.every((id) => ((rows ?? []) as Array<{ account_member_id: string }>).some((r) => r.account_member_id === id));
+
+export interface MemberAction {
   kind: "due_diligence" | "authorization" | "operating_agreement";
   propertyId: string;
   propertyLabel: string;
@@ -280,43 +251,44 @@ export interface CoBuyerAction {
   requestId: string | null;
 }
 
-/** What is waiting on this co-buyer personally, per share: documents to acknowledge, authorizations to answer, the Operating Agreement to sign. */
-export async function coBuyerActions(db: Db, params: { userId: string }): Promise<CoBuyerAction[]> {
-  const { data: m } = await db.from("account_members").select("*").eq("auth_user_id", params.userId).eq("status", "active").maybeSingle();
-  const me = m as MemberRow | null;
-  if (!me) return [];
-  const shares = await sharesOfAccount(db, me.buyer_account_id);
-  const propertyIds = [...new Set(shares.map((s) => s.propertyId))];
+/** What is waiting on the people this login signs for, per property: documents to acknowledge, authorizations to answer, the Operating Agreement to sign. */
+export async function actionsForLogin(db: Db, params: { userId: string }): Promise<MemberAction[]> {
+  const account = await buyerAccountByLogin<{ id: string }>(db, params.userId, "id");
+  if (!account) return [];
+  const { data: reserved } = await db.from("pod_reservations").select("property_id").eq("buyer_account_id", account.id).eq("status", "reserved");
+  const propertyIds = [...new Set(((reserved ?? []) as Array<{ property_id: string }>).map((r) => r.property_id))];
   if (propertyIds.length === 0) return [];
   const { acknowledgmentGate } = await import("@/lib/ack-gate.server");
   const { authorizationsAwaitingBuyer } = await import("@/lib/authorization.functions");
   const { AUTHORIZATION_ACTION_LABELS } = await import("@/lib/authorization");
-  const accountId = me.buyer_account_id;
+  const accountId = account.id;
   const awaiting = await authorizationsAwaitingBuyer(db as never, accountId).catch(() => []);
-  const out: CoBuyerAction[] = [];
+  const out: MemberAction[] = [];
   for (const pid of propertyIds) {
     const { data: p } = await db.from("properties").select("address, city").eq("id", pid).maybeSingle();
     const prop = p as { address?: string; city?: string } | null;
+    const onIt = (await membersForProperty<{ id: string }>(db, accountId, pid)).map((m) => m.id);
+    const mine = await actableMemberIds(db, params.userId, accountId, onIt);
     const label = [prop?.address, prop?.city].filter(Boolean).join(", ") || "Your home";
 
     // Documents this person still has to acknowledge.
     const gate = await acknowledgmentGate(db, pid, accountId);
-    const docs = new Set(gate.missing.filter((x) => x.who === "member" && (x as { memberId?: string }).memberId === me.id).map((x) => x.documentId));
+    const docs = new Set(gate.missing.filter((x) => x.who === "member" && mine.includes((x as { memberId?: string }).memberId ?? "")).map((x) => x.documentId));
     if (docs.size > 0) {
       out.push({ kind: "due_diligence", propertyId: pid, propertyLabel: label, title: `Review and acknowledge ${docs.size} due-diligence document${docs.size === 1 ? "" : "s"}`, detail: "Required before authorization requests can go ahead.", requestId: null });
     } else {
       // Authorizations this person hasn't answered yet.
       for (const a of (awaiting as Array<{ id: string; property_id: string; action_type: string; stage: string }>).filter((x) => x.property_id === pid)) {
         const table = a.stage === "commission_members" ? "authorization_commission_responses" : "authorization_responses";
-        let answered = false;
+        let answered = mine.length === 0;
         if (table === "authorization_responses") {
-          const { data: r } = await db.from(table).select("id").eq("request_id", a.id).eq("account_member_id", me.id).limit(1);
-          answered = ((r ?? []) as unknown[]).length > 0;
+          const { data: r } = await db.from(table).select("account_member_id").eq("request_id", a.id).in("account_member_id", mine);
+          answered = everyoneIn(r, mine);
         } else {
           const { data: item } = await db.from("authorization_commission_items").select("id").eq("request_id", a.id).maybeSingle();
           if (item) {
-            const { data: r } = await db.from(table).select("id").eq("item_id", (item as { id: string }).id).eq("account_member_id", me.id).limit(1);
-            answered = ((r ?? []) as unknown[]).length > 0;
+            const { data: r } = await db.from(table).select("account_member_id").eq("item_id", (item as { id: string }).id).in("account_member_id", mine);
+            answered = everyoneIn(r, mine);
           }
         }
         if (!answered) out.push({ kind: "authorization", propertyId: pid, propertyLabel: label, title: a.stage === "commission_members" ? "Authorize the commission provision" : `Authorize: ${(AUTHORIZATION_ACTION_LABELS as Record<string, string>)[a.action_type] ?? a.action_type}`, detail: null, requestId: a.id });
@@ -327,8 +299,8 @@ export async function coBuyerActions(db: Db, params: { userId: string }): Promis
     const { data: g } = await db.from("entity_genesis").select("id, final_oa_status, final_oa_hash").eq("property_id", pid).maybeSingle();
     const gg = g as { id: string; final_oa_status: string | null; final_oa_hash: string | null } | null;
     if (gg?.final_oa_status === "awaiting_signatures" && gg.final_oa_hash) {
-      const { data: sigs } = await db.from("operating_agreement_signatures").select("id").eq("entity_genesis_id", gg.id).eq("document_hash", gg.final_oa_hash).eq("account_member_id", me.id).limit(1);
-      if (((sigs ?? []) as unknown[]).length === 0) out.push({ kind: "operating_agreement", propertyId: pid, propertyLabel: label, title: "Sign the final Operating Agreement", detail: null, requestId: null });
+      const { data: sigs } = await db.from("operating_agreement_signatures").select("account_member_id").eq("entity_genesis_id", gg.id).eq("document_hash", gg.final_oa_hash).in("account_member_id", mine);
+      if (!everyoneIn(sigs, mine)) out.push({ kind: "operating_agreement", propertyId: pid, propertyLabel: label, title: "Sign the final Operating Agreement", detail: null, requestId: null });
     }
   }
   return out;

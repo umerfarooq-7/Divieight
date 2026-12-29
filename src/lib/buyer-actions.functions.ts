@@ -121,8 +121,6 @@ export async function buyerActionItems(db: Db, buyerAccountId: string): Promise<
   };
   const earnest = await obligations("earnest_money_obligations");
   const closing = await obligations("closing_funds_obligations");
-  const { data: memberRows } = await db.from("account_members").select("id").eq("buyer_account_id", buyerAccountId).eq("status", "active");
-  const memberIds = ((memberRows ?? []) as Array<{ id: string }>).map((m) => m.id);
 
   for (const pid of propertyIds) {
     const label = labelOf(pid);
@@ -196,6 +194,8 @@ export async function buyerActionItems(db: Db, buyerAccountId: string): Promise<
         .eq("entity_genesis_id", g.id)
         .eq("document_hash", g.final_oa_hash);
       const signed = new Set(((sigs ?? []) as Array<{ account_member_id: string }>).map((x) => x.account_member_id));
+      const { membersForProperty } = await import("@/lib/property-members.server");
+      const memberIds = (await membersForProperty<{ id: string }>(db, buyerAccountId, pid)).map((m) => m.id);
       const unsigned = memberIds.filter((id) => !signed.has(id)).length;
       if (unsigned > 0)
         actions.push({
@@ -240,5 +240,10 @@ export const getBuyerActionItems = createServerFn({ method: "GET" })
     const { buyerAccountByLogin } = await import("@/lib/property-members.server");
     const buyer = await buyerAccountByLogin<{ id: string }>(db, context.claims?.sub as string, "id");
     if (!buyer) return { actions: [], progress: {} };
-    return buyerActionItems(db, buyer.id);
+    const payload = await buyerActionItems(db, buyer.id);
+    // Each person signs for themselves: what only the other person still has to do is not listed as yours. Funding belongs to the account.
+    const { actionsForLogin } = await import("@/lib/co-buyer-members.server");
+    const mine = await actionsForLogin(db, { userId: context.claims?.sub as string });
+    const personal = ["due_diligence", "authorization", "operating_agreement"];
+    return { ...payload, actions: payload.actions.filter((a) => !personal.includes(a.kind) || mine.some((x) => x.kind === a.kind && x.propertyId === a.propertyId && x.requestId === a.requestId)) };
   });

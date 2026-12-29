@@ -58,13 +58,17 @@ export async function resolveSignIn(
   // A designated CPA signs in from the invitation: their portal is read-only and has no marketplace profile.
   if (metaRole === "cpa") return { to: "/cpa" };
 
-  // A co-buyer is a limited member of someone else's buyer account: they sign in here, claim the invitation once, and never get a buyer account of their own.
+  // Someone invited to a Buyer Account joins it once with the invitation, then uses the same dashboard as the account holder. They get no account of their own.
   {
     const { data: asMember } = await (supabase as any).from("account_members").select("id").eq("auth_user_id", user.id).eq("status", "active").maybeSingle();
     if (asMember || metaRole === "co_buyer") {
       if (!asMember) {
         const token = takeInviteToken();
-        if (token) {
+        if (!token) {
+          await supabase.auth.signOut();
+          return { error: "This login isn't on a Buyer Account. Open the link in your invitation email, or ask the account holder to send you a new one." };
+        }
+        {
           try {
             const { claimCoBuyerInviteFn } = await import("@/lib/co-buyer-members.functions");
             await claimCoBuyerInviteFn({ data: { token } });
@@ -74,7 +78,7 @@ export async function resolveSignIn(
           }
         }
       }
-      return { to: "/buyer/co/dashboard" };
+      return { to: asMember ? "/buyer/dashboard" : "/buyer/onboarding/identity" };
     }
   }
   const effectiveRole: AccountRole | null =

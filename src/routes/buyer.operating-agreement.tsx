@@ -65,7 +65,7 @@ function Agreement({ a }: { a: BuyerOaView }) {
   const qc = useQueryClient();
   const sign = useServerFn(signMyOperatingAgreement);
   const [scrolledEnd, setScrolledEnd] = useState(false);
-  // Only the people this login signs for: a co-buyer signs from their own login.
+  // Only the people this login signs for: a person with their own login signs from it.
   const pending = a.members.filter((m) => !m.signedAt && a.actableMemberIds.includes(m.id));
   const others = a.members.filter((m) => !m.signedAt && !a.actableMemberIds.includes(m.id));
   const [memberId, setMemberId] = useState(pending[0]?.id ?? "");

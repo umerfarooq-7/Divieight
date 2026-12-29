@@ -36,7 +36,7 @@ describe("adding the second member", () => {
     const { id } = await add({ phone: "555-0100" });
     expect(members(B3).find((m) => m.id === id)).toMatchObject({ role: "member", status: "active", full_name: "Eve Three", email: "eve@test.local", phone: "555-0100" });
     expect(db().table("buyer_accounts")).toHaveLength(3);
-    expect(db().audits("buyer.co_buyer_invited")[0]!.metadata).toMatchObject({ member_id: id });
+    expect(db().audits("buyer.member_invited")[0]!.metadata).toMatchObject({ member_id: id });
   });
 
   it("a second person can still join once the fee is paid, and nothing more is charged", async () => {
