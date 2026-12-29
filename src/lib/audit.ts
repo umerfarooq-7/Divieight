@@ -63,7 +63,7 @@ export type AuditAction =
   | "broker.link_requested"
   | "broker.link_request_accepted"
   | "broker.link_request_rejected"
-  | "broker.banking_saved"
+  | "broker.banking_saved" // no longer written: kept for the entries already in the log
   | "broker.onboarding_completed"
   | "agent.attribution_token_created"
   | "agent.attribution_token_clicked"

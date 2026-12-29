@@ -1,9 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { BadgeCheck, Banknote, Building2, FileText, UserPlus, Users } from "lucide-react";
+import { BadgeCheck, Building2, FileText, UserPlus, Users } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
-import { getBrokerProfile, type BrokerRow } from "@/lib/broker";
+import { brokerStatusLabel, getBrokerProfile, type BrokerRow } from "@/lib/broker";
 import { CredentialStepper } from "@/components/credentialing/CredentialStepper";
 import { AgentBrokerLapsedBanner } from "@/components/AgentBrokerLapsedBanner";
 import { TaxFormGateBanner } from "@/components/TaxFormGateBanner";
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/broker/dashboard")({
       { title: "Broker dashboard — divieight" },
       {
         name: "description",
-        content: "Broker of Record overview: credentials, supervised agents, banking and tax.",
+        content: "Broker of Record overview: credentials, supervised agents and tax form.",
       },
       { property: "og:title", content: "Broker dashboard — divieight" },
       {
@@ -130,20 +130,14 @@ function BrokerDashboard() {
     <div className="space-y-8">
       {broker && !taxOk ? <TaxFormGateBanner /> : null}
 
-      {broker && (!taxOk || !broker.license_verified || !broker.bank_account_last4) ? (
+      {broker && (!taxOk || !broker.license_verified) ? (
         <section className="rounded-xl border border-border bg-card p-5">
           <h2 className="text-sm font-semibold text-foreground">Needs your attention</h2>
           <ul className="mt-2 space-y-1 text-sm">
             {!taxOk ? (
               <li>
-                Tax form {taxKnown && taxQ.data?.state === "expired" ? "expired" : taxKnown && taxQ.data?.state === "rejected" ? "rejected" : "missing"}: payouts are blocked.{" "}
+                Tax form {taxKnown && taxQ.data?.state === "expired" ? "expired" : taxKnown && taxQ.data?.state === "rejected" ? "rejected" : "missing"}: the title company can't pay your brokerage's commission until it is valid.{" "}
                 <Link to="/broker/tax-form" className="font-medium text-primary underline">Complete tax form</Link>
-              </li>
-            ) : null}
-            {!broker.bank_account_last4 ? (
-              <li>
-                No payout account.{" "}
-                <Link to="/broker/onboarding/banking" className="font-medium text-primary underline">Add payout account</Link>
               </li>
             ) : null}
             {!broker.license_verified ? (
@@ -177,7 +171,7 @@ function BrokerDashboard() {
 
       {!isActive ? <CredentialStepper entityType="broker" current={4} /> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3">
         <Card
           icon={BadgeCheck}
           label="License"
@@ -187,15 +181,7 @@ function BrokerDashboard() {
         <Card
           icon={Building2}
           label="Status"
-          value={broker?.onboarding_status ?? "—"}
-        />
-        <Card
-          icon={Banknote}
-          label="Payout account"
-          value={
-            broker?.bank_account_last4 ? `•••• ${broker.bank_account_last4}` : "Not provided"
-          }
-          action={broker?.bank_account_last4 ? undefined : { to: "/broker/onboarding/banking", label: "Add payout account" }}
+          value={brokerStatusLabel(broker?.onboarding_status)}
         />
         <Card
           icon={FileText}
@@ -203,7 +189,7 @@ function BrokerDashboard() {
           value={
             taxOk
               ? (taxQ.data?.formType ?? broker?.w9_or_w8_type ?? "On file")
-              : "Payout blocked"
+              : "Needed before closing"
           }
           action={taxOk ? undefined : { to: "/broker/tax-form", label: "Complete tax form" }}
         />
@@ -320,7 +306,7 @@ function Card({
   icon: typeof Users;
   label: string;
   value: string;
-  action?: { to: "/broker/tax-form" | "/broker/onboarding/banking" | "/broker/onboarding/license-check"; label: string };
+  action?: { to: "/broker/tax-form" | "/broker/onboarding/license-check"; label: string };
 }) {
   return (
     <div className="rounded-xl border border-border bg-card p-5">

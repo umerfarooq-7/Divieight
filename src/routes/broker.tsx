@@ -13,7 +13,7 @@ export const Route = createFileRoute("/broker")({
       {
         name: "description",
         content:
-          "The divieight Broker of Record portal for brokerage credentialing, banking and tax details.",
+          "The divieight Broker of Record portal for brokerage credentialing and tax form.",
       },
       { property: "og:title", content: "Broker of Record Portal — divieight" },
       {

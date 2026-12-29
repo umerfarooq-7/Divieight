@@ -30,7 +30,7 @@ function AdminSettlement() {
         The Source of Truth is the Commission Disbursement Authorization (CDA) sent to title/escrow: the final buyer-side
         commission per share — {REFERRAL_SPLIT_PERCENT}% referral split where a NAR referral applies, a{" "}
         {HEAVY_LIFTER_PREMIUM_PERCENT}% Heavy Lifter Premium carved out of each other agent's portion — payable broker-to-broker.
-        It is an instruction only: divieight never holds or disburses commission funds.
+        It is an instruction only: the title or escrow company pays at closing. divieight never holds or pays commission.
       </p>
       <div className="mt-6 space-y-5">
         {isLoading ? (

@@ -62,7 +62,7 @@ function AdminTaxPage() {
     <div className="space-y-5">
       <h1 className="font-display text-2xl font-semibold text-foreground">Tax forms and data</h1>
       <p className="max-w-3xl text-sm text-muted-foreground">
-        No payout is released to a Broker of Record without a valid W-9 (or W-8BEN / W-8BEN-E for a non-US broker). Influencers are paid directly, never through a Broker of Record. Every read of a TIN or a tax form is logged. divieight records and exports the data; it does not file with the IRS.
+        The title company can't pay a Broker of Record's commission without a valid W-9 (or W-8BEN / W-8BEN-E for a non-US broker). Influencers are paid directly, never through a Broker of Record. Every read of a TIN or a tax form is logged. divieight records and exports the data; it does not file with the IRS.
       </p>
       <nav className="flex flex-wrap gap-2" aria-label="Sections">
         {TABS.map(([id, label]) => (

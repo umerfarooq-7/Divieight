@@ -196,6 +196,7 @@ import { Route as BrokerOnboardingBankingRouteImport } from './routes/broker.onb
 import { Route as BrokerOnboardingComplianceRouteImport } from './routes/broker.onboarding.compliance'
 import { Route as BrokerOnboardingInsuranceRouteImport } from './routes/broker.onboarding.insurance'
 import { Route as BrokerOnboardingLicenseCheckRouteImport } from './routes/broker.onboarding.license-check'
+import { Route as BrokerOnboardingTaxFormRouteImport } from './routes/broker.onboarding.tax-form'
 import { Route as BuyerAuthorizationsIndexRouteImport } from './routes/buyer.authorizations.index'
 import { Route as BuyerAuthorizationsIdRouteImport } from './routes/buyer.authorizations.$id'
 import { Route as BuyerCoBuyerJoinRouteImport } from './routes/buyer.co-buyer.join'
@@ -1222,6 +1223,11 @@ const BrokerOnboardingLicenseCheckRoute =
     path: '/onboarding/license-check',
     getParentRoute: () => BrokerRoute,
   } as any)
+const BrokerOnboardingTaxFormRoute = BrokerOnboardingTaxFormRouteImport.update({
+  id: '/onboarding/tax-form',
+  path: '/onboarding/tax-form',
+  getParentRoute: () => BrokerRoute,
+} as any)
 const BuyerAuthorizationsIndexRoute =
   BuyerAuthorizationsIndexRouteImport.update({
     id: '/',
@@ -1709,6 +1715,7 @@ export interface FileRoutesByFullPath {
   '/broker/onboarding/compliance': typeof BrokerOnboardingComplianceRoute
   '/broker/onboarding/insurance': typeof BrokerOnboardingInsuranceRoute
   '/broker/onboarding/license-check': typeof BrokerOnboardingLicenseCheckRoute
+  '/broker/onboarding/tax-form': typeof BrokerOnboardingTaxFormRoute
   '/buyer/authorizations/$id': typeof BuyerAuthorizationsIdRoute
   '/buyer/co-buyer/join': typeof BuyerCoBuyerJoinRoute
   '/buyer/co/dashboard': typeof BuyerCoDashboardRoute
@@ -1945,6 +1952,7 @@ export interface FileRoutesByTo {
   '/broker/onboarding/compliance': typeof BrokerOnboardingComplianceRoute
   '/broker/onboarding/insurance': typeof BrokerOnboardingInsuranceRoute
   '/broker/onboarding/license-check': typeof BrokerOnboardingLicenseCheckRoute
+  '/broker/onboarding/tax-form': typeof BrokerOnboardingTaxFormRoute
   '/buyer/authorizations/$id': typeof BuyerAuthorizationsIdRoute
   '/buyer/co-buyer/join': typeof BuyerCoBuyerJoinRoute
   '/buyer/co/dashboard': typeof BuyerCoDashboardRoute
@@ -2189,6 +2197,7 @@ export interface FileRoutesById {
   '/broker/onboarding/compliance': typeof BrokerOnboardingComplianceRoute
   '/broker/onboarding/insurance': typeof BrokerOnboardingInsuranceRoute
   '/broker/onboarding/license-check': typeof BrokerOnboardingLicenseCheckRoute
+  '/broker/onboarding/tax-form': typeof BrokerOnboardingTaxFormRoute
   '/buyer/authorizations/$id': typeof BuyerAuthorizationsIdRoute
   '/buyer/co-buyer/join': typeof BuyerCoBuyerJoinRoute
   '/buyer/co/dashboard': typeof BuyerCoDashboardRoute
@@ -2434,6 +2443,7 @@ export interface FileRouteTypes {
     | '/broker/onboarding/compliance'
     | '/broker/onboarding/insurance'
     | '/broker/onboarding/license-check'
+    | '/broker/onboarding/tax-form'
     | '/buyer/authorizations/$id'
     | '/buyer/co-buyer/join'
     | '/buyer/co/dashboard'
@@ -2670,6 +2680,7 @@ export interface FileRouteTypes {
     | '/broker/onboarding/compliance'
     | '/broker/onboarding/insurance'
     | '/broker/onboarding/license-check'
+    | '/broker/onboarding/tax-form'
     | '/buyer/authorizations/$id'
     | '/buyer/co-buyer/join'
     | '/buyer/co/dashboard'
@@ -2913,6 +2924,7 @@ export interface FileRouteTypes {
     | '/broker/onboarding/compliance'
     | '/broker/onboarding/insurance'
     | '/broker/onboarding/license-check'
+    | '/broker/onboarding/tax-form'
     | '/buyer/authorizations/$id'
     | '/buyer/co-buyer/join'
     | '/buyer/co/dashboard'
@@ -4424,6 +4436,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BrokerOnboardingLicenseCheckRouteImport
       parentRoute: typeof BrokerRoute
     }
+    '/broker/onboarding/tax-form': {
+      id: '/broker/onboarding/tax-form'
+      path: '/onboarding/tax-form'
+      fullPath: '/broker/onboarding/tax-form'
+      preLoaderRoute: typeof BrokerOnboardingTaxFormRouteImport
+      parentRoute: typeof BrokerRoute
+    }
     '/buyer/authorizations/': {
       id: '/buyer/authorizations/'
       path: '/'
@@ -5031,6 +5050,7 @@ interface BrokerRouteChildren {
   BrokerOnboardingComplianceRoute: typeof BrokerOnboardingComplianceRoute
   BrokerOnboardingInsuranceRoute: typeof BrokerOnboardingInsuranceRoute
   BrokerOnboardingLicenseCheckRoute: typeof BrokerOnboardingLicenseCheckRoute
+  BrokerOnboardingTaxFormRoute: typeof BrokerOnboardingTaxFormRoute
 }
 
 const BrokerRouteChildren: BrokerRouteChildren = {
@@ -5044,6 +5064,7 @@ const BrokerRouteChildren: BrokerRouteChildren = {
   BrokerOnboardingComplianceRoute: BrokerOnboardingComplianceRoute,
   BrokerOnboardingInsuranceRoute: BrokerOnboardingInsuranceRoute,
   BrokerOnboardingLicenseCheckRoute: BrokerOnboardingLicenseCheckRoute,
+  BrokerOnboardingTaxFormRoute: BrokerOnboardingTaxFormRoute,
 }
 
 const BrokerRouteWithChildren =

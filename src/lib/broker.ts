@@ -3,11 +3,11 @@ import { uploadProblem } from "@/lib/upload-rules";
 import type { CredentialEntity } from "@/lib/credentialing";
 
 /**
- * Broker of Record profiles, banking details and agent invitations.
+ * Broker of Record profiles, tax form copies and agent invitations.
  *
  * Money-flow scope: a broker only receives real-estate commission paid at
  * closing by the title/escrow company from sale proceeds. The Platform never
- * pays brokers — no bounty, marketing or referral fee exists in this system.
+ * pays brokers and holds no bank details of theirs — no bounty, marketing or referral fee exists in this system.
  */
 
 const db = supabase as unknown as { from: (table: string) => any };
@@ -26,10 +26,6 @@ export interface BrokerRow extends CredentialEntity {
   contact_name: string | null;
   email: string | null;
   phone: string | null;
-  bank_account_last4: string | null;
-  bank_routing_last4: string | null;
-  bank_account_holder: string | null;
-  bank_details_saved_at: string | null;
   w9_or_w8_url: string | null;
   w9_or_w8_type: TaxFormType | null;
   w9_or_w8_uploaded_at: string | null;
@@ -39,10 +35,17 @@ export interface BrokerRow extends CredentialEntity {
   created_at: string;
 }
 
+/**
+ * Every column the app reads. Listed one by one because the database lets nobody read the old bank columns
+ * (remove-broker-bank-details.sql): asking for "*" would be refused.
+ */
+export const BROKER_COLUMNS =
+  "id, auth_user_id, brokerage_name, contact_name, email, phone, license_number, license_state, license_verified, license_verified_at, arello_pending_since, onboarding_status, eo_insurance_url, eo_broker_affirmed, eo_expires_at, nar_cert_signed_at, nar_cert_expires_at, nar_cert_lapsed, w9_or_w8_url, w9_or_w8_type, w9_or_w8_uploaded_at, tax_form_verified, tax_form_verified_at, invited_by_agent_id, created_at";
+
 export async function getBrokerProfile(userId: string): Promise<BrokerRow | null> {
   const { data, error } = await db
     .from("brokers")
-    .select("*")
+    .select(BROKER_COLUMNS)
     .eq("auth_user_id", userId)
     .maybeSingle();
   if (error) return null;
@@ -53,7 +56,7 @@ export async function getBrokerProfile(userId: string): Promise<BrokerRow | null
 export async function getBrokerById(brokerId: string): Promise<BrokerRow | null> {
   const { data, error } = await db
     .from("brokers")
-    .select("*")
+    .select(BROKER_COLUMNS)
     .eq("id", brokerId)
     .maybeSingle();
   if (error) return null;
@@ -65,7 +68,7 @@ export async function getBrokerById(brokerId: string): Promise<BrokerRow | null>
 export async function searchBrokers(term: string): Promise<BrokerRow[]> {
   let query = db
     .from("brokers")
-    .select("*")
+    .select(BROKER_COLUMNS)
     .order("brokerage_name", { ascending: true })
     .limit(20);
   if (term.trim()) query = query.ilike("brokerage_name", `%${term.trim()}%`);
@@ -105,7 +108,7 @@ export async function createBrokerProfile(input: CreateBrokerInput): Promise<{
       onboarding_status: "arello_pending",
       invited_by_agent_id: input.invitedByAgentId ?? null,
     })
-    .select("*")
+    .select(BROKER_COLUMNS)
     .maybeSingle();
 
   if (error) return { error: error.message };
@@ -123,23 +126,33 @@ export function brokerRedirect(onboardingStatus: string): string {
     case "compliance_pending":
     case "fincen_pending":
       return "/broker/onboarding/compliance";
-    case "banking_pending":
-      return "/broker/onboarding/banking";
+    case "tax_form_pending":
+    case "banking_pending": // the same step's name before bank details were removed
+      return "/broker/onboarding/tax-form";
     default:
       return "/broker/dashboard";
   }
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  not_started: "Not started",
+  arello_pending: "License check pending",
+  arello_pending_retry: "License check pending",
+  insurance_pending: "Insurance pending",
+  compliance_pending: "Acknowledgments pending",
+  fincen_pending: "Acknowledgments pending",
+  tax_form_pending: "Tax form pending",
+  banking_pending: "Tax form pending",
+  active: "Active",
+};
+/** An onboarding status in words. */
+export const brokerStatusLabel = (status: string | null | undefined): string => (status ? (STATUS_LABELS[status] ?? status.replace(/_/g, " ")) : "—");
+
 /* ------------------------------------------------------------------ */
-/* Banking + tax forms                                                 */
+/* Tax form copies                                                     */
 /* ------------------------------------------------------------------ */
 
 export const BROKER_DOCS_BUCKET = "agent-documents";
-
-export function last4(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  return digits.slice(-4);
-}
 
 export async function uploadTaxForm(
   authUserId: string,
@@ -156,53 +169,10 @@ export async function uploadTaxForm(
   return { path };
 }
 
-/** Keeps the broker's own signed form (the uploaded copy) with their record. The payout gate reads the validated form, not this. */
+/** Keeps the broker's own signed form (the uploaded copy) with their record. The payment gate reads the validated form, not this. */
 export async function saveTaxFormCopy(brokerId: string, formType: TaxFormType, path: string): Promise<{ error?: string }> {
   const { error } = await db.from("brokers").update({ w9_or_w8_type: formType, w9_or_w8_url: path, w9_or_w8_uploaded_at: new Date().toISOString() }).eq("id", brokerId);
   return error ? { error: error.message } : {};
-}
-
-export interface BankingSubmission {
-  brokerId: string;
-  accountHolder: string;
-  routingNumber: string;
-  accountNumber: string;
-  taxFormType: TaxFormType;
-  taxFormPath?: string | null;
-}
-
-/**
- * Persist banking + tax details.
- *
- * TODO: route through a proper secrets/PCI-safe storage solution before
- * production, do not store raw account numbers in a plain database column in
- * production. Only the last 4 digits are persisted here; the full routing and
- * account numbers must be exchanged for a vault token that is written to
- * `bank_account_secure_ref`.
- */
-export async function submitBankingDetails(
-  input: BankingSubmission,
-): Promise<{ error?: string }> {
-  const now = new Date().toISOString();
-  const patch: Record<string, unknown> = {
-    bank_account_holder: input.accountHolder,
-    bank_routing_last4: last4(input.routingNumber),
-    bank_account_last4: last4(input.accountNumber),
-    // Placeholder secure field — replace with the vault/tokenisation reference.
-    bank_account_secure_ref: `pending_vault_token:${input.brokerId}`,
-    bank_details_saved_at: now,
-    w9_or_w8_type: input.taxFormType,
-  };
-  if (input.taxFormPath) {
-    // A document upload is a copy for the file. It no longer clears anything: the payout gate reads the validated tax form
-    // (broker_tax_forms), submitted on the tax-form page, and the database keeps the old flag in step with it.
-    patch.w9_or_w8_url = input.taxFormPath;
-    patch.w9_or_w8_uploaded_at = now;
-  }
-
-  const { error } = await db.from("brokers").update(patch).eq("id", input.brokerId);
-  if (error) return { error: error.message };
-  return {};
 }
 
 /**

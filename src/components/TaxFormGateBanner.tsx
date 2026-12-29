@@ -14,7 +14,7 @@ export function TaxFormGateBanner() {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-destructive">{TAX_FORM_GATE_MESSAGE}</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Commission disbursement at closing is blocked for this brokerage until a completed
+          The title or escrow company pays commission at closing. This brokerage can't be paid until a completed
           W-9 (US) or W-8BEN / W-8BEN-E (non-US) is submitted and valid. A W-8 expires, so it is blocked again when it lapses.
         </p>
         <Link

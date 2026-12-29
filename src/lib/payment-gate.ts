@@ -4,7 +4,7 @@ import { BROKER_TAX_FORM_LINK, gateMessage, gateStateFromForms, type GateCode, t
 /**
  * W-9/W-8 payment gate: Broker of Record level. A HARD gate, not a warning.
  *
- * No payout of any kind is released to a Broker of Record (a commission, a Heavy Lifter Premium, anything) until a VALID tax form is on file: a W-9 for a
+ * No commission instruction for a Broker of Record (a commission, a Heavy Lifter Premium, anything) goes to the title company until a VALID tax form is on file: a W-9 for a
  * US person or entity, a W-8BEN for a non-US individual, a W-8BEN-E for a non-US entity. A W-8 lapses; an expired, rejected or missing form blocks.
  * The Disbursement Check and the Settlement steps both ask this one function.
  *
@@ -22,7 +22,7 @@ export interface PaymentGateResult {
   link?: string;
 }
 
-export const TAX_FORM_GATE_MESSAGE = "No commission payout will be released until your W-9/W-8 is on file";
+export const TAX_FORM_GATE_MESSAGE = "A valid tax form is needed before the title company can pay your brokerage's commission.";
 
 /** Detailed gate check: use when the caller wants to surface a reason. */
 export async function checkCommissionPaymentGate(

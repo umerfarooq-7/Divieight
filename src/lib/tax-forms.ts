@@ -1,6 +1,6 @@
 /**
  * Tax forms (shared and pure): which form a Broker of Record must have, when a W-8 lapses, how a TIN is checked, and where a broker stands for the
- * payout gate. The database (tax-forms.sql) enforces the same rules; nothing here touches a TIN beyond checking its shape.
+ * payment gate. The database (tax-forms.sql) enforces the same rules; nothing here touches a TIN beyond checking its shape.
  */
 export const TAX_FORM_TYPES = ["W-9", "W-8BEN", "W-8BEN-E"] as const;
 export type TaxFormType = (typeof TAX_FORM_TYPES)[number];
@@ -76,11 +76,11 @@ export function gateStateFromForms(forms: FormRow[], today: string): GateState {
   return { allowed: false, state: "missing", code: "tax_form_missing", formType: null, expiry: null };
 }
 
-/** The message shown where a payout is refused. */
+/** The message shown where a commission payment is refused. */
 export function gateMessage(code: GateCode, expiry?: string | null): string {
-  if (code === "tax_form_expired") return `Tax form expired${expiry ? ` on ${expiry}` : ""}: the Broker of Record must submit a new one before any payout is released.`;
-  if (code === "tax_form_rejected") return "Tax form rejected: the Broker of Record must submit a corrected one before any payout is released.";
-  return `${TAX_FORM_MISSING_REASON}: no payout is released to a Broker of Record until a valid W-9 (or W-8BEN / W-8BEN-E for a non-US broker) is on file.`;
+  if (code === "tax_form_expired") return `Tax form expired${expiry ? ` on ${expiry}` : ""}: the Broker of Record must submit a new one before the title company can pay its commission.`;
+  if (code === "tax_form_rejected") return "Tax form rejected: the Broker of Record must submit a corrected one before the title company can pay its commission.";
+  return `${TAX_FORM_MISSING_REASON}: the title company can't pay a Broker of Record's commission until a valid W-9 (or W-8BEN / W-8BEN-E for a non-US broker) is on file.`;
 }
 
 // ---------------------------------------------------------------------------------------------------------

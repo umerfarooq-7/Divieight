@@ -135,7 +135,7 @@ export async function brokerTaxFormStatus(db: Db, p: { userId: string; today?: s
   };
 }
 
-/** The Manager's list: every Broker of Record and where they stand for payouts. No PII. */
+/** The Manager's list: every Broker of Record and where they stand for commission. No PII. */
 export async function adminBrokerForms(db: Db, p: { userId: string; today?: string }) {
   await requireManager(db, p.userId);
   const { data: brokers } = await db.from("brokers").select("id, brokerage_name");
@@ -472,7 +472,7 @@ export async function runTaxFormSweep(db: Db, p: { now?: Date } = {}) {
     if (!b?.auth_user_id) continue;
     const r = await deliver(db as never, { authUserId: b.auth_user_id as string, email: (b.email ?? null) as string | null }, {
       subject: "Your tax form has expired",
-      message: `Your ${f.form_type} expired on ${String(f.expiry_date).slice(0, 10)}. No payout can be released to your brokerage until you submit a new one. It takes a few minutes.`,
+      message: `Your ${f.form_type} expired on ${String(f.expiry_date).slice(0, 10)}. The title company can't pay your brokerage's commission until you submit a new one. It takes a few minutes.`,
       link: "/broker/tax-form",
       type: "tax_form_expired",
       dedupeKey: `tax_form_expired:${f.id}`,

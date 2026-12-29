@@ -48,11 +48,11 @@ export const ENTITY_CONFIG: Record<EntityType, EntityConfig> = {
     ackTable: "broker_acknowledgments",
     ackForeignKey: "broker_id",
     basePath: "/broker/onboarding",
-    steps: ["License", "Insurance/Cert", "FinCEN/Ethics", "Banking & Tax", "Complete"],
+    steps: ["License", "Insurance/Cert", "FinCEN/Ethics", "Tax Form", "Complete"],
     next: {
       afterLicense: "insurance_pending",
       afterInsurance: "compliance_pending",
-      afterCompliance: "banking_pending",
+      afterCompliance: "tax_form_pending",
     },
     label: "Broker of Record",
   },

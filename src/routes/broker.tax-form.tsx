@@ -12,7 +12,7 @@ export const Route = createFileRoute("/broker/tax-form")({
   head: () => ({
     meta: [
       { title: "Tax form — divieight Broker of Record" },
-      { name: "description", content: "Submit your W-9 or W-8 so payouts to your brokerage can be released." },
+      { name: "description", content: "Submit your W-9 or W-8 so the title company can pay your brokerage's commission at closing." },
       { property: "og:title", content: "Tax form — divieight" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -22,9 +22,9 @@ export const Route = createFileRoute("/broker/tax-form")({
 });
 
 const STATE_TEXT: Record<string, string> = {
-  valid: "Valid. Payouts to your brokerage can be released.",
-  missing: "Tax form missing. No payout is released to your brokerage until you submit one.",
-  expired: "Your tax form has expired. No payout is released until you submit a new one.",
+  valid: "Valid. The title company can pay your brokerage's commission at closing.",
+  missing: "Tax form missing. A valid tax form is needed before the title company can pay your brokerage's commission.",
+  expired: "Your tax form has expired. A valid tax form is needed before the title company can pay your brokerage's commission.",
   rejected: "Your tax form was rejected. Submit a corrected one.",
 };
 
@@ -77,7 +77,7 @@ function BrokerTaxFormPage() {
       <header className="space-y-2">
         <h1 className="font-display text-3xl font-semibold">Tax form</h1>
         <p className="text-sm text-muted-foreground">
-          No payout of any kind is released to a Broker of Record until a valid tax form is on file: a W-9 for a US person or entity, a W-8BEN for a non-US individual, a W-8BEN-E for a non-US entity. Your tax ID is encrypted when you save it. divieight keeps only the last four characters in the clear.
+          A valid tax form is needed before the title or escrow company can pay a brokerage's commission at closing: a W-9 for a US person or entity, a W-8BEN for a non-US individual, a W-8BEN-E for a non-US entity. Your tax ID is encrypted when you save it. divieight keeps only the last four characters in the clear.
         </p>
       </header>
       {q.data ? (

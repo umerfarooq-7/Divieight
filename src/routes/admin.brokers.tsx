@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { when } from "@/lib/admin";
+import { brokerStatusLabel } from "@/lib/broker";
 
 export const Route = createFileRoute("/admin/brokers")({
   component: AdminBrokers,
@@ -58,7 +59,7 @@ function AdminBrokers() {
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             W-9/W-8 status per Broker of Record. {blockedCount} brokerage
-            {blockedCount === 1 ? "" : "s"} currently blocking commission payout.
+            {blockedCount === 1 ? "" : "s"} can't be paid commission yet because a valid tax form is missing. The title or escrow company pays commission at closing.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -69,7 +70,7 @@ function AdminBrokers() {
               onChange={(e) => setOnlyBlocked(e.target.checked)}
               className="h-4 w-4 rounded border-input"
             />
-            Blocking payouts only
+            Tax form missing only
           </label>
           <input
             type="search"
@@ -90,7 +91,7 @@ function AdminBrokers() {
                 <th className="px-4 py-3 text-left font-medium">Onboarding</th>
                 <th className="px-4 py-3 text-left font-medium">Tax form</th>
                 <th className="px-4 py-3 text-left font-medium">Uploaded</th>
-                <th className="px-4 py-3 text-left font-medium">Payout gate</th>
+                <th className="px-4 py-3 text-left font-medium">Commission at closing</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -117,7 +118,7 @@ function AdminBrokers() {
                         {r.contact_name ?? "—"} · {r.email ?? "—"}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{r.onboarding_status}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{brokerStatusLabel(r.onboarding_status)}</td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {r.w9_or_w8_type ?? "Not provided"}
                     </td>

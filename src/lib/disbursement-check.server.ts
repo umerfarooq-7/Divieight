@@ -15,7 +15,7 @@ type Db = { from: (t: string) => any };
 export type TitleSource = "webhook" | "manual_entry";
 
 export interface CheckLine {
-  /** The payee's tax-form state: a payout is refused to a Broker of Record with no valid form. */
+  /** The payee's tax-form state: a commission payment is refused for a Broker of Record with no valid form. */
   taxForm?: { ok: boolean; code?: string; reason?: string; link?: string };
   brokerId: string;
   brokerage: string;

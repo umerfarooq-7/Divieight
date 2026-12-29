@@ -57,8 +57,8 @@ function BrokerCompliancePage() {
       <ComplianceAckForm
         entityType="broker"
         entity={broker}
-        submitLabel="Continue to banking & tax"
-        onDone={() => navigate({ to: "/broker/onboarding/banking" })}
+        submitLabel="Continue to tax form"
+        onDone={() => navigate({ to: "/broker/onboarding/tax-form" })}
       />
     </div>
   );
