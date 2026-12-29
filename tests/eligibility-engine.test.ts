@@ -25,12 +25,12 @@ import { evaluateGoldenTicket } from "@/lib/golden-ticket";
 import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
 import { listMyTetheredBuyers } from "@/lib/agent-leads.functions";
-import { setSanctionsAdapterForTesting } from "@/lib/sanctions-adapters";
+import { setIdentityProviderForTesting } from "@/lib/identity-provider";
 
 const yes: DeclarationAnswers = { q1: "yes", q2: "yes", q3: "yes", q4: "yes", q5: "yes", q6: "yes" };
 const clean: Screening = { identityComplete: true, liveness: "passed", sanctions: "clear", declarationFoundUntrue: false, disposition: null, appliedAt: "2026-11-01" };
 
-afterEach(() => setSanctionsAdapterForTesting(null));
+afterEach(() => setIdentityProviderForTesting("screening", null));
 
 // ---------------------------------------------------------------------------
 // The pure function
@@ -319,7 +319,7 @@ describe("sanctions", () => {
     member(IDS.b1m1).full_name = "Sanctions Test Person";
     const r = await declare(IDS.b1m1);
     expect(r.result).toBeNull();
-    expect(r.reasonCodes).toEqual(["sanctions_possible_match"]);
+    expect(r.reasonCodes).toEqual(["confirming_details"]); // the buyer's browser is never told why
     expect(account(IDS.b1).onboarding_status).toBe("verification_pending");
     expect(db().audits("buyer.verification_requested")[0]!.metadata).toMatchObject({ reason: "sanctions_possible_match", question: "Are you the person the list names?" });
     admin();
@@ -342,7 +342,7 @@ describe("sanctions", () => {
   it("each member is screened once, by the vendor behind the adapter", async () => {
     seed();
     let calls = 0;
-    setSanctionsAdapterForTesting({ provider: "acme", screen: async () => (calls++, { status: "clear", listName: null, matchedName: null }) });
+    setIdentityProviderForTesting("screening", { provider: "acme", screen: async () => (calls++, { status: "clear", listName: null, matchedName: null }) });
     const first = await declare(IDS.b1m1);
     await declare(IDS.b1m1, yes, { supersedesId: first.id });
     expect(calls).toBe(1);

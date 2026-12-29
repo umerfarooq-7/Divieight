@@ -175,6 +175,7 @@ import { Route as ApiPublicEoExpirySweepRouteImport } from './routes/api.public.
 import { Route as ApiPublicFounderRefreshRouteImport } from './routes/api.public.founder-refresh'
 import { Route as ApiPublicHeldReminderSweepRouteImport } from './routes/api.public.held-reminder-sweep'
 import { Route as ApiPublicHlaSweepRouteImport } from './routes/api.public.hla-sweep'
+import { Route as ApiPublicIdentityScreeningSweepRouteImport } from './routes/api.public.identity-screening-sweep'
 import { Route as ApiPublicInsuranceSweepRouteImport } from './routes/api.public.insurance-sweep'
 import { Route as ApiPublicKyoRetentionSweepRouteImport } from './routes/api.public.kyo-retention-sweep'
 import { Route as ApiPublicListingApprovalEscalationRouteImport } from './routes/api.public.listing-approval-escalation'
@@ -1103,6 +1104,12 @@ const ApiPublicHlaSweepRoute = ApiPublicHlaSweepRouteImport.update({
   path: '/api/public/hla-sweep',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicIdentityScreeningSweepRoute =
+  ApiPublicIdentityScreeningSweepRouteImport.update({
+    id: '/api/public/identity-screening-sweep',
+    path: '/api/public/identity-screening-sweep',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicInsuranceSweepRoute = ApiPublicInsuranceSweepRouteImport.update({
   id: '/api/public/insurance-sweep',
   path: '/api/public/insurance-sweep',
@@ -1681,6 +1688,7 @@ export interface FileRoutesByFullPath {
   '/api/public/founder-refresh': typeof ApiPublicFounderRefreshRoute
   '/api/public/held-reminder-sweep': typeof ApiPublicHeldReminderSweepRoute
   '/api/public/hla-sweep': typeof ApiPublicHlaSweepRoute
+  '/api/public/identity-screening-sweep': typeof ApiPublicIdentityScreeningSweepRoute
   '/api/public/insurance-sweep': typeof ApiPublicInsuranceSweepRoute
   '/api/public/kyo-retention-sweep': typeof ApiPublicKyoRetentionSweepRoute
   '/api/public/listing-approval-escalation': typeof ApiPublicListingApprovalEscalationRoute
@@ -1916,6 +1924,7 @@ export interface FileRoutesByTo {
   '/api/public/founder-refresh': typeof ApiPublicFounderRefreshRoute
   '/api/public/held-reminder-sweep': typeof ApiPublicHeldReminderSweepRoute
   '/api/public/hla-sweep': typeof ApiPublicHlaSweepRoute
+  '/api/public/identity-screening-sweep': typeof ApiPublicIdentityScreeningSweepRoute
   '/api/public/insurance-sweep': typeof ApiPublicInsuranceSweepRoute
   '/api/public/kyo-retention-sweep': typeof ApiPublicKyoRetentionSweepRoute
   '/api/public/listing-approval-escalation': typeof ApiPublicListingApprovalEscalationRoute
@@ -2159,6 +2168,7 @@ export interface FileRoutesById {
   '/api/public/founder-refresh': typeof ApiPublicFounderRefreshRoute
   '/api/public/held-reminder-sweep': typeof ApiPublicHeldReminderSweepRoute
   '/api/public/hla-sweep': typeof ApiPublicHlaSweepRoute
+  '/api/public/identity-screening-sweep': typeof ApiPublicIdentityScreeningSweepRoute
   '/api/public/insurance-sweep': typeof ApiPublicInsuranceSweepRoute
   '/api/public/kyo-retention-sweep': typeof ApiPublicKyoRetentionSweepRoute
   '/api/public/listing-approval-escalation': typeof ApiPublicListingApprovalEscalationRoute
@@ -2403,6 +2413,7 @@ export interface FileRouteTypes {
     | '/api/public/founder-refresh'
     | '/api/public/held-reminder-sweep'
     | '/api/public/hla-sweep'
+    | '/api/public/identity-screening-sweep'
     | '/api/public/insurance-sweep'
     | '/api/public/kyo-retention-sweep'
     | '/api/public/listing-approval-escalation'
@@ -2638,6 +2649,7 @@ export interface FileRouteTypes {
     | '/api/public/founder-refresh'
     | '/api/public/held-reminder-sweep'
     | '/api/public/hla-sweep'
+    | '/api/public/identity-screening-sweep'
     | '/api/public/insurance-sweep'
     | '/api/public/kyo-retention-sweep'
     | '/api/public/listing-approval-escalation'
@@ -2880,6 +2892,7 @@ export interface FileRouteTypes {
     | '/api/public/founder-refresh'
     | '/api/public/held-reminder-sweep'
     | '/api/public/hla-sweep'
+    | '/api/public/identity-screening-sweep'
     | '/api/public/insurance-sweep'
     | '/api/public/kyo-retention-sweep'
     | '/api/public/listing-approval-escalation'
@@ -3044,6 +3057,7 @@ export interface RootRouteChildren {
   ApiPublicFounderRefreshRoute: typeof ApiPublicFounderRefreshRoute
   ApiPublicHeldReminderSweepRoute: typeof ApiPublicHeldReminderSweepRoute
   ApiPublicHlaSweepRoute: typeof ApiPublicHlaSweepRoute
+  ApiPublicIdentityScreeningSweepRoute: typeof ApiPublicIdentityScreeningSweepRoute
   ApiPublicInsuranceSweepRoute: typeof ApiPublicInsuranceSweepRoute
   ApiPublicKyoRetentionSweepRoute: typeof ApiPublicKyoRetentionSweepRoute
   ApiPublicListingApprovalEscalationRoute: typeof ApiPublicListingApprovalEscalationRoute
@@ -4263,6 +4277,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHlaSweepRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/identity-screening-sweep': {
+      id: '/api/public/identity-screening-sweep'
+      path: '/api/public/identity-screening-sweep'
+      fullPath: '/api/public/identity-screening-sweep'
+      preLoaderRoute: typeof ApiPublicIdentityScreeningSweepRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/insurance-sweep': {
       id: '/api/public/insurance-sweep'
       path: '/api/public/insurance-sweep'
@@ -5150,6 +5171,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicFounderRefreshRoute: ApiPublicFounderRefreshRoute,
   ApiPublicHeldReminderSweepRoute: ApiPublicHeldReminderSweepRoute,
   ApiPublicHlaSweepRoute: ApiPublicHlaSweepRoute,
+  ApiPublicIdentityScreeningSweepRoute: ApiPublicIdentityScreeningSweepRoute,
   ApiPublicInsuranceSweepRoute: ApiPublicInsuranceSweepRoute,
   ApiPublicKyoRetentionSweepRoute: ApiPublicKyoRetentionSweepRoute,
   ApiPublicListingApprovalEscalationRoute:

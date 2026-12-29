@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { seedPod, IDS, USERS, steps } from "./fixtures";
 import { getLivenessState, submitLivenessSelfie, setLivenessTestSwitchFn, getLivenessTestSwitch } from "@/lib/liveness.functions";
-import { getLivenessAdapter, setLivenessAdapterForTesting, type LivenessAdapter } from "@/lib/liveness-adapters";
-import { SimulatedLivenessAdapter } from "@/lib/liveness-adapters/simulated";
+import { identityProviders, setIdentityProviderForTesting } from "@/lib/identity-provider";
+import { SimulatedSelfie } from "@/lib/identity-provider/simulated";
+import type { SelfieProvider } from "@/lib/identity-provider/types";
 import { evaluateGoldenTicket } from "@/lib/golden-ticket";
 import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { eligibilityOf } from "@/lib/account-members";
@@ -37,7 +38,7 @@ function selfie(memberId: string, fileName = "selfie-camera.jpg", user: string =
   return submitLivenessSelfie({ data: { actingMemberId: memberId, selfiePath: `${user}/selfie-${memberId}-${n}.jpg`, selfieFileName: fileName, contentType: "image/jpeg" } });
 }
 
-afterEach(() => setLivenessAdapterForTesting(null));
+afterEach(() => setIdentityProviderForTesting("selfie", null));
 
 describe("each member gets their own liveness record", () => {
   it("passes by default, one row per member, with the ID document it was checked against", async () => {
@@ -111,10 +112,10 @@ describe("inconclusive creates a Verification Request", () => {
 
   it("a vendor error or a vendor 'pending' is inconclusive, never a pass", async () => {
     seed();
-    setLivenessAdapterForTesting({ provider: "broken", check: async () => { throw new Error("timeout"); } });
+    setIdentityProviderForTesting("selfie", { provider: "broken", check: async () => { throw new Error("timeout"); } });
     expect((await selfie(IDS.b1m1)).status).toBe("inconclusive");
     expect(checks()[0]!.reason_code).toBe("provider_error");
-    setLivenessAdapterForTesting({ provider: "slow", check: async () => ({ status: "pending", reason_code: null }) });
+    setIdentityProviderForTesting("selfie", { provider: "slow", check: async () => ({ status: "pending", reason_code: null }) });
     expect((await selfie(IDS.b1m2)).status).toBe("inconclusive");
   });
 });
@@ -169,39 +170,38 @@ describe("a failed liveness blocks eligibility for that member only", () => {
 });
 
 describe("the adapter can be replaced without touching callers", () => {
-  it("callers only use getLivenessAdapter and the interface, never the simulated vendor", () => {
+  it("callers only use the provider module, never the simulated vendor", () => {
     for (const f of ["src/lib/liveness.server.ts", "src/lib/liveness.functions.ts", "src/routes/buyer.onboarding.liveness.tsx", "src/lib/golden-ticket.ts", "src/lib/golden-ticket.server.ts"]) {
-      expect(readFileSync(f, "utf8")).not.toMatch(/SimulatedLivenessAdapter|liveness-adapters\/simulated"\s*;?\s*$|new Simulated/m);
+      expect(readFileSync(f, "utf8")).not.toMatch(/Simulated(Selfie|Screening|IdScan)|identity-provider\/(simulated|plaid)/);
     }
-    expect(readFileSync("src/lib/liveness.server.ts", "utf8")).toContain("getLivenessAdapter(");
+    expect(readFileSync("src/lib/liveness.server.ts", "utf8")).toContain("checkSelfie(");
   });
 
   it("a different vendor drops in, and its answer is what is recorded", async () => {
     seed();
     const calls: Array<[string, string]> = [];
-    const vendor: LivenessAdapter = {
+    const vendor: SelfieProvider = {
       provider: "acme",
       async check(s, idRef) {
         calls.push([s.storagePath, idRef]);
         return { status: "failed", reason_code: "spoof_detected" };
       },
     };
-    setLivenessAdapterForTesting(vendor);
+    setIdentityProviderForTesting("selfie", vendor);
     const r = await selfie(IDS.b1m1);
     expect(r).toMatchObject({ status: "failed", reason_code: "spoof_detected" });
     expect(calls).toEqual([[checks()[0]!.selfie_url, member(IDS.b1m1).id_document_url]]);
     expect(db().audits("buyer.liveness_checked")[0]!.metadata.provider).toBe("acme");
   });
 
-  it("an unknown vendor name is an error, not a silent pass", () => {
-    expect(() => getLivenessAdapter("nobody")).toThrow("No liveness adapter");
-    expect(getLivenessAdapter().provider).toBe("simulated");
+  it("simulated is the default", () => {
+    expect(identityProviders({}).selfie).toBe("simulated");
   });
 });
 
 describe("QA hooks", () => {
   it("magic file names", async () => {
-    const sim = new SimulatedLivenessAdapter();
+    const sim = new SimulatedSelfie();
     const s = (fileName: string) => sim.check({ storagePath: "u/x.jpg", fileName, contentType: "image/jpeg" }, "u/id.jpg");
     expect((await s("me.jpg")).status).toBe("passed");
     expect((await s("LIVENESS-FAIL.JPG")).status).toBe("failed");

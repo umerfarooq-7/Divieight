@@ -88,12 +88,10 @@ describe("The Eligibility Check", () => {
     expect(page).not.toMatch(/Vetting & Security Clearance|Member vetting/);
   });
 
-  it("a possible sanctions match asks whether the member is the person the list names: identity, not merit", () => {
-    expect(verificationRequestCopy.sanctionsBody).toContain("whether you are the person that list names");
-    expect(verificationRequestCopy.sanctionsBody).toContain("a question of identity, not merit");
+  it("a review reads the same for everyone and never says why", () => {
     const page = readFileSync("src/routes/buyer.verification.tsx", "utf8");
-    expect(page).toContain("member_sanctions_screenings");
-    expect(page).toContain("verificationRequestCopy.sanctionsBody");
+    expect(verificationRequestCopy.generalHeading).toBe("We need a little more time to confirm your details.");
+    for (const text of [page, Object.values(verificationRequestCopy).join(" ")]) expect(text).not.toMatch(/sanction|watchlist|\bmatch\b|government list|OFAC/i);
     expect(readFileSync("src/routes/buyer.dashboard.tsx", "utf8")).toContain("verificationRequestCopy.dashboardBody");
     expect(Object.values(verificationRequestCopy).join(" ")).not.toMatch(/background|court|consumer report/i);
   });

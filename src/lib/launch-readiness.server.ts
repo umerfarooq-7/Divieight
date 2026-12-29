@@ -3,8 +3,7 @@
  * before. The warnings are for any admin.
  */
 import { isFounder } from "@/lib/governance-config.server";
-import { DEFAULT_LIVENESS_PROVIDER } from "@/lib/liveness-adapters";
-import { DEFAULT_SANCTIONS_PROVIDER } from "@/lib/sanctions-adapters";
+import { IDENTITY_CHECKS, identityProviders, providerState, type IdentityProviders } from "@/lib/identity-provider";
 import { LAUNCH_ITEMS, LAUNCH_STATUSES, isLaunchStatus, type LaunchItemView, type LaunchWarning } from "@/lib/launch-readiness";
 
 type Db = { from: (t: string) => any; rpc?: (fn: string, args: Record<string, unknown>) => any };
@@ -48,18 +47,22 @@ type Env = Record<string, string | undefined>;
 
 /**
  * What an admin should know about this deployment. A missing W-9 key and a Stripe test key are always worth saying; a
- * simulated vendor only matters when IS_PRODUCTION is true (the environment says this is the real thing).
+ * simulated vendor only matters when the environment says this is the real thing (IS_PRODUCTION is true, or APP_ENV is production).
  */
-export function computeLaunchWarnings(env: Env = process.env, providers: { liveness: string; sanctions: string } = { liveness: DEFAULT_LIVENESS_PROVIDER, sanctions: DEFAULT_SANCTIONS_PROVIDER }): LaunchWarning[] {
+export function computeLaunchWarnings(env: Env = process.env, providers: IdentityProviders = identityProviders(env)): LaunchWarning[] {
   const out: LaunchWarning[] = [];
   if (!env["W9_TIN_ENCRYPTION_KEY"]) out.push({ key: "w9_key_missing", message: "W9_TIN_ENCRYPTION_KEY is not set: nobody can save a W-9 until it is." });
   const stripeKey = env["STRIPE_SECRET_KEY"] ?? "";
   if (stripeKey.startsWith("sk_test_")) out.push({ key: "stripe_test_mode", message: "Stripe is in test mode (a test key is configured): no real fee can be charged." });
-  if (env["IS_PRODUCTION"] === "true") {
-    if (providers.liveness === "simulated") out.push({ key: "liveness_simulated", message: "IS_PRODUCTION is true but the liveness vendor is simulated." });
-    if (providers.sanctions === "simulated") out.push({ key: "sanctions_simulated", message: "IS_PRODUCTION is true but the sanctions vendor is simulated." });
-    if (!env["QUALIA_API_URL"] || !env["QUALIA_API_TOKEN"]) out.push({ key: "title_simulated", message: "IS_PRODUCTION is true but title and escrow is simulated (no Qualia credentials)." });
-    out.push({ key: "plaid_sandbox", message: "IS_PRODUCTION is true but Plaid is on sandbox balances." });
+  if (env["IS_PRODUCTION"] === "true" || env["APP_ENV"] === "production") {
+    for (const { check, label, setting } of IDENTITY_CHECKS) {
+      const state = providerState(check, providers[check]);
+      const key = { id_scan: "id_scan", selfie: "liveness", screening: "sanctions" }[check];
+      if (state === "simulated") out.push({ key: `${key}_simulated`, message: `This is production but the ${label} vendor is simulated: nobody is really checked. Choose a provider with ${setting}.` });
+      if (state === "not_configured") out.push({ key: `${key}_not_configured`, message: `The ${label} vendor is set to "${providers[check]}" but it isn't set up, so nobody can pass this check. Finish its setup or change ${setting}.` });
+    }
+    if (!env["QUALIA_API_URL"] || !env["QUALIA_API_TOKEN"]) out.push({ key: "title_simulated", message: "This is production but title and escrow is simulated (no Qualia credentials)." });
+    out.push({ key: "plaid_sandbox", message: "This is production but Plaid is on sandbox balances." });
   }
   return out;
 }

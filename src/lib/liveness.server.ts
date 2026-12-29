@@ -1,6 +1,6 @@
 /**
  * Liveness (server side). A member-level step after the member's ID scan: the acting member's
- * selfie is checked against their ID document by the liveness vendor (getLivenessAdapter), and
+ * selfie is checked against their ID document by the chosen provider (checkSelfie), and
  * every attempt is kept in member_liveness_checks.
  *
  * - passed: the member's liveness is done; once every member has their identity in and has
@@ -11,7 +11,7 @@
 
 import { identityComplete } from "@/lib/account-members";
 import { requireActingMember, type RequestContext } from "@/lib/account-members.server";
-import { DEFAULT_LIVENESS_PROVIDER, getLivenessAdapter, type ForcedLivenessOutcome } from "@/lib/liveness-adapters";
+import { checkSelfie, identityProviders, type ForcedLivenessOutcome } from "@/lib/identity-provider";
 import { canAttemptLiveness, latestLiveness, type LivenessRow, type LivenessStatus } from "@/lib/liveness";
 
 type Db = { from: (t: string) => any };
@@ -88,7 +88,7 @@ export async function runLivenessCheck(
   if (previous?.status === "passed") throw new Error("This member's liveness is already confirmed.");
   if (previous?.status === "failed") throw new Error("This member's liveness check failed. divieight needs to review it before another attempt.");
 
-  const provider = DEFAULT_LIVENESS_PROVIDER;
+  const provider = identityProviders().selfie;
   const { data: row, error } = await db
     .from(TABLE)
     .insert({
@@ -106,20 +106,16 @@ export async function runLivenessCheck(
   if (error || !row) throw new Error(MISSING_SCHEMA);
   const id = (row as { id: string }).id;
 
-  const adapter = getLivenessAdapter(provider, { forced: await readLivenessTestSwitch(db) });
-  let result: { status: LivenessStatus; reason_code: string | null };
-  try {
-    result = await adapter.check({ storagePath: params.selfiePath, fileName: params.selfieFileName, contentType: params.contentType }, member.id_document_url);
-  } catch {
-    // The vendor didn't answer: that is inconclusive, never a pass.
-    result = { status: "inconclusive", reason_code: "provider_error" };
-  }
+  const answer = await checkSelfie({ storagePath: params.selfiePath, fileName: params.selfieFileName, contentType: params.contentType }, member.id_document_url, { forced: await readLivenessTestSwitch(db) });
+  // The provider didn't answer: that is inconclusive, never a pass.
+  let result: { status: LivenessStatus; reason_code: string | null } = answer.status === "error" ? { status: "inconclusive", reason_code: answer.reason_code } : { status: answer.status, reason_code: answer.reason_code };
   if (result.status === "pending") result = { status: "inconclusive", reason_code: result.reason_code ?? "provider_pending" };
   if (result.status === "passed") result = { status: "passed", reason_code: null };
 
-  await db.from(TABLE).update({ status: result.status, reason_code: result.reason_code, checked_at: new Date().toISOString() }).eq("id", id).eq("status", "pending");
+  const { error: saveError } = await db.from(TABLE).update({ status: result.status, reason_code: result.reason_code, checked_at: answer.checkedAt, provider_reference: answer.reference }).eq("id", id).eq("status", "pending");
+  if (saveError) throw new Error("Database is missing the identity provider columns: run identity-provider.sql in Supabase.");
 
-  const meta = { account_member_id: member.id, acted_by_member_id: member.id, liveness_check_id: id, provider: adapter.provider, status: result.status, reason_code: result.reason_code, ip_address: params.request.ip, user_agent: params.request.userAgent };
+  const meta = { account_member_id: member.id, acted_by_member_id: member.id, liveness_check_id: id, provider: answer.provider, provider_reference: answer.reference, status: result.status, reason_code: result.reason_code, ip_address: params.request.ip, user_agent: params.request.userAgent };
   await db.from("audit_log").insert({ actor_id: params.userId, actor_type: "buyer", action_type: "buyer.liveness_checked", entity_type: "buyer_account", entity_id: account.id, metadata: meta });
 
   let advanced = false;
@@ -137,7 +133,7 @@ export async function runLivenessCheck(
     });
   }
 
-  // Liveness is one of the engine's facts (and the first point the member is screened against sanctions lists).
+  // Liveness is one of the engine's facts. Once it has passed, with the ID already in, the engine screens the member before it gives any result.
   const { recomputeEligibility } = await import("@/lib/eligibility-engine.server");
   await recomputeEligibility(db, { memberId: member.id, actorId: params.userId, trigger: "liveness_checked" });
 

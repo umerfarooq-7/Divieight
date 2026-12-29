@@ -11,10 +11,7 @@ import { ActingMemberGate, actingAuditMeta } from "@/components/ActingMemberGate
 import { latestLiveness } from "@/lib/liveness";
 import { verificationRequestCopy } from "@/constants/eligibilityCheckCopy";
 
-// A Verification Request asks one thing at a time. A possible sanctions match asks only whether the
-// member is the person the list names: a question of identity, not merit. No consumer report is
-// obtained in the ordinary course, so nothing here asks about, or supplies, one.
-
+// The page never says why an account is in review, except for an unclear selfie, which the person can fix here themselves.
 export const Route = createFileRoute("/buyer/verification")({
   head: () => ({
     meta: [
@@ -65,8 +62,6 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
   const [uploading, setUploading] = useState(false);
   // A Verification Request opened by an inconclusive liveness check reads as such.
   const [livenessInconclusive, setLivenessInconclusive] = useState(false);
-  // A possible sanctions match: the only question is whether this member is the person the list names.
-  const [sanctionsMatch, setSanctionsMatch] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -92,10 +87,6 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
         ? await supabase.from("member_liveness_checks").select("account_member_id, status, created_at").eq("account_member_id", m.id)
         : { data: [] };
       if (cancelled) return;
-      const { data: screens } = m?.id
-        ? await supabase.from("member_sanctions_screenings").select("account_member_id, status, created_at").eq("account_member_id", m.id)
-        : { data: [] };
-      setSanctionsMatch(latestLiveness((screens ?? []) as Array<{ account_member_id: string; status: string; created_at: string }>, m?.id ?? "")?.status === "possible_match");
       setLivenessInconclusive(latestLiveness((checks ?? []) as Array<{ account_member_id: string; status: string; created_at: string }>, m?.id ?? "")?.status === "inconclusive");
       setAccountId(b.id);
       setMemberId(m?.id ?? null);
@@ -168,7 +159,7 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
         Verification request
       </p>
       <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-        {livenessInconclusive ? "We couldn't complete your liveness check" : sanctionsMatch ? verificationRequestCopy.sanctionsHeading : verificationRequestCopy.generalHeading}
+        {livenessInconclusive ? "We couldn't complete your liveness check" : verificationRequestCopy.generalHeading}
       </h1>
       {livenessInconclusive ? (
         <p className="mt-4 text-base leading-relaxed text-muted-foreground">
@@ -182,7 +173,7 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
       ) : null}
       {!livenessInconclusive ? (
         <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-          {sanctionsMatch ? verificationRequestCopy.sanctionsBody : verificationRequestCopy.generalBody}
+          {verificationRequestCopy.generalBody}
         </p>
       ) : null}
 

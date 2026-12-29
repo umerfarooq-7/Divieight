@@ -320,6 +320,17 @@ export async function removeSecondMember(db: Db, params: { userId: string; actin
 // Identity (Step 2), per member
 // ---------------------------------------------------------------------------
 
+/** Has the new ID photo scanned, and saves what the provider answered. Only a pass lets the identity be saved. */
+async function scanMemberId(db: Db, p: { userId: string; accountId: string; memberId: string; path: string; request: RequestContext }) {
+  const { scanIdDocument } = await import("@/lib/identity-provider");
+  const r = await scanIdDocument({ storagePath: p.path });
+  const { error } = await db.from("member_id_scans").insert({ account_member_id: p.memberId, buyer_account_id: p.accountId, provider: r.provider, provider_reference: r.reference, status: r.status, reason_code: r.reason_code, checked_at: r.checkedAt });
+  if (error) throw new Error("Database is missing the ID scan table: run identity-provider.sql in Supabase.");
+  await audit(db, { userId: p.userId, action: "buyer.id_scanned", accountId: p.accountId, actingMemberId: p.memberId, request: p.request, extra: { member_id: p.memberId, status: r.status, reason_code: r.reason_code, provider: r.provider, provider_reference: r.reference } });
+  if (r.status === "error") throw new Error("We couldn't check your ID just now. Please try again in a few minutes.");
+  if (r.status !== "passed") throw new Error("We couldn't accept that ID photo. Upload a clear photo of a valid government-issued ID.");
+}
+
 export async function saveMemberIdentity(
   db: Db,
   params: { userId: string; actingMemberId: string; fullName: string; address: string; dateOfBirth: string; idDocumentNumber: string; idDocumentPath: string | null; request: RequestContext },
@@ -329,6 +340,8 @@ export async function saveMemberIdentity(
   const members = await activeMembers(db, account.id);
   const next = { full_name: params.fullName, date_of_birth: params.dateOfBirth, id_document_number: params.idDocumentNumber };
   if (members.some((m) => m.id !== member.id && samePerson(next, m))) throw new Error(SAME_PERSON_MESSAGE);
+
+  if (params.idDocumentPath) await scanMemberId(db, { userId: params.userId, accountId: account.id, memberId: member.id, path: params.idDocumentPath, request: params.request });
 
   const { error } = await db
     .from("account_members")

@@ -13,7 +13,7 @@ import { EligibilityDeclaration, type DeclarationSubmit, type DeclarationSummary
 import { getDeclarationState, submitEligibilityDeclaration } from "@/lib/eligibility-declaration.functions";
 import { HELD_BUYER_TEXT, RESULT_LABELS, RESULT_TONES } from "@/lib/eligibility-engine";
 import { loadAccountForPage } from "@/lib/buyer";
-import { eligibilityCheckScreen } from "@/constants/eligibilityCheckCopy";
+import { eligibilityCheckScreen, verificationRequestCopy } from "@/constants/eligibilityCheckCopy";
 
 export const Route = createFileRoute("/buyer/onboarding/vetting")({
   head: () => ({
@@ -221,11 +221,11 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         </div>
       ) : null}
 
-      {held ? (
+      {held && declaration?.vettingStatus !== "held" && declaration?.vettingStatus !== "not_eligible" ? (
         <div className="mt-6 rounded-xl border border-accent/50 bg-accent/10 p-5">
-          <p className="font-display text-base font-semibold text-foreground">Your account is pending</p>
+          <p className="font-display text-base font-semibold text-foreground">{verificationRequestCopy.generalHeading}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Every member has declared. The account moves on once every member's result is eligible. If a member is held, it waits until the disclosed charge is resolved.
+            Your declaration is saved. You can come back at any time to continue.
           </p>
         </div>
       ) : null}

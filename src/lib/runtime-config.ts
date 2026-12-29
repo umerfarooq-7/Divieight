@@ -5,13 +5,12 @@
  * refuses to serve (503) unless ALLOW_SIMULATED_ADAPTERS=true is set on purpose. Without that declaration (dev, staging, preview) nothing is refused: staging is
  * allowed to be simulated. Deliberately NOT keyed on VERCEL_ENV: a Vercel "production" deployment can still be the client's demo.
  */
-import { DEFAULT_LIVENESS_PROVIDER } from "@/lib/liveness-adapters";
-import { DEFAULT_SANCTIONS_PROVIDER } from "@/lib/sanctions-adapters";
+import { IDENTITY_CHECKS, identityProviders, providerState, type IdentityProviders } from "@/lib/identity-provider";
 
 type Env = Record<string, string | undefined>;
 
 export interface SimulatedAdapter {
-  key: "liveness" | "sanctions" | "bank_feed" | "ach_disbursement" | "title_escrow" | "stripe";
+  key: "id_scan" | "liveness" | "sanctions" | "bank_feed" | "ach_disbursement" | "title_escrow" | "stripe";
   message: string;
 }
 
@@ -24,10 +23,14 @@ export function simulatedOverrideOn(env: Env = process.env): boolean {
 }
 
 /** Every adapter that is currently simulated, sandboxed or in test mode, from the environment alone. */
-export function simulatedAdapters(env: Env = process.env, providers: { liveness: string; sanctions: string } = { liveness: DEFAULT_LIVENESS_PROVIDER, sanctions: DEFAULT_SANCTIONS_PROVIDER }): SimulatedAdapter[] {
+export function simulatedAdapters(env: Env = process.env, providers: IdentityProviders = identityProviders(env)): SimulatedAdapter[] {
   const out: SimulatedAdapter[] = [];
-  if (providers.liveness === "simulated") out.push({ key: "liveness", message: "Liveness vendor is simulated." });
-  if (providers.sanctions === "simulated") out.push({ key: "sanctions", message: "Sanctions vendor is simulated." });
+  for (const { check, label } of IDENTITY_CHECKS) {
+    const state = providerState(check, providers[check]);
+    const key = ({ id_scan: "id_scan", selfie: "liveness", screening: "sanctions" } as const)[check];
+    const name = label.charAt(0).toUpperCase() + label.slice(1);
+    if (state !== "ready") out.push({ key, message: state === "simulated" ? `${name} vendor is simulated.` : `${name} vendor "${providers[check]}" isn't set up.` });
+  }
   if (!(env["PLAID_CLIENT_ID"] && env["PLAID_SECRET"])) out.push({ key: "bank_feed", message: "Bank feed is simulated (no Plaid credentials)." });
   else if (env["PLAID_ENV"] !== "production") out.push({ key: "bank_feed", message: "Bank feed is on Plaid sandbox (PLAID_ENV is not production)." });
   // Only the simulated ACH rail exists (src/lib/disbursement-adapters): nothing leaves any bank account.
@@ -46,7 +49,7 @@ export class ProductionReadinessError extends Error {
 }
 
 /** Throws when this is the declared production environment, an adapter is simulated, and the override is not set. Returns the list otherwise (so a caller can log it). */
-export function assertProductionReadiness(env: Env = process.env, providers?: { liveness: string; sanctions: string }): SimulatedAdapter[] {
+export function assertProductionReadiness(env: Env = process.env, providers?: IdentityProviders): SimulatedAdapter[] {
   const sim = simulatedAdapters(env, providers);
   if (!isProductionRuntime(env)) return sim;
   if (sim.length > 0 && !simulatedOverrideOn(env)) throw new ProductionReadinessError(sim);

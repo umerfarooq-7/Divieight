@@ -21,6 +21,12 @@ async function request() {
   }
 }
 
+/**
+ * What the member's own browser may be told. A screening that is waiting, unanswered or in question all read the same,
+ * so nothing in the response says which it is.
+ */
+const reasonCodesForMember = (codes: string[]) => [...new Set(codes.map((c) => (c.startsWith("sanctions_") ? "confirming_details" : c)))];
+
 const memberId = (v: unknown) => {
   const t = String(v ?? "").trim();
   if (!t) throw new Error("Missing member");
@@ -47,7 +53,8 @@ export const submitEligibilityDeclaration = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     const { submitDeclaration } = await import("@/lib/eligibility-declaration.server");
-    return submitDeclaration(await adminDb(), { userId: context.userId, ...data, request: await request() });
+    const r = await submitDeclaration(await adminDb(), { userId: context.userId, ...data, request: await request() });
+    return { ...r, reasonCodes: reasonCodesForMember(r.reasonCodes) };
   });
 
 export const listDeclarationsForAdmin = createServerFn({ method: "POST" })

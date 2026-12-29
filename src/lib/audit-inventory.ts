@@ -46,6 +46,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Registration", "Broker of Record registers", "fixed_db", { tables: ["brokers"], note: "The registration screen wrote straight to the table with no audit row." }),
   E("Onboarding", "Eligibility Standard read", "covered", { actions: ["buyer.eligibility_standard_read"], files: ["src/lib/eligibility-standard.server.ts"] }),
   E("Onboarding", "Identity submitted", "covered", { actions: ["buyer.identity_submitted"], files: ["src/lib/account-members.server.ts"] }),
+  E("Onboarding", "ID scan", "covered", { actions: ["buyer.id_scanned"], files: ["src/lib/account-members.server.ts"] }),
   E("Onboarding", "Liveness check", "covered", { actions: ["buyer.liveness_checked"], files: ["src/lib/liveness.server.ts"] }),
   E("Onboarding", "Plaid consent (Block 1)", "covered", { actions: ["buyer.plaid_consent_given"], files: ["src/lib/member-steps.server.ts"] }),
   E("Onboarding", "LPOA acceptance (Block 2)", "covered", { actions: ["buyer.block2_lpoa_accepted"], files: ["src/lib/member-steps.server.ts"] }),

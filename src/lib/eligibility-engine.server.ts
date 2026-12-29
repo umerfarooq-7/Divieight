@@ -9,7 +9,7 @@
 
 import { identityComplete } from "@/lib/account-members";
 import { latestLiveness } from "@/lib/liveness";
-import { getSanctionsAdapter } from "@/lib/sanctions-adapters";
+import { screenPerson } from "@/lib/identity-provider";
 import {
   OFFENSES,
   VETTING_STATUS_FOR,
@@ -68,38 +68,61 @@ async function latestSanctions(db: Db, memberId: string) {
   return byTime((data ?? []) as Array<{ id: string; status: SanctionsStatus; created_at: string; list_name: string | null; matched_name: string | null }>).at(-1) ?? null;
 }
 
-/** Screens the member once their identity is in; a possible match issues a Verification Request. */
-async function ensureScreened(db: Db, m: MemberRow) {
+/**
+ * Screens the member once, when their ID and their selfie are both done (never on one of them alone). If the provider didn't answer, the row says
+ * "pending", the member has no result, and the next recompute or the hourly sweep asks again: a failure is never taken as clear.
+ * A possible match issues a Verification Request.
+ */
+async function ensureScreened(db: Db, m: MemberRow, liveness: Screening["liveness"]) {
   const existing = await latestSanctions(db, m.id);
-  if (existing || !identityComplete(m)) return existing;
-  const adapter = getSanctionsAdapter();
-  let r: { status: SanctionsStatus; listName: string | null; matchedName: string | null };
-  try {
-    r = await adapter.screen({ fullName: m.full_name ?? "", dateOfBirth: m.date_of_birth, idDocumentRef: m.id_document_url });
-  } catch {
-    r = { status: "pending", listName: null, matchedName: null };
-  }
-  const row = { account_member_id: m.id, buyer_account_id: m.buyer_account_id, provider: adapter.provider, status: r.status, list_name: r.listName, matched_name: r.matchedName };
-  const { data } = await db.from("member_sanctions_screenings").insert(row).select("*").single();
-  await db.from("audit_log").insert({ actor_id: null, actor_type: "system", action_type: "eligibility.sanctions_screened", entity_type: "buyer_account", entity_id: m.buyer_account_id, metadata: { account_member_id: m.id, status: r.status, provider: adapter.provider } });
+  if (existing && existing.status !== "pending") return existing;
+  if (!identityComplete(m) || !m.id_document_url || liveness !== "passed") return existing;
+  const answer = await screenPerson({ fullName: m.full_name ?? "", dateOfBirth: m.date_of_birth, idDocumentRef: m.id_document_url });
+  const r: { status: SanctionsStatus; listName: string | null; matchedName: string | null } =
+    answer.status === "error" ? { status: "pending", listName: null, matchedName: null } : { status: answer.status, listName: answer.listName, matchedName: answer.matchedName };
+  const row = { account_member_id: m.id, buyer_account_id: m.buyer_account_id, provider: answer.provider, provider_reference: answer.reference, status: r.status, list_name: r.listName, matched_name: r.matchedName };
+  const { data, error } = await db.from("member_sanctions_screenings").insert(row).select("*").single();
+  // Not saved is not screened: stop here instead of giving a result on an answer nobody can look up.
+  if (error || !data) throw new Error("Database is missing the identity provider columns: run identity-provider.sql in Supabase.");
+  await db.from("audit_log").insert({ actor_id: null, actor_type: "system", action_type: "eligibility.sanctions_screened", entity_type: "buyer_account", entity_id: m.buyer_account_id, metadata: { account_member_id: m.id, status: r.status, provider: answer.provider, provider_reference: answer.reference, ...(answer.status === "error" ? { reason: answer.reason_code } : {}) } });
   if (r.status === "possible_match") {
     // The existing Verification Request: the account stays pending.
     await db.from("account_members").update({ vetting_status: "verification_pending" }).eq("id", m.id);
     await db.from("buyer_accounts").update({ onboarding_status: "verification_pending" }).eq("id", m.buyer_account_id);
     await db.from("audit_log").insert({ actor_id: null, actor_type: "system", action_type: "buyer.verification_requested", entity_type: "buyer_account", entity_id: m.buyer_account_id, metadata: { member_id: m.id, reason: "sanctions_possible_match", question: "Are you the person the list names?" } });
   }
-  return (data as { id: string; status: SanctionsStatus; created_at: string }) ?? { ...row, id: "", created_at: new Date().toISOString() };
+  return data as { id: string; status: SanctionsStatus; created_at: string };
+}
+
+/** Asks again for every member whose screening the provider didn't answer, and works out their result once it does. Safe to run at any time. */
+export async function retryPendingScreenings(db: Db): Promise<{ retried: number; stillWaiting: number; failed: number }> {
+  const { data, error } = await db.from("member_sanctions_screenings").select("account_member_id").eq("status", "pending");
+  if (error) throw new Error(MISSING_SCHEMA);
+  const out = { retried: 0, stillWaiting: 0, failed: 0 };
+  for (const id of new Set(((data ?? []) as Array<{ account_member_id: string }>).map((r) => r.account_member_id))) {
+    // One member's trouble never stops the others.
+    try {
+      if ((await latestSanctions(db, id))?.status !== "pending" || (await member(db, id)).status !== "active") continue;
+      await recomputeEligibility(db, { memberId: id, actorId: null, trigger: "screening_retried" });
+      if ((await latestSanctions(db, id))?.status === "pending") out.stillWaiting++;
+      else out.retried++;
+    } catch {
+      out.failed++;
+    }
+  }
+  return out;
 }
 
 async function screeningFor(db: Db, m: MemberRow, decl: DeclRow | null): Promise<Screening> {
   const { data: live } = await db.from("member_liveness_checks").select("account_member_id, status, created_at").eq("account_member_id", m.id);
-  const sanctions = await ensureScreened(db, m);
+  const liveness = (latestLiveness((live ?? []) as Array<{ account_member_id: string; status: Screening["liveness"]; created_at: string }>, m.id)?.status ?? null) as Screening["liveness"];
+  const sanctions = await ensureScreened(db, m, liveness);
   const { data: untrue } = await db.from("declaration_untrue_findings").select("id").eq("account_member_id", m.id);
   const { data: disp } = await db.from("charge_dispositions").select("*").eq("account_member_id", m.id);
   const d = byTime((disp ?? []) as Array<{ outcome: DispositionOutcome; offense_key: string | null; disposition_date: string; created_at: string }>).at(-1);
   return {
     identityComplete: identityComplete(m) && Boolean(m.id_document_url),
-    liveness: (latestLiveness((live ?? []) as Array<{ account_member_id: string; status: Screening["liveness"]; created_at: string }>, m.id)?.status ?? null) as Screening["liveness"],
+    liveness,
     sanctions: sanctions?.status ?? null,
     declarationFoundUntrue: ((untrue ?? []) as unknown[]).length > 0,
     disposition: d ? { outcome: d.outcome, offenseKey: d.offense_key, dispositionDate: d.disposition_date } : null,

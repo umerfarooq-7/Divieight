@@ -63,6 +63,7 @@
   "maintenance_updates",
   "member_authority_scope_removals",
   "member_block2_authorizations",
+  "member_id_scans",
   "member_liveness_checks",
   "member_payout_methods",
   "member_plaid_consents",
@@ -477,14 +478,6 @@
    "check_": ""
   },
   {
-   "tablename": "eligibility_results",
-   "policyname": "buyers and admins read eligibility_results",
-   "cmd": "SELECT",
-   "roles": "{authenticated}",
-   "using_": "(has_role(auth.uid(), 'admin'::app_role) OR may_read_member_records(account_member_id))",
-   "check_": ""
-  },
-  {
    "tablename": "enrollment_payments",
    "policyname": "Admins can view seller enrollment payments",
    "cmd": "SELECT",
@@ -639,14 +632,6 @@
   {
    "tablename": "member_plaid_consents",
    "policyname": "buyers and admins read member_plaid_consents",
-   "cmd": "SELECT",
-   "roles": "{authenticated}",
-   "using_": "(has_role(auth.uid(), 'admin'::app_role) OR may_read_member_records(account_member_id))",
-   "check_": ""
-  },
-  {
-   "tablename": "member_sanctions_screenings",
-   "policyname": "buyers and admins read member_sanctions_screenings",
    "cmd": "SELECT",
    "roles": "{authenticated}",
    "using_": "(has_role(auth.uid(), 'admin'::app_role) OR may_read_member_records(account_member_id))",
@@ -1422,11 +1407,6 @@
    "privs": "SELECT"
   },
   {
-   "table_name": "eligibility_results",
-   "grantee": "authenticated",
-   "privs": "SELECT"
-  },
-  {
    "table_name": "enrollment_payments",
    "grantee": "authenticated",
    "privs": "INSERT,SELECT"
@@ -1518,11 +1498,6 @@
   },
   {
    "table_name": "member_plaid_consents",
-   "grantee": "authenticated",
-   "privs": "SELECT"
-  },
-  {
-   "table_name": "member_sanctions_screenings",
    "grantee": "authenticated",
    "privs": "SELECT"
   },

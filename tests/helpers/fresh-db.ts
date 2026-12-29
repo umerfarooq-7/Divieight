@@ -45,7 +45,7 @@ export interface Built {
 /** A schema dump of production (`supabase db dump --schema-only`), when one has been checked in: applied first, so the scripts after it find their base tables. */
 export const BASELINE = "schema-baseline.sql";
 
-const LAST = ["one-account-one-fee.sql", "performance-indexes.sql", "storage-hardening.sql"];
+const LAST = ["one-account-one-fee.sql", "identity-provider.sql", "performance-indexes.sql", "storage-hardening.sql"];
 const sqlFiles = () => {
   const base = existsSync(BASELINE) ? [BASELINE] : [];
   const mig = [...base, ...readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort().map((f) => `supabase/migrations/${f}`)];
@@ -111,7 +111,7 @@ export async function buildFreshDb(): Promise<Built> {
     if (next.length === pending.length) break;
     pending = next;
   }
-  for (const f of root.filter((x) => LAST.includes(x))) {
+  for (const f of LAST.filter((x) => root.includes(x))) {
     try {
       await pg.exec(readFileSync(f, "utf8"));
       applied.push(f);

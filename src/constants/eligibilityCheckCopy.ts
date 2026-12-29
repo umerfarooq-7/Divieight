@@ -15,12 +15,12 @@ export const hybridSellerEligibilityCheck =
 export const hybridSellerNotice = `A seller who retains shares goes through the ${hybridSellerEligibilityCheck}, the same Block 4 flow every buyer completes.`;
 export const fullExitSellerNotice = "Full Exit sellers have no eligibility check.";
 
-/** Verification Requests. A possible sanctions match is a question of identity, not merit. */
+/**
+ * Verification Requests. The same words for everyone whose details are still being confirmed, whatever the reason: the
+ * reason itself is on the admin's screen only. Never add a reason here.
+ */
 export const verificationRequestCopy = {
-  sanctionsHeading: "We need to confirm who you are",
-  sanctionsBody:
-    "Our screening found a name on a United States government list that is similar to yours. The only question we ask is whether you are the person that list names. It is a question of identity, not merit: we answer it against the identity documents we already hold, and you can add a second government-issued ID below to help.",
-  generalHeading: "We need a little more to complete your Eligibility Check",
+  generalHeading: "We need a little more time to confirm your details.",
   generalBody:
     "This is not a decision on your account. We simply need something more to complete your Eligibility Check. Helpful documents include a government-issued ID, proof of address, or a written explanation of anything you believe is inaccurate.",
   reviewHeading: "Your account is under review",

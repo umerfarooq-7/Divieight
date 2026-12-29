@@ -1,6 +1,6 @@
 /** Liveness (shared, no server imports): one member-level step, stored per account_member_id. */
 
-import type { LivenessStatus } from "@/lib/liveness-adapters/adapter";
+import type { LivenessStatus } from "@/lib/identity-provider/types";
 
 export type { LivenessStatus };
 
