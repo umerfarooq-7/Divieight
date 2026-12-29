@@ -458,6 +458,7 @@ describe("6. /r links are suggestions", () => {
       expect(decodeURIComponent(jar["divieight_agent_attribution"]!)).toContain(LEGACY);
       // No link at all: marked direct, as before.
       for (const k of Object.keys(jar)) delete jar[k];
+      harness.userId = USERS.b2;
       await applyReferralTag(IDS.b2, USERS.b2);
       expect(buyer(IDS.b2)).toMatchObject({ referral_source: "direct_confirmed" });
       expect(buyer(IDS.b2).referring_agent_id ?? null).toBeNull();

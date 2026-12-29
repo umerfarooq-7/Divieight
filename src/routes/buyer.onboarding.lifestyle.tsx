@@ -7,6 +7,7 @@ import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
 import { DEFAULT_AMENITIES } from "@/lib/amenities";
 import { cn } from "@/lib/utils";
 import { logAudit } from "@/lib/audit";
+import { saveLifestyleFn } from "@/lib/buyer-status.functions";
 
 export const Route = createFileRoute("/buyer/onboarding/lifestyle")({
   head: () => ({
@@ -119,24 +120,13 @@ function LifestyleScreen() {
 
     const cleaned = cleanedLocations();
     setSubmitting(true);
-    const { error } = await supabase
-      .from("buyer_accounts")
-      .update({
-        target_zip_codes: cleaned,
-        non_negotiable_amenities: amenities,
-        // The first zip entered is treated as the buyer's primary market.
-        // Month 3 uses `primary_target_market` for Resident Agent matching.
-        primary_target_market: cleaned[0].zip,
-        last_activity_at: new Date().toISOString(),
-        stall_warning_sent_at: null,
-        onboarding_status: "payment_pending",
-      })
-      .eq("id", accountId);
-
-    setSubmitting(false);
-    if (error) {
-      toast.error(error.message);
+    try {
+      await saveLifestyleFn({ data: { locations: cleaned, amenities } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Your survey wasn't saved.");
       return;
+    } finally {
+      setSubmitting(false);
     }
 
     await logAudit({

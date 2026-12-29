@@ -105,9 +105,14 @@ describe.skipIf(!PGLITE_AVAILABLE)("RLS audit: every table", () => {
   it("only these tables can be written from the browser (INSERT, UPDATE or DELETE for the signed-in role); each is held to its owner by a policy", async () => {
     const g = await ok("SELECT table_name FROM information_schema.role_table_grants WHERE table_schema = 'public' AND grantee = 'authenticated' AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE') GROUP BY 1 ORDER BY 1");
     expect(g.map((r) => r.table_name)).toEqual([
-      "account_members", "audit_log", "buyer_accounts", "buyer_enrollment_payments", "contact_submissions", "enrollment_payments", "governance_rules", "notifications", "owner_notices",
+      "audit_log", "buyer_accounts", "buyer_enrollment_payments", "contact_submissions", "enrollment_payments", "governance_rules", "notifications", "owner_notices",
       "properties", "property_documents", "property_media", "sellers", "signed_documents", "support_tickets", "wishlist",
     ]);
+    // Two tables take only these columns on a new row, and account_members takes no change at all.
+    const cols = await ok("SELECT c.relname AS t, a.attname AS c FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE c.relnamespace = 'public'::regnamespace AND a.attacl::text LIKE '%authenticated=%' ORDER BY a.attnum");
+    const on = (t: string) => cols.filter((r) => r.t === t).map((r) => r.c as string).sort();
+    expect(on("buyer_accounts")).toEqual(["auth_user_id", "email", "phone"]);
+    expect(on("account_members")).toEqual(["buyer_account_id", "email", "full_name", "role"]);
     // Every one of them has a row-level policy that names who may write: a write grant with no policy would be deny-all, and one with a loose policy is what this guards.
     for (const t of ["account_members", "buyer_accounts", "buyer_enrollment_payments", "enrollment_payments", "governance_rules", "notifications", "owner_notices", "properties", "property_documents", "property_media", "sellers", "signed_documents", "wishlist"]) {
       const n = await ok("SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'public' AND tablename = $1 AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')", [t]);
@@ -287,7 +292,7 @@ describe.skipIf(!PGLITE_AVAILABLE)("nobody writes another property's or another 
       expect(await fails("INSERT INTO public.pod_reservations (property_id, buyer_account_id, shares_reserved, status) VALUES ($1, $2, 1, 'reserved')", [PL, ACC_B])).toMatch(/permission denied/);
       expect(await fails("UPDATE public.pod_reservations SET shares_reserved = 8 WHERE buyer_account_id = $1 RETURNING id", [ACC_B])).toMatch(/permission denied/);
       expect((await pg.query("UPDATE public.buyer_accounts SET golden_ticket_issued = true WHERE id = $1 RETURNING id", [ACC_B])).rows).toHaveLength(0);
-      expect((await pg.query("UPDATE public.account_members SET full_name = 'Hacked' WHERE buyer_account_id = $1 RETURNING id", [ACC_B])).rows).toHaveLength(0);
+      expect(await fails("UPDATE public.account_members SET full_name = 'Hacked' WHERE buyer_account_id = $1 RETURNING id", [ACC_B])).toMatch(/permission denied/);
       expect(await fails("INSERT INTO public.signed_documents (buyer_account_id, document_type, document_version, signed_name) VALUES ($1, 'PRA', 'v1', 'Forged')", [ACC_B])).toMatch(/row-level security|must name/);
     });
     expect(await rowsAfter("SELECT count(*)::int AS n FROM public.buyer_accounts WHERE id = '" + ACC_B + "' AND golden_ticket_issued = false")).toBe(1);

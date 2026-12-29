@@ -5,13 +5,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
 import { Field } from "@/components/Field";
-import { BUDGET_BUCKETS, bucketById, bucketForAmount, liquidityBasisFor } from "@/lib/budget-buckets";
+import { BUDGET_BUCKETS, bucketById, bucketForAmount } from "@/lib/budget-buckets";
 import { cn } from "@/lib/utils";
 import { logAudit } from "@/lib/audit";
 import { useServerFn } from "@tanstack/react-start";
 import { ActingMemberGate, actingAuditMeta } from "@/components/ActingMemberGate";
 import { saveMemberIdentityFn } from "@/lib/account-members.functions";
 import { loadAccountForPage } from "@/lib/buyer";
+import { saveBuyerGoalsFn } from "@/lib/buyer-status.functions";
+import { touchBuyerActivity } from "@/lib/enrollment-maintenance";
 
 export const Route = createFileRoute("/buyer/onboarding/identity")({
   head: () => ({
@@ -248,28 +250,14 @@ function IdentityForMember({ actingMemberId, isPrimary }: { actingMemberId: stri
 
     // The account moves on to the persona survey once every member has their identity in and has passed
     // the liveness check (the liveness step moves it). Next for this member: their selfie.
-    const { error } = coBuyerLogin
-      ? { error: null }
-      : await supabase
-      .from("buyer_accounts")
-      .update({
-        ...(isPrimary
-          ? {
-              intent,
-              target_budget_bucket: budgetBucket,
-              // Internal Liquidity Gate basis only — never displayed to a human.
-              target_budget: liquidityBasisFor(bucketById(budgetBucket)!),
-            }
-          : {}),
-        last_activity_at: new Date().toISOString(),
-        stall_warning_sent_at: null,
-      })
-      .eq("id", accountId);
-
-    setSubmitting(false);
-    if (error) {
-      toast.error(error.message);
+    try {
+      if (!coBuyerLogin && isPrimary) await saveBuyerGoalsFn({ data: { intent, budgetBucket } });
+      else if (!coBuyerLogin) await touchBuyerActivity(accountId);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Your goals weren't saved.");
       return;
+    } finally {
+      setSubmitting(false);
     }
 
     await logAudit({

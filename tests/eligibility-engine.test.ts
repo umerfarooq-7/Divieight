@@ -21,7 +21,8 @@ import {
   recordChargeDisposition,
   resolveSanctionsIdentity,
 } from "@/lib/eligibility-engine.functions";
-import { evaluateGoldenTicket, issueGoldenTicketIfEligible } from "@/lib/golden-ticket";
+import { evaluateGoldenTicket } from "@/lib/golden-ticket";
+import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
 import { listMyTetheredBuyers } from "@/lib/agent-leads.functions";
 import { setSanctionsAdapterForTesting } from "@/lib/sanctions-adapters";
@@ -181,7 +182,7 @@ describe("results are per member, appended, and recomputed", () => {
     expect(member(IDS.b1m1).vetting_status).toBe("in_progress");
     db().seed("signed_documents", [{ buyer_account_id: IDS.b1, document_type: "PRA", signed_name: "Alice One" }]);
     await declare(IDS.b1m2);
-    expect((await issueGoldenTicketIfEligible({ authUserId: USERS.b1, buyerAccountId: IDS.b1 })).eligible).toBe(false);
+    expect((await issueGoldenTicketIfEligible(db() as never, { userId: USERS.b1 })).eligible).toBe(false);
   });
 
   it("a correction that has no result yet doesn't keep the old one", async () => {
@@ -219,7 +220,7 @@ describe("held", () => {
     Object.assign(account(IDS.b1), { liquidity_verified: true, golden_ticket_issued: false });
     await declare(IDS.b1m1);
     await declare(IDS.b1m2, { ...yes, q3: "no" });
-    const gt = await issueGoldenTicketIfEligible({ authUserId: USERS.b1, buyerAccountId: IDS.b1 });
+    const gt = await issueGoldenTicketIfEligible(db() as never, { userId: USERS.b1 });
     expect(gt.eligible).toBe(false);
     expect(account(IDS.b1).golden_ticket_issued).toBe(false);
     harness.userId = USERS.b1;

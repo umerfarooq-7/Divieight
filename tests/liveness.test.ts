@@ -6,7 +6,8 @@ import { seedPod, IDS, USERS, steps } from "./fixtures";
 import { getLivenessState, submitLivenessSelfie, setLivenessTestSwitchFn, getLivenessTestSwitch } from "@/lib/liveness.functions";
 import { getLivenessAdapter, setLivenessAdapterForTesting, type LivenessAdapter } from "@/lib/liveness-adapters";
 import { SimulatedLivenessAdapter } from "@/lib/liveness-adapters/simulated";
-import { evaluateGoldenTicket, issueGoldenTicketIfEligible } from "@/lib/golden-ticket";
+import { evaluateGoldenTicket } from "@/lib/golden-ticket";
+import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { eligibilityOf } from "@/lib/account-members";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
 
@@ -160,7 +161,7 @@ describe("a failed liveness blocks eligibility for that member only", () => {
     db().seed("signed_documents", [{ buyer_account_id: IDS.b1, document_type: "PRA", signed_name: "Alice One" }]);
     await selfie(IDS.b1m1);
     await selfie(IDS.b1m2, "liveness-fail.jpg");
-    const gt = await issueGoldenTicketIfEligible({ authUserId: USERS.b1, buyerAccountId: IDS.b1 });
+    const gt = await issueGoldenTicketIfEligible(db() as never, { userId: USERS.b1 });
     expect(gt.missing).toContain("All Account Members must be eligible under the Participant Eligibility Standard");
     expect(gt.missing).toContain("Every Account Member must pass the liveness check");
     expect(account(IDS.b1).golden_ticket_issued).toBe(false);
@@ -169,7 +170,7 @@ describe("a failed liveness blocks eligibility for that member only", () => {
 
 describe("the adapter can be replaced without touching callers", () => {
   it("callers only use getLivenessAdapter and the interface, never the simulated vendor", () => {
-    for (const f of ["src/lib/liveness.server.ts", "src/lib/liveness.functions.ts", "src/routes/buyer.onboarding.liveness.tsx", "src/lib/golden-ticket.ts"]) {
+    for (const f of ["src/lib/liveness.server.ts", "src/lib/liveness.functions.ts", "src/routes/buyer.onboarding.liveness.tsx", "src/lib/golden-ticket.ts", "src/lib/golden-ticket.server.ts"]) {
       expect(readFileSync(f, "utf8")).not.toMatch(/SimulatedLivenessAdapter|liveness-adapters\/simulated"\s*;?\s*$|new Simulated/m);
     }
     expect(readFileSync("src/lib/liveness.server.ts", "utf8")).toContain("getLivenessAdapter(");

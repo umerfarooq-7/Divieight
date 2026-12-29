@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, Sparkles, Ticket } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket";
+import { issueGoldenTicketFn } from "@/lib/buyer-status.functions";
 import { missingSteps, type MemberSteps } from "@/lib/account-rollup";
 import { HELD_BUYER_TEXT, RESULT_LABELS, RESULT_TONES } from "@/lib/eligibility-engine";
 
@@ -53,11 +53,14 @@ function GoldenTicketPage() {
         navigate({ to: "/buyer/register", replace: true });
         return;
       }
-      const result = await issueGoldenTicketIfEligible({
-        authUserId: user.id,
-        buyerAccountId: acct.id,
-      });
+      // The server reads every step and issues the ticket. Nothing from this page decides it.
+      const result = await issueGoldenTicketFn().catch(() => null);
       if (cancelled) return;
+      if (!result) {
+        setMissing(["We couldn't check your steps just now. Please refresh this page."]);
+        setState("blocked");
+        return;
+      }
       setMissing(result.missing);
       setMembers(result.members);
       setState(result.issued ? "issued" : "blocked");

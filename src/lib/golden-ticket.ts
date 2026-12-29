@@ -1,8 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
-import { logAudit } from "@/lib/audit";
-import { notifyBuyer } from "@/lib/notify";
-import { tetherResidentAgent } from "@/lib/tethering.functions";
-import { accountOwn, loadMemberSteps, type MemberSteps, type RequiredStep } from "@/lib/account-rollup";
+/** The Golden Ticket rule and the enrollment period. Issuing the ticket is server only: golden-ticket.server.ts. */
+import { accountOwn, type MemberSteps, type RequiredStep } from "@/lib/account-rollup";
 
 /** Enrollment period covered by the Digital Key. */
 export const ENROLLMENT_DAYS = 365;
@@ -60,71 +57,6 @@ export function evaluateGoldenTicket(input: GoldenTicketInputs): GoldenTicketSta
   if (!liquidityOk) missing.push("Liquidity verification must be complete");
 
   return { issued: input.goldenTicketIssued, eligible: missing.length === 0, missing };
-}
-
-/**
- * Loads the current state for a buyer account, and issues the Golden Ticket
- * when every gate is satisfied. Safe to call repeatedly — issuance is a no-op
- * once `golden_ticket_issued` is true.
- */
-export async function issueGoldenTicketIfEligible(params: {
-  authUserId: string;
-  buyerAccountId: string;
-}): Promise<GoldenTicketStatus & { issuedNow: boolean; issuedAt: string | null; members: MemberSteps[] }> {
-  const { authUserId, buyerAccountId } = params;
-
-  const { data: account } = await supabase
-    .from("buyer_accounts")
-    .select("id, golden_ticket_issued, golden_ticket_issued_at, liquidity_verified, liquidity_status")
-    .eq("id", buyerAccountId)
-    .maybeSingle();
-
-  if (!account) {
-    return { issued: false, eligible: false, missing: ["Buyer account not found"], issuedNow: false, issuedAt: null, members: [] };
-  }
-  const members = await loadMemberSteps(supabase, buyerAccountId);
-
-  const status = evaluateGoldenTicket({
-    goldenTicketIssued: account.golden_ticket_issued,
-    liquidityVerified: account.liquidity_verified,
-    liquidityStatus: account.liquidity_status,
-    members,
-  });
-
-  if (account.golden_ticket_issued) {
-    return { ...status, issued: true, issuedNow: false, issuedAt: account.golden_ticket_issued_at, members };
-  }
-  if (!status.eligible) return { ...status, issuedNow: false, issuedAt: null, members };
-
-  const now = new Date().toISOString();
-  const { error } = await supabase
-    .from("buyer_accounts")
-    .update({
-      golden_ticket_issued: true,
-      golden_ticket_issued_at: now,
-      onboarding_status: "active",
-    })
-    .eq("id", buyerAccountId);
-
-  if (error) return { ...status, issuedNow: false, issuedAt: null, members };
-
-  await logAudit({
-    actorId: authUserId,
-    actionType: "buyer.golden_ticket_issued",
-    entityType: "buyer_account",
-    entityId: buyerAccountId,
-    metadata: { issued_at: now },
-  });
-  await notifyBuyer(authUserId, "golden_ticket_issued");
-
-  // Resident Agent Selection Logic runs immediately after issuance.
-  try {
-    await tetherResidentAgent({ data: { buyerAccountId } });
-  } catch (e) {
-    console.error("[golden-ticket] resident agent tethering failed", e);
-  }
-
-  return { ...status, issued: true, issuedNow: true, issuedAt: now, members };
 }
 
 /** Days left in the 12-month enrollment period. */

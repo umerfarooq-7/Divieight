@@ -12,7 +12,7 @@ import {
   updateAccountMember,
 } from "@/lib/account-members.functions";
 import { eligibilityOf, samePerson } from "@/lib/account-members";
-import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket";
+import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 
 const as = (user: string) => (harness.userId = user);
 const db = () => harness.db;
@@ -240,7 +240,7 @@ describe("the Account Members card", () => {
     await removeAccountMember({ data: { actingMemberId: B3M, memberId: id } });
     db().table("account_members").find((m) => m.id === B3M)!.vetting_status = "cleared";
     db().seed("signed_documents", [{ buyer_account_id: B3, document_type: "PRA", signed_name: "Dan Three" }]);
-    const gt = await issueGoldenTicketIfEligible({ authUserId: USERS.b3, buyerAccountId: B3 });
+    const gt = await issueGoldenTicketIfEligible(db() as never, { userId: USERS.b3 });
     // Only the active member is evaluated: the removed one neither blocks nor appears.
     expect(gt.members.map((m) => m.memberId)).toEqual([B3M]);
   });

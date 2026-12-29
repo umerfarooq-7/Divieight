@@ -9,6 +9,7 @@ import { listDeclarationsForAdmin } from "@/lib/eligibility-declaration.function
 import { listLivenessForAdmin } from "@/lib/liveness.functions";
 import { latestLiveness } from "@/lib/liveness";
 import { LivenessTestSwitch } from "@/components/LivenessTestSwitch";
+import { IncompleteTickets } from "@/components/IncompleteTickets";
 import { MarkDeclarationUntrue } from "@/components/MarkDeclarationUntrue";
 import { IssueAdverseActionNotice } from "@/components/IssueAdverseActionNotice";
 import { KyoPanel } from "@/components/KyoPanel";
@@ -162,6 +163,7 @@ function AdminBuyers() {
       </div>
 
       <LivenessTestSwitch />
+      <IncompleteTickets />
 
       {/* Eligibility tabs. Held has its own tab and colour, apart from every other status. */}
       <div role="tablist" aria-label="Eligibility" className="mt-6 flex flex-wrap items-center gap-2">

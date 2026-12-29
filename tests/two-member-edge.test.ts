@@ -17,7 +17,7 @@ import { submitEligibilityDeclaration } from "@/lib/eligibility-declaration.func
 import { acknowledgeAsAgent, acknowledgeAsMember, getAuthorizationGateStatus, placeDiligenceDocument } from "@/lib/due-diligence.functions";
 import { grantAuthorityFn } from "@/lib/member-authority.functions";
 import { getMyKyo, getKyoForAdmin } from "@/lib/kyo.functions";
-import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket";
+import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { loadMemberSteps, accountRollup } from "@/lib/account-rollup";
 import { runEnrollmentMaintenance } from "@/lib/enrollment-maintenance.functions";
 import { deliver } from "@/lib/authorization.notify.server";
@@ -86,7 +86,7 @@ function complete(memberId: string, o: { result?: string | null; skip?: string[]
   if (!skip.has("w9")) db().seed("member_w9", [{ ...base, legal_name: m.full_name, tin_last4: "6789", signed_name: m.full_name }]);
 }
 
-const ticket = () => issueGoldenTicketIfEligible({ authUserId: USERS.b1, buyerAccountId: ACCOUNT });
+const ticket = () => issueGoldenTicketIfEligible(db() as never, { userId: USERS.b1 });
 const mine = async () => (as(USERS.b1), getMyAccountMembers());
 const audits = (action: string) => db().audits(action).filter((a) => a.entity_id === ACCOUNT);
 

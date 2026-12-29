@@ -23,6 +23,7 @@ import { ActingMemberGate } from "@/components/ActingMemberGate";
 import { JourneyHandoverCard } from "@/components/JourneyHandoverCard";
 import { block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
 import { acceptAuthorizationFn, getAuthorizationState, recordPlaidLinkFn } from "@/lib/member-steps.functions";
+import { recordFailedLinkFn, submitLiquidityDocumentsFn } from "@/lib/buyer-status.functions";
 
 export const Route = createFileRoute("/buyer/onboarding/liquidity")({
   head: () => ({
@@ -198,10 +199,7 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
       setLinkFailed(true);
       setLinkOpen(false);
       setShowFallback(true);
-      await supabase
-        .from("buyer_accounts")
-        .update({ liquidity_status: "link_failed" })
-        .eq("id", buyer.id);
+      await recordFailedLinkFn().catch(() => null);
       await logAudit({
         actorId: user.id,
         actionType: "buyer.liquidity_link_failed",
@@ -262,24 +260,15 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
     }
 
     if (added.length) {
-      const next = [...docs, ...added];
       // NOTE: manual proof-of-funds requires Broker of Record review. The broker
       // review UI ships with the Month 3 Agent/Broker Module — for now the
       // submission simply parks the account in manual_review_pending.
-      const { error } = await supabase
-        .from("buyer_accounts")
-        .update({
-          liquidity_documents: next as never,
-          liquidity_status: "manual_review_pending",
-          last_activity_at: new Date().toISOString(),
-          stall_warning_sent_at: null,
-          onboarding_status: "liquidity_pending",
-        })
-        .eq("id", buyer.id);
-      if (error) {
-        toast.error(error.message);
-      } else {
-        setDocs(next);
+      const saved = await submitLiquidityDocumentsFn({ data: { documents: added.map((d) => ({ path: d.path, name: d.name })) } }).catch((e: unknown) => {
+        toast.error(e instanceof Error ? e.message : "Your documents weren't submitted.");
+        return null;
+      });
+      if (saved) {
+        setDocs(saved.documents);
         setBuyer({ ...buyer, liquidity_status: "manual_review_pending" });
         await logAudit({
           actorId: user.id,

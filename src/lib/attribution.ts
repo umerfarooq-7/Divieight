@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { logAudit } from "@/lib/audit";
 import { readStoredTokens, rememberToken } from "@/lib/agent-qr";
+import { markDirectBuyerFn } from "@/lib/buyer-status.functions";
 
 /**
  * Lead attribution: QR codes and deep links that connect a buyer's platform
@@ -160,9 +161,7 @@ export async function applyReferralTag(buyerAccountId: string, actorId: string):
   }
   if (readStoredTokens().length > 0) return; // a link is waiting to be stamped as a suggestion
 
-  await db
-    .from("buyer_accounts")
-    .update({ referral_source: "direct_confirmed" })
-    .eq("id", buyerAccountId);
+  // Written by the server: a buyer can't change the referral columns from the browser.
+  await markDirectBuyerFn().catch((e) => console.error("[attribution] marking the buyer direct failed", e));
   void actorId;
 }

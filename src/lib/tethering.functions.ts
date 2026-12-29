@@ -1,5 +1,3 @@
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isResidentInMarket, marketMatches as marketsMatch } from "@/lib/markets";
 
 /**
@@ -326,11 +324,3 @@ export async function runTethering(
     source: referringAgentRole === "resident" ? "refer_only" : "auto",
   });
 }
-
-export const tetherResidentAgent = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { buyerAccountId: string }) => input)
-  .handler(async ({ data, context }): Promise<TetherResult> => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
-    return runTethering(supabaseAdmin as unknown as Db, data.buyerAccountId, context.userId);
-  });

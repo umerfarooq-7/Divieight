@@ -15,6 +15,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
+import { finishVettingStepFn } from "@/lib/buyer-status.functions";
+import { touchBuyerActivity } from "@/lib/enrollment-maintenance";
 import { useAuth } from "@/hooks/use-auth";
 import { logAudit } from "@/lib/audit";
 import { ActingMemberGate, actingAuditMeta } from "@/components/ActingMemberGate";
@@ -165,10 +167,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     const result = await submitEligibilityDeclaration({ data: { actingMemberId: member.id, ...input } });
     if (result.status === "complete") toast.success("Declaration recorded.");
     if (buyer && !coBuyerLogin) {
-      await supabase
-        .from("buyer_accounts")
-        .update({ last_activity_at: new Date().toISOString(), stall_warning_sent_at: null })
-        .eq("id", buyer.id);
+      await touchBuyerActivity(buyer.id);
     }
     setDeclaration(await loadDeclaration(member.id));
   }
@@ -217,10 +216,13 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     }
     // Cleared buyers now pass through the Plaid liquidity gate before the Golden Ticket can be issued. A co-buyer leaves the account alone.
     if (!coBuyerLogin) {
-      await supabase
-        .from("buyer_accounts")
-        .update({ last_activity_at: new Date().toISOString(), stall_warning_sent_at: null, onboarding_status: "liquidity_pending" })
-        .eq("id", buyer.id);
+      // The server checks this member's declaration, signature and result again before it moves the account on.
+      try {
+        await finishVettingStepFn({ data: { actingMemberId } });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "We couldn't save this step. Please try again.");
+        return;
+      }
     }
     // The W-9 is the next step; the liquidity check comes after it.
     navigate({ to: "/buyer/onboarding/w9" });

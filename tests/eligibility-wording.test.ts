@@ -55,7 +55,7 @@ describe("no old wording is left in the app", () => {
 
   it("the Golden Ticket and Vetted Buyer names are kept", () => {
     expect(readFileSync("src/routes/buyer.dashboard.tsx", "utf8")).toContain("Golden Ticket · Vetted Buyer");
-    expect(readFileSync("src/lib/notify.ts", "utf8")).toContain("Vetted Buyer");
+    expect(readFileSync("src/lib/golden-ticket.server.ts", "utf8")).toContain("Vetted Buyer");
     expect(readFileSync("src/routes/buyer.golden-ticket.tsx", "utf8")).toContain("Vetted Buyer");
     expect(readFileSync("src/routes/index.tsx", "utf8")).toContain("Vetted Buyers");
   });

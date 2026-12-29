@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { logAudit } from "@/lib/audit";
+import { openVerificationRequestFn, submitVerificationDocumentsFn } from "@/lib/buyer-status.functions";
 import { ActingMemberGate, actingAuditMeta } from "@/components/ActingMemberGate";
 import { latestLiveness } from "@/lib/liveness";
 import { verificationRequestCopy } from "@/constants/eligibilityCheckCopy";
@@ -103,17 +104,9 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
       setMemberId(m?.id ?? null);
       setDocs(((m?.verification_documents as unknown as DocEntry[]) ?? []).slice());
 
-      // Park the account in review so the buyer can log back out and return.
-      await supabase
-        .from("buyer_accounts")
-        .update({ last_activity_at: new Date().toISOString(), stall_warning_sent_at: null, onboarding_status: "verification_pending" })
-        .eq("id", b.id);
-      if (m?.id) {
-        await supabase
-          .from("account_members")
-          .update({ vetting_status: "verification_pending" })
-          .eq("id", m.id);
-      }
+      // Park the account in review so the buyer can log back out and return. The server does this only when a question is really open.
+      if (m?.id) await openVerificationRequestFn({ data: { actingMemberId: m.id } }).catch(() => null);
+      if (cancelled) return;
       setReady(true);
     })();
     return () => {
@@ -143,18 +136,12 @@ function VerificationForMember({ actingMemberId }: { actingMemberId: string }) {
     }
 
     if (added.length) {
-      const next = [...docs, ...added];
-      const { error } = await supabase
-        .from("account_members")
-        .update({
-          verification_documents: next as never,
-          vetting_status: "verification_pending",
-        })
-        .eq("id", memberId);
-      if (error) {
-        toast.error(error.message);
-      } else {
-        setDocs(next);
+      const saved = await submitVerificationDocumentsFn({ data: { actingMemberId: memberId, documents: added.map((d) => ({ path: d.path, name: d.name })) } }).catch((e: unknown) => {
+        toast.error(e instanceof Error ? e.message : "Your documents weren't submitted.");
+        return null;
+      });
+      if (saved) {
+        setDocs(saved.documents);
         await logAudit({
           actorId: user.id,
           actionType: "buyer.verification_documents_submitted",

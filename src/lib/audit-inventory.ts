@@ -50,7 +50,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Onboarding", "Plaid consent (Block 1)", "covered", { actions: ["buyer.plaid_consent_given"], files: ["src/lib/member-steps.server.ts"] }),
   E("Onboarding", "LPOA acceptance (Block 2)", "covered", { actions: ["buyer.block2_lpoa_accepted"], files: ["src/lib/member-steps.server.ts"] }),
   E("Onboarding", "W-9 submitted", "covered", { actions: ["buyer.w9_submitted"], files: ["src/lib/w9.server.ts"] }),
-  E("Onboarding", "Golden Ticket issued", "covered", { actions: ["buyer.golden_ticket_issued"], files: ["src/lib/golden-ticket.ts"], tables: ["buyer_accounts"] }),
+  E("Onboarding", "Golden Ticket issued", "covered", { actions: ["buyer.golden_ticket_issued"], files: ["src/lib/golden-ticket.server.ts"], tables: ["buyer_accounts"] }),
   // ---- Declarations and results -------------------------------------------------------------------
   E("Declarations", "Eligibility declaration made", "covered", { actions: ["buyer.eligibility_declaration_made"], files: ["src/lib/eligibility-declaration.server.ts"], tables: ["eligibility_declarations"], note: "The answers are never in the log." }),
   E("Declarations", "Eligibility result determined", "covered", { actions: ["eligibility.recomputed"], files: ["src/lib/eligibility-engine.server.ts"], tables: ["eligibility_results"] }),

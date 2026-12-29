@@ -6,7 +6,8 @@ import { seedPod, IDS, USERS, steps } from "./fixtures";
 import { DECISION_PAGE_SPEC_VERSION, STANDARD_VERSION } from "@/constants/eligibilityCopy";
 import { BLOCK1_VERSION, BLOCK2_VERSION, block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
 import { accountRollup, loadMemberSteps, missingSteps, ACCOUNT_STATUS_LABELS } from "@/lib/account-rollup";
-import { evaluateGoldenTicket, issueGoldenTicketIfEligible } from "@/lib/golden-ticket";
+import { evaluateGoldenTicket } from "@/lib/golden-ticket";
+import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { acceptAuthorizationFn, getAuthorizationState, getSignatureState, recordPlaidLinkFn, signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { canSignOnBehalf, combinedAvailable, combinedLiquidityPasses, waitingOnBlock } from "@/lib/member-steps.server";
 import { getMyAccountMembers, removeAccountMember, addAccountMember } from "@/lib/account-members.functions";
@@ -45,7 +46,7 @@ function complete(memberId: string, o: Partial<{ result: string | null; skip: st
   if (!skip.has("w9")) db().seed("member_w9", [{ ...base, legal_name: m.full_name, tin_last4: "6789", signed_name: m.full_name }]);
 }
 
-const ticket = () => issueGoldenTicketIfEligible({ authUserId: USERS.b1, buyerAccountId: A });
+const ticket = () => issueGoldenTicketIfEligible(db() as never, { userId: USERS.b1 });
 
 beforeEach(() => {
   seedPod(db());
