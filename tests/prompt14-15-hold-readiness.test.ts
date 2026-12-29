@@ -136,6 +136,7 @@ describe("Prompt 15 — Closing Readiness", () => {
       ["closing_funds", true],
       ["insurance", true],
       ["entity_stage2", true],
+      ["heavy_lifting_agent", true],
       ["closing_hold", true],
       ["agent_holds", true],
     ]);

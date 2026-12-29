@@ -356,15 +356,17 @@ describe("What a pending request is waiting on (buyer label, admin warning)", ()
     expect(await stage(id)).toBe("commission_members");
   });
 
-  it("flags a commission-bearing request queued before any HLA has accepted", async () => {
+  it("refuses a request before an agent has accepted, and flags an open one whose agent was cleared", async () => {
     seedPod(db());
-    db().table("pods")[0]!.hla_status = "invited";
     as(USERS.admin);
     seedOfferDocuments(db());
-    const { hlaMissing } = await createAuthorizationRequest({
-      data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: {} },
-    });
-    expect(hlaMissing).toBe(true);
+    const send = () =>
+      createAuthorizationRequest({
+        data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: {} },
+      });
+    await send();
+    db().table("pods")[0]!.hla_status = "awaiting_selection";
+    await expect(send()).rejects.toThrow("waiting for a Heavy Lifting Agent who has accepted");
     expect((await listAdminAuthorizations()).rows[0]!.hlaMissing).toBe(true);
 
     db().table("pods")[0]!.hla_status = "accepted";

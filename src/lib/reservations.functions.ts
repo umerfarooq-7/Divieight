@@ -275,6 +275,12 @@ export const createReservation = createServerFn({ method: "POST" })
       });
     });
 
+    // The Heavy Lifting Agent can be chosen from the first reservation.
+    await followUp("heavy_lifting_selection", async () => {
+      const { afterShareReserved } = await import("@/lib/hla-selection.server");
+      await afterShareReserved(adminDb as never, data.propertyId);
+    });
+
     // Dual-agency safeguard at Hard-Lock. Should never fire; if it does,
     // it logs a compliance alert because it means an earlier check missed.
     await followUp("dual_agency_check", async () => {
@@ -431,6 +437,10 @@ export const withdrawReservation = createServerFn({ method: "POST" })
           actorId: userId,
           reason: "reservation_withdrawn",
         });
+
+        // A chosen Heavy Lifting Agent whose last buyer just left is cleared.
+        const { clearIfNoBuyerLeft } = await import("@/lib/hla-selection.server");
+        await clearIfNoBuyerLeft(supabaseAdmin as never, property.id, userId);
 
         // Platform-driven substitution: remaining members get a redacted
         // vacancy notice, and exactly one candidate is invited at a time.

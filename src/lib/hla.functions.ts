@@ -1,10 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { formatMarkets } from "@/lib/markets";
 import {
-  HLA_ACCEPTANCE_WINDOW_DAYS,
   type Briefcase,
-  type EligibleAgent,
   type HlaInvitation,
   type PodSelectionDetail,
   type PodSummary,
@@ -14,17 +11,11 @@ import {
 /**
  * Heavy Lifting Agent (HLA) selection workflow — Rev 44, two-phase.
  *
- * TRIGGER POINT SUBSTITUTION (flagged for the spec owner):
- * the spec says selection happens "after the pod reaches Hard-Lock". The FSB
- * defines Hard-Lock as freezing on the FIRST share reservation, when the pod
- * may still have a single tethered Resident Agent. This build therefore uses a
- * practical trigger: selection becomes available at System-Lock (all 8 shares
- * reserved), so the full roster of tethered Resident Agents exists before
- * anyone is picked. CONFIRM with the client whether literal first-share
- * Hard-Lock timing is intended — if so, change SELECTION_TRIGGER below.
+ * WHEN: from the first reservation of a buyer who has a Resident Agent, and it can change until all eight shares are taken. After that an agent who
+ * has accepted is final. The rules are in src/lib/hla-selection.server.ts, and the database holds them too (hla-early-selection.sql).
  *
  * PHASE 2 (future): after the Launch Period — the earlier of the first 25 pods
- * reaching this selection trigger, or 12 months from the first pod's trigger —
+ * reaching all eight shares, or 12 months from the first pod to do so —
  * replace/extend the manual pick with an automated weighted calculation using
  * platform tenure and transaction productivity. Weighting parameters are
  * versioned and the version used at each selection is recorded
@@ -37,8 +28,6 @@ import {
  * any commercial relationship with the Platform may influence selection. No
  * such field exists in this module by design.
  */
-
-const SELECTION_TRIGGER = "system_lock";
 
 type Db = { from: (t: string) => any };
 
@@ -61,126 +50,6 @@ async function agentFor(db: Db, userId: string) {
   return data ?? null;
 }
 
-function deadlineFrom(iso: Date) {
-  return new Date(iso.getTime() + HLA_ACCEPTANCE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
-}
-
-/** Ensure a pods row exists for every property that has reached the trigger. */
-async function syncPods(db: Db) {
-  const { data: properties } = await db
-    .from("properties")
-    .select("id, address, city, state, zip, listing_status")
-    .eq("listing_status", SELECTION_TRIGGER);
-
-  for (const p of properties ?? []) {
-    const { data: existing } = await db
-      .from("pods")
-      .select("id")
-      .eq("property_id", p.id)
-      .maybeSingle();
-    if (existing) continue;
-    const { data: created } = await db
-      .from("pods")
-      .insert({ property_id: p.id, hla_status: "awaiting_selection" })
-      .select("id")
-      .maybeSingle();
-    if (created?.id) {
-      await db.from("notifications").insert({
-        seller_id: null,
-        message: `Pod for ${p.address}, ${p.city} is ready — select a Heavy Lifting Agent.`,
-        type: "hla_selection",
-      });
-    }
-  }
-  return properties ?? [];
-}
-
-/**
- * Eligible pool: EXCLUSIVELY the Resident Agents already tethered to buyer
- * accounts holding an active reservation inside this pod. Mirrored by a
- * database trigger so a direct write cannot bypass it.
- *
- * Size is whatever the real distinct agent count is — NEVER assumed to be 8.
- * A pod legitimately has fewer tethered agents than shares when (a) one agent
- * represents multiple buyers in the pod (allowed, counted once here and
- * surfaced via buyersInPod), or (b) a Hybrid Exit seller retains shares, which
- * have no buyer and therefore no tethered Resident Agent at all.
- */
-async function eligiblePool(db: Db, propertyId: string): Promise<EligibleAgent[]> {
-  const { data: reservations } = await db
-    .from("pod_reservations")
-    .select("buyer_account_id, shares_reserved, reserved_at, status")
-    .eq("property_id", propertyId)
-    .eq("status", "reserved");
-
-  const buyerIds = (reservations ?? []).map((r: any) => r.buyer_account_id);
-  if (buyerIds.length === 0) return [];
-
-  const { data: buyerRows } = await db
-    .from("buyer_accounts")
-    .select("id, tethered_resident_agent_id")
-    .in("id", buyerIds);
-  // The pool is each buyer's agent on THIS property, so a Listing Agent who was
-  // replaced here (per-property agent) never enters it.
-  const { withPropertyAgents } = await import("@/lib/property-agent.server");
-  const buyers = await withPropertyAgents(db, propertyId, (buyerRows ?? []) as any[]);
-
-  const counts = new Map<string, number>();
-  for (const b of buyers ?? []) {
-    if (!b.tethered_resident_agent_id) continue;
-    counts.set(b.tethered_resident_agent_id, (counts.get(b.tethered_resident_agent_id) ?? 0) + 1);
-  }
-  if (counts.size === 0) return [];
-
-  const { data: agents } = await db
-    .from("agents")
-    .select("id, full_name, license_state, markets, created_at, broker_id, eo_lapsed, eo_expires_at")
-    .in("id", [...counts.keys()]);
-
-  // An agent whose E&O coverage has lapsed may not be selected as Heavy
-  // Lifting Agent until coverage is restored.
-  const { eoBlocksNewWork } = await import("@/lib/eo-expiry");
-  const covered = (agents ?? []).filter((a: any) => !eoBlocksNewWork(a));
-
-  const brokerIds = (agents ?? []).map((a: any) => a.broker_id).filter(Boolean);
-  const brokerNames = new Map<string, string>();
-  if (brokerIds.length) {
-    const { data: brokers } = await db
-      .from("brokers")
-      .select("id, brokerage_name")
-      .in("id", brokerIds);
-    for (const b of brokers ?? []) brokerNames.set(b.id, b.brokerage_name);
-  }
-
-  // Informational only in Phase 1 — never used in a scoring formula yet.
-  const closed = new Map<string, number>();
-  const { data: closedRows } = await db
-    .from("pods")
-    .select("heavy_lifting_agent_id")
-    .eq("hla_status", "accepted")
-    .in("heavy_lifting_agent_id", [...counts.keys()]);
-  for (const r of closedRows ?? []) {
-    if (r.heavy_lifting_agent_id)
-      closed.set(r.heavy_lifting_agent_id, (closed.get(r.heavy_lifting_agent_id) ?? 0) + 1);
-  }
-
-  const now = Date.now();
-  return covered.map((a: any) => ({
-    agentId: a.id,
-    fullName: a.full_name,
-    licenseState: a.license_state ?? "—",
-    serviceArea: formatMarkets(a.markets),
-    joinedAt: a.created_at,
-    tenureDays: Math.max(
-      0,
-      Math.floor((now - new Date(a.created_at).getTime()) / (24 * 60 * 60 * 1000)),
-    ),
-    closedTransactions: closed.get(a.id) ?? 0,
-    brokerageName: a.broker_id ? (brokerNames.get(a.broker_id) ?? null) : null,
-    buyersInPod: counts.get(a.id) ?? 0,
-  }));
-}
-
 async function podSummary(db: Db, pod: any, property: any): Promise<PodSummary> {
   let heavyLifterName: string | null = null;
   if (pod.heavy_lifting_agent_id) {
@@ -191,7 +60,9 @@ async function podSummary(db: Db, pod: any, property: any): Promise<PodSummary> 
       .maybeSingle();
     heavyLifterName = a?.full_name ?? null;
   }
-  const eligible = await eligiblePool(db, pod.property_id);
+  const { eligiblePool, selectionState } = await import("@/lib/hla-selection.server");
+  const { eligible } = await eligiblePool(db, pod.property_id);
+  const state = await selectionState(db, pod);
   return {
     podId: pod.id,
     propertyId: pod.property_id,
@@ -201,11 +72,16 @@ async function podSummary(db: Db, pod: any, property: any): Promise<PodSummary> 
     zip: property?.zip ?? "",
     listingStatus: property?.listing_status ?? "",
     hlaStatus: pod.hla_status,
+    heavyLifterId: pod.heavy_lifting_agent_id ?? null,
     heavyLifterName,
     selectedAt: pod.selected_at ?? null,
+    acceptedAt: pod.accepted_at ?? null,
     acceptanceDeadlineAt: pod.acceptance_deadline_at ?? null,
     eligibleCount: eligible.length,
     cycle: pod.selection_cycle ?? 0,
+    sharesFilled: state.shares.filled,
+    final: state.final,
+    agentProblem: state.problem,
   };
 }
 
@@ -218,6 +94,7 @@ export const listPods = createServerFn({ method: "POST" })
   .handler(async ({ context }): Promise<PodSummary[]> => {
     if (!(await requireAdmin(context.supabase, context.userId))) return [];
     const db = await admin();
+    const { syncPods } = await import("@/lib/hla-selection.server");
     await syncPods(db);
     const { data: pods } = await db.from("pods").select("*").order("created_at", { ascending: false });
     const ids = (pods ?? []).map((p: any) => p.property_id);
@@ -267,7 +144,8 @@ export const getPodSelection = createServerFn({ method: "POST" })
       .maybeSingle();
 
     const summary = await podSummary(db, pod, property);
-    const eligible = await eligiblePool(db, pod.property_id);
+    const { eligiblePool } = await import("@/lib/hla-selection.server");
+    const { eligible, unavailable } = await eligiblePool(db, pod.property_id);
 
     const { data: cycles } = await db
       .from("pod_hla_selections")
@@ -298,9 +176,12 @@ export const getPodSelection = createServerFn({ method: "POST" })
       selectedAt: c.selected_at,
       outcome: c.outcome,
       outcomeAt: c.outcome_at ?? null,
+      endedHow: c.ended_how ?? null,
+      endedAt: c.ended_at ?? null,
+      endedReason: c.ended_reason ?? null,
     }));
 
-    return { ...summary, eligible, history };
+    return { ...summary, eligible, unavailable, history };
   });
 
 export const selectHeavyLifter = createServerFn({ method: "POST" })
@@ -310,87 +191,8 @@ export const selectHeavyLifter = createServerFn({ method: "POST" })
     if (!(await requireAdmin(context.supabase, context.userId))) {
       return { error: "Admin access required." };
     }
-    const db = await admin();
-    const { data: pod } = await db.from("pods").select("*").eq("id", data.podId).maybeSingle();
-    if (!pod) return { error: "Pod not found." };
-    if (pod.hla_status === "pending_acceptance" || pod.hla_status === "accepted") {
-      return { error: "This pod already has a Heavy Lifting Agent in place." };
-    }
-
-    // Validation-level eligible-pool enforcement (the DB trigger repeats it).
-    const eligible = await eligiblePool(db, pod.property_id);
-    if (!eligible.some((a) => a.agentId === data.agentId)) {
-      return { error: "That agent is not tethered to a buyer in this pod." };
-    }
-
-    const { data: agent } = await db
-      .from("agents")
-      .select("id, auth_user_id, full_name, broker_id")
-      .eq("id", data.agentId)
-      .maybeSingle();
-    if (!agent) return { error: "Agent not found." };
-
-    const now = new Date();
-    const cycle = (pod.selection_cycle ?? 0) + 1;
-
-    await db
-      .from("pods")
-      .update({
-        heavy_lifting_agent_id: agent.id,
-        selection_method: "manual",
-        selected_by: context.userId,
-        selected_at: now.toISOString(),
-        selection_basis: data.basis?.trim() || null,
-        hla_status: "pending_acceptance",
-        acceptance_deadline_at: deadlineFrom(now),
-        accepted_at: null,
-        declined_at: null,
-        selection_cycle: cycle,
-      })
-      .eq("id", pod.id);
-
-    // Append-only cycle record — a re-selection never overwrites the original.
-    await db.from("pod_hla_selections").insert({
-      pod_id: pod.id,
-      cycle,
-      property_id: pod.property_id,
-      agent_id: agent.id,
-      broker_id: agent.broker_id ?? null,
-      selection_method: "manual",
-      selected_by: context.userId,
-      selection_basis: data.basis?.trim() || null,
-      selected_at: now.toISOString(),
-      outcome: "pending_acceptance",
-    });
-
-    await db.from("notifications").insert({
-      seller_id: agent.auth_user_id,
-      message:
-        "You have been selected as Heavy Lifting Agent for a pod — accept or decline within 3 days.",
-      type: "hla_invitation",
-    });
-
-    await db.from("audit_log").insert({
-      actor_id: context.userId,
-      actor_type: "agent",
-      action_type: cycle > 1 ? "pod.heavy_lifter_reselected" : "pod.heavy_lifter_selected",
-      entity_type: "pod",
-      entity_id: pod.id,
-      metadata: {
-        pod_id: pod.id,
-        property_id: pod.property_id,
-        agent_id: agent.id,
-        broker_of_record_id: agent.broker_id ?? null,
-        phase: "manual",
-        selection_cycle: cycle,
-        selected_by: context.userId,
-        basis: data.basis?.trim() || null,
-        selected_at: now.toISOString(),
-        trigger_point: SELECTION_TRIGGER,
-      },
-    });
-
-    return { ok: true };
+    const { chooseHeavyLifter } = await import("@/lib/hla-selection.server");
+    return chooseHeavyLifter(await admin(), context.userId, data);
   });
 
 /* ------------------------------------------------------------------ */
@@ -488,39 +290,32 @@ export const respondToHlaInvitation = createServerFn({ method: "POST" })
     const now = new Date().toISOString();
     const accepted = data.choice === "accept";
 
+    const { chosenAgentProblem, reopenSelection } = await import("@/lib/hla-selection.server");
     if (accepted) {
-      await db
+      const problem = await chosenAgentProblem(db, pod);
+      if (problem) return { error: `You can't accept this now: ${problem.replace(/^their/, "your").replace(/^they are/, "you are")}.` };
+      // Only the invitation that is still open: the Manager may have chosen someone else a moment earlier.
+      const { data: done, error } = await db
         .from("pods")
         .update({ hla_status: "accepted", accepted_at: now })
-        .eq("id", pod.id);
+        .eq("id", pod.id)
+        .eq("heavy_lifting_agent_id", agent.id)
+        .eq("selection_cycle", pod.selection_cycle)
+        .eq("hla_status", "pending_acceptance")
+        .select("id");
+      if (error) return { error: error.message };
+      if (!done?.length) return { error: "This invitation is no longer open." };
+      await db.from("pod_hla_selections").update({ outcome: "accepted", outcome_at: now }).eq("pod_id", pod.id).eq("cycle", pod.selection_cycle);
       await markPodRoles(db, pod);
     } else {
-      // Reset for an alternate pick from the remaining eligible pool.
-      await db
-        .from("pods")
-        .update({
-          hla_status: "awaiting_selection",
-          heavy_lifting_agent_id: null,
-          selection_method: null,
-          selected_by: null,
-          selected_at: null,
-          selection_basis: null,
-          acceptance_deadline_at: null,
-          declined_at: now,
-        })
-        .eq("id", pod.id);
+      // Open again for another agent of this pod.
+      if (!(await reopenSelection(db, pod, "declined", now))) return { error: "This invitation is no longer open." };
       await db.from("notifications").insert({
         seller_id: null,
         message: "A Heavy Lifting Agent declined — select an alternate from the pod's eligible pool.",
         type: "hla_selection",
       });
     }
-
-    await db
-      .from("pod_hla_selections")
-      .update({ outcome: accepted ? "accepted" : "declined", outcome_at: now })
-      .eq("pod_id", pod.id)
-      .eq("cycle", pod.selection_cycle);
 
     await db.from("audit_log").insert({
       actor_id: context.userId,
@@ -545,14 +340,14 @@ export const respondToHlaInvitation = createServerFn({ method: "POST" })
 
 /** Tag the remaining tethered Resident Agents as passive FOR THIS POD only. */
 async function markPodRoles(db: Db, pod: any) {
-  const eligible = await eligiblePool(db, pod.property_id);
-  for (const a of eligible) {
-    const isHl = a.agentId === pod.heavy_lifting_agent_id;
+  const { agentsInPod } = await import("@/lib/hla-selection.server");
+  for (const agentId of (await agentsInPod(db, pod.property_id)).keys()) {
+    const isHl = agentId === pod.heavy_lifting_agent_id;
     const { data: existing } = await db
       .from("pod_agent_roles")
       .select("id")
       .eq("pod_id", pod.id)
-      .eq("agent_id", a.agentId)
+      .eq("agent_id", agentId)
       .maybeSingle();
     const row = {
       is_heavy_lifter: isHl,
@@ -562,7 +357,7 @@ async function markPodRoles(db: Db, pod: any) {
     if (existing?.id) {
       await db.from("pod_agent_roles").update(row).eq("id", existing.id);
     } else {
-      await db.from("pod_agent_roles").insert({ pod_id: pod.id, agent_id: a.agentId, ...row });
+      await db.from("pod_agent_roles").insert({ pod_id: pod.id, agent_id: agentId, ...row });
     }
   }
 }
@@ -582,7 +377,7 @@ export const getBriefcase = createServerFn({ method: "POST" })
     const { data: pod } = await db.from("pods").select("*").eq("id", data.podId).maybeSingle();
     if (!pod) return { error: "Pod not found." };
     if (!isManager && (pod.hla_status !== "accepted" || pod.heavy_lifting_agent_id !== agent!.id)) {
-      return { error: "The Master Briefcase unlocks once you accept the Heavy Lifting role." };
+      return { error: "The Master Briefcase is open only to the pod's current Heavy Lifting Agent, after they accept." };
     }
 
     const { data: property } = await db
@@ -702,13 +497,9 @@ export const postBriefcaseMessage = createServerFn({ method: "POST" })
     const isManager = await requireAdmin(context.supabase, context.userId);
     if (!agent && !isManager) return { error: "Agent profile not found." };
     if (!isManager) {
-      const { data: role } = await db
-        .from("pod_agent_roles")
-        .select("id")
-        .eq("pod_id", data.podId)
-        .eq("agent_id", agent!.id)
-        .maybeSingle();
-      if (!role) return { error: "You are not part of this pod." };
+      // The same rule as reading it: only the agent who has accepted now, so a replaced agent can't write here.
+      const { data: pod } = await db.from("pods").select("heavy_lifting_agent_id, hla_status").eq("id", data.podId).maybeSingle();
+      if (pod?.hla_status !== "accepted" || pod.heavy_lifting_agent_id !== agent!.id) return { error: "Only the pod's Heavy Lifting Agent can write here." };
     }
 
     await db.from("pod_messages").insert({
@@ -724,7 +515,10 @@ export const postBriefcaseMessage = createServerFn({ method: "POST" })
 /* 3-calendar-day acceptance window sweep (manually triggerable)       */
 /* ------------------------------------------------------------------ */
 
-export async function runHlaAcceptanceSweep(db: Db): Promise<{ timedOut: number }> {
+export async function runHlaAcceptanceSweep(db: Db): Promise<{ timedOut: number; cleared: number }> {
+  const { reopenSelection, syncPods } = await import("@/lib/hla-selection.server");
+  // Also opens the pods of homes with a first reservation, and clears a choice whose last buyer left, if the moment itself was missed.
+  const { cleared } = await syncPods(db);
   const nowIso = new Date().toISOString();
   const { data: pods } = await db
     .from("pods")
@@ -740,25 +534,7 @@ export async function runHlaAcceptanceSweep(db: Db): Promise<{ timedOut: number 
       ? await db.from("agents").select("id, broker_id").eq("id", agentId).maybeSingle()
       : { data: null };
 
-    await db
-      .from("pods")
-      .update({
-        hla_status: "awaiting_selection",
-        heavy_lifting_agent_id: null,
-        selection_method: null,
-        selected_by: null,
-        selected_at: null,
-        selection_basis: null,
-        acceptance_deadline_at: null,
-        declined_at: nowIso,
-      })
-      .eq("id", pod.id);
-
-    await db
-      .from("pod_hla_selections")
-      .update({ outcome: "timed_out", outcome_at: nowIso })
-      .eq("pod_id", pod.id)
-      .eq("cycle", pod.selection_cycle);
+    if (!(await reopenSelection(db, pod, "timed_out", nowIso))) continue;
 
     await db.from("notifications").insert({
       seller_id: null,
@@ -786,5 +562,5 @@ export async function runHlaAcceptanceSweep(db: Db): Promise<{ timedOut: number 
     });
     timedOut += 1;
   }
-  return { timedOut };
+  return { timedOut, cleared };
 }

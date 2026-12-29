@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Boxes } from "lucide-react";
 import { listOversoldHomes, listPods } from "@/lib/hla.functions";
-import { HLA_STATUS_LABELS } from "@/lib/hla";
+import { FINAL_CHOICE_TEXT, HLA_STATUS_LABELS } from "@/lib/hla";
 import { when, StatusToneClass } from "@/lib/admin";
 
 export const Route = createFileRoute("/admin/pods/")({
@@ -26,8 +26,9 @@ function AdminPods() {
           Pods &amp; Heavy Lifting Agents
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          A pod appears here once all eight shares are reserved (System-Lock), so the full
-          roster of tethered Resident Agents is known before a Heavy Lifting Agent is chosen.
+          A home appears here as soon as a buyer with a Resident Agent reserves a share. You can
+          choose the Heavy Lifting Agent then, and change the choice until all eight shares are
+          reserved. After that it is final.
         </p>
       </header>
 
@@ -49,7 +50,7 @@ function AdminPods() {
         <p className="text-sm text-muted-foreground">Loading pods…</p>
       ) : pods.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-          No pods have reached the selection trigger yet.
+          No home has a reservation yet.
         </div>
       ) : (
         <div className="space-y-4">
@@ -78,7 +79,10 @@ function AdminPods() {
                   >
                     {HLA_STATUS_LABELS[p.hlaStatus]}
                   </span>
-                  <p className="mt-2">{p.eligibleCount} eligible tethered agent(s)</p>
+                  <p className="mt-2 font-medium text-foreground">{p.sharesFilled} of 8 shares reserved</p>
+                  <p>
+                    {p.eligibleCount} agent{p.eligibleCount === 1 ? "" : "s"} to choose from
+                  </p>
                   {p.heavyLifterName ? <p>Heavy Lifter: {p.heavyLifterName}</p> : null}
                   {p.acceptanceDeadlineAt ? (
                     <p>Responds by {when(p.acceptanceDeadlineAt)}</p>
@@ -87,10 +91,17 @@ function AdminPods() {
                 </div>
               </div>
 
+              {p.agentProblem ? (
+                <p role="alert" className="mt-4 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-foreground">
+                  The chosen agent can't act: {p.agentProblem}. Choose another agent.
+                </p>
+              ) : null}
+
               {p.hlaStatus === "accepted" ? (
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <p className="text-sm text-muted-foreground">
-                    Heavy Lifting Agent accepted {when(p.selectedAt)}.
+                    Heavy Lifting Agent accepted {when(p.acceptedAt ?? p.selectedAt)}.
+                    {p.final ? ` ${FINAL_CHOICE_TEXT}.` : ""}
                   </p>
                   <Link
                     to="/admin/pods/$id/briefcase"
@@ -98,6 +109,13 @@ function AdminPods() {
                     className="inline-flex items-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
                   >
                     Open Master Briefcase
+                  </Link>
+                  <Link
+                    to="/admin/pods/$id/select-heavy-lifter"
+                    params={{ id: p.podId }}
+                    className="inline-flex items-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
+                  >
+                    {p.final ? "Selection history" : "Change agent"}
                   </Link>
                 </div>
               ) : (
@@ -107,8 +125,8 @@ function AdminPods() {
                   className="mt-4 inline-flex items-center rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
                 >
                   {p.hlaStatus === "awaiting_selection"
-                    ? `Pod for ${p.address} is ready — select a Heavy Lifting Agent`
-                    : "Review selection"}
+                    ? "Choose the Heavy Lifting Agent"
+                    : "Review or change"}
                 </Link>
               )}
             </section>

@@ -167,6 +167,20 @@ export async function closingReadiness(db: Db, propertyId: string): Promise<Read
     });
   }
 
+  // Eight shares and a Heavy Lifting Agent who has accepted. The agent can be chosen earlier, so one doesn't prove the other.
+  {
+    const { fullPodBlocker } = await import("@/lib/hla-selection.server");
+    const notReady = await fullPodBlocker(db, propertyId);
+    items.push({
+      key: "heavy_lifting_agent",
+      label: "Full pod and Heavy Lifting Agent",
+      ok: !notReady,
+      summary: notReady ?? "All eight shares are reserved and the agent has accepted",
+      details: [],
+      link: "/admin/pods",
+    });
+  }
+
   // 7. Broker Closing Hold (Prompt 14)
   {
     const { closingHoldStatus, closingHoldMessage } = await import("@/lib/closing-hold-gate.server");

@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS, hoursFromNow, seedOfferDocuments } from "./fixtures";
+import { fillPod, seedPod, IDS, USERS, hoursFromNow, seedOfferDocuments } from "./fixtures";
 import { QualiaAdapter } from "@/lib/title-adapters/qualia";
 import { getTitleAdapter } from "@/lib/title-adapters";
 import { ingestTitleWebhook, simulateMilestone, buildClosingBundle } from "@/lib/title-escrow.server";
@@ -32,6 +32,7 @@ afterEach(() => {
 
 function seed() {
   seedPod(db());
+  fillPod(db());
   db().seed("sellers", [{ id: IDS.seller, email: "seller@test.local", full_name: "Sam Seller" }]);
 }
 
@@ -110,7 +111,7 @@ describe("Closing Bundle", () => {
     expect(r.simulated).toBe(true);
     expect(order().bundle_payload).toMatchObject({
       propertyId: IDS.property,
-      seller: { sellerId: IDS.seller, retainedShares: 0 },
+      seller: { sellerId: IDS.seller, retainedShares: 5 },
     });
     const sent = db().audits("title.closing_bundle_sent")[0].metadata;
     expect(sent.trigger).toBe("offer_acceptance_authorized");

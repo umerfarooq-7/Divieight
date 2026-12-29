@@ -515,6 +515,10 @@ async function declareDefault(
     reason: kind.defaultReason,
   });
 
+  // A chosen Heavy Lifting Agent whose last buyer just left is cleared.
+  const { clearIfNoBuyerLeft } = await import("@/lib/hla-selection.server");
+  await clearIfNoBuyerLeft(db as never, row.property_id, actorId);
+
   // Reuse the Member Substitution Pipeline as-is (best efforts).
   const { openSubstitution } = await import("@/lib/substitution-invite.server");
   await openSubstitution(db as never, {

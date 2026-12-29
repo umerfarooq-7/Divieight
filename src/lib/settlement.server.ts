@@ -34,6 +34,7 @@ export interface SettlementBlocker {
     | "agent_transactions_held"
     | "broker_payment_gate"
     | "dual_agency_violation"
+    | "pod_not_ready"
     | "insurance_not_bound"
     | "llc_tin_not_verified"
     | "not_closing_ready"
@@ -269,6 +270,11 @@ export async function settlementPreconditions(db: Db, propertyId: string, parts?
   const { llcTinGate } = await import("@/lib/entity-genesis-stage2.server");
   const tin = await llcTinGate(db, propertyId);
   if (!tin.ok) blockers.push({ code: "llc_tin_not_verified", message: tin.message });
+
+  // The choice can be cleared or reopened while the pod isn't full, so the closing looks again.
+  const { fullPodBlocker } = await import("@/lib/hla-selection.server");
+  const podNotReady = await fullPodBlocker(db, propertyId);
+  if (podNotReady) blockers.push({ code: "pod_not_ready", message: podNotReady });
 
   // Data the instruction itself depends on.
   if (!x.llc.capLocked) blockers.push({ code: "not_closing_ready", message: "The pod isn't Closing-Ready — the cap table isn't locked." });

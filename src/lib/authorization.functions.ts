@@ -220,6 +220,11 @@ export const createAuthorizationRequest = createServerFn({ method: "POST" })
     if (!(await isAdmin(userId))) throw new Error("Not authorized");
     const db = await adminDb();
 
+    // An agent can be chosen and accepted long before the pod is full, so both are checked.
+    const { fullPodBlocker } = await import("@/lib/hla-selection.server");
+    const podNotReady = await fullPodBlocker(db, data.propertyId);
+    if (podNotReady) throw new Error(podNotReady);
+
     const missingDocs = await offerDocumentsMissing(db, data.propertyId);
     if (missingDocs.length > 0) throw new Error(`${notReadyText(missingDocs)} Add what is missing before sending this request.`);
 
@@ -360,10 +365,7 @@ export const createAuthorizationRequest = createServerFn({ method: "POST" })
       },
     });
 
-    // A commission-bearing request with no accepted HLA cannot tender until one is
-    // selected and proposes the provision — tell the admin now, not at closing.
-    const hlaMissing = commissionExpected && !(await heavyLiftingAgentId(db, data.propertyId));
-    return { id: created.id as string, hlaMissing };
+    return { id: created.id as string };
   });
 
 // ---------------------------------------------------------------------------
@@ -999,6 +1001,7 @@ export const listAuthorizationTargets = createServerFn({ method: "GET" })
       .from("pod_reservations")
       .select("buyer_account_id, property_id, status")
       .eq("status", "reserved");
+    const { fullPodBlocker } = await import("@/lib/hla-selection.server");
     const seen = new Set<string>();
     const targets: Array<{
       buyerAccountId: string;
@@ -1008,6 +1011,8 @@ export const listAuthorizationTargets = createServerFn({ method: "GET" })
       gateClear: boolean;
       /** The title commitment, inspection or appraisal still missing: no request can be sent. */
       missingDocuments: DdCategory[];
+      /** Why the pod itself isn't ready (eight shares, an accepted Heavy Lifting Agent), or null. */
+      podNotReady: string | null;
       /** Figures to pre-fill in the terms when this target is picked. */
       suggested: import("@/lib/price-suggestions.server").PriceSuggestion | null;
     }> = [];
@@ -1031,6 +1036,7 @@ export const listAuthorizationTargets = createServerFn({ method: "GET" })
         propertyLabel: propertyLabel(await propertyFor(db, r.property_id)),
         gateClear: gate.clear,
         missingDocuments: gate.missing,
+        podNotReady: await fullPodBlocker(db, r.property_id),
         suggested: suggestions.get(r.property_id) ?? null,
       });
     }
@@ -1160,6 +1166,9 @@ export const proposeCommissionItem = createServerFn({ method: "POST" })
     const hlaId = await heavyLiftingAgentId(db, row.property_id);
     if (!hlaId || hlaId !== agent.id)
       throw new Error("Only the pod's Heavy Lifting Agent may propose the commission provision");
+    const { fullPodBlocker } = await import("@/lib/hla-selection.server");
+    const podNotReady = await fullPodBlocker(db, row.property_id);
+    if (podNotReady) throw new Error(podNotReady);
 
     const { data: property } = await db
       .from("properties")

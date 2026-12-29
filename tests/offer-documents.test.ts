@@ -49,6 +49,7 @@ describe("the list and the words", () => {
 
 describe("the documents must exist", () => {
   it("(1) with no documents, every offer step is refused by the server, and nothing is written or sent", async () => {
+    fillPod();
     for (const a of AUTHORIZATION_ACTIONS) await expect(send(a)).rejects.toThrow("waiting for the title commitment, the inspection and the appraisal");
     expect(db().table("authorization_requests")).toHaveLength(0);
     expect(db().notificationsFor(USERS.b2)).toHaveLength(0);

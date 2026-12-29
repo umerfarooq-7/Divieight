@@ -81,6 +81,7 @@ type Target = {
   propertyLabel: string;
   gateClear: boolean;
   missingDocuments: DdCategory[];
+  podNotReady: string | null;
   suggested: { purchasePrice: number | null; earnestMoney: number | null } | null;
 };
 
@@ -156,7 +157,7 @@ function AdminAuthorizations() {
     }
     setBusy(true);
     try {
-      const created = await create({
+      await create({
         data: {
           propertyId: selected.propertyId,
           buyerAccountId: selected.buyerAccountId,
@@ -169,10 +170,6 @@ function AdminAuthorizations() {
         },
       });
       toast.success("Authorization request queued and the buyer notified.");
-      if (created.hlaMissing)
-        toast.warning(
-          "No Heavy Lifting Agent has accepted on this pod yet. The instrument will stay pending until one is selected, accepts, and proposes the commission provision — or re-queue with the commission box unticked.",
-        );
       setHeadline("");
       setPriorId("");
       setDeadline("");
@@ -232,7 +229,7 @@ function AdminAuthorizations() {
           {targets.map((t) => (
             <option key={`${t.buyerAccountId}:${t.propertyId}`} value={`${t.buyerAccountId}:${t.propertyId}`}>
               {t.buyerEmail ?? t.buyerAccountId} — {t.propertyLabel}
-              {t.missingDocuments.length > 0 ? " (documents missing)" : t.gateClear ? "" : " (acknowledgments outstanding)"}
+              {t.podNotReady ? " (pod not ready)" : t.missingDocuments.length > 0 ? " (documents missing)" : t.gateClear ? "" : " (acknowledgments outstanding)"}
             </option>
           ))}
         </select>
@@ -258,7 +255,17 @@ function AdminAuthorizations() {
                   </li>
                 );
               })}
+              <li className="flex flex-wrap items-center gap-2 text-foreground">
+                {picked.podNotReady ? <Circle className="h-4 w-4 text-muted-foreground" /> : <CheckCircle2 className="h-4 w-4 text-primary" />}
+                All eight shares reserved, and a Heavy Lifting Agent who has accepted
+                {picked.podNotReady ? (
+                  <Link to="/admin/pods" className="text-xs font-medium text-primary underline">
+                    Open pods
+                  </Link>
+                ) : null}
+              </li>
             </ul>
+            {picked.podNotReady ? <p className="mt-2 text-xs text-muted-foreground">{picked.podNotReady}</p> : null}
             {missing.length > 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">{notReadyText(missing)}</p>
             ) : picked.gateClear ? null : (
@@ -343,7 +350,7 @@ function AdminAuthorizations() {
         </div>
         <button
           type="button"
-          disabled={busy || missing.length > 0}
+          disabled={busy || missing.length > 0 || Boolean(picked?.podNotReady)}
           onClick={queue}
           className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >

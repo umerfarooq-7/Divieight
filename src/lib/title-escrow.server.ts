@@ -205,6 +205,10 @@ export async function sendClosingBundle(
   const acceptance = await sellerAcceptanceAuthorized(db, propertyId);
   if (!acceptance && !opts.manualOverrideReason?.trim())
     throw new Error("The offer hasn't been accepted through Buyer-Authorization yet — give a reason to open title manually.");
+  // An agent can be chosen before the pod is full, so the closing checks both itself.
+  const { fullPodBlocker } = await import("@/lib/hla-selection.server");
+  const podNotReady = await fullPodBlocker(db, propertyId);
+  if (podNotReady) throw new Error(podNotReady);
   if (existing) return continueOrder(db, actorId, propertyId, existing, acceptance, opts.manualOverrideReason ?? null);
 
   const bundle = await buildClosingBundle(db, propertyId, acceptance);

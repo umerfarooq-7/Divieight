@@ -137,11 +137,19 @@ export function steps(overrides: Partial<MemberSteps> = {}): MemberSteps {
   };
 }
 
+/** All eight shares are taken: the seller keeps whatever buyers haven't reserved. */
+export function fillPod(db: FakeDb, propertyId: string = IDS.property) {
+  const reserved = db.table("pod_reservations").filter((r) => r.property_id === propertyId && r.status === "reserved").reduce((s, r) => s + (r.shares_reserved ?? 0), 0);
+  const p = db.table("properties").find((x) => x.id === propertyId);
+  if (p) Object.assign(p, { exit_type: "hybrid_exit", retained_shares: Math.max(0, 8 - reserved) });
+}
+
 /**
  * The title commitment, inspection and appraisal an offer waits for, already acknowledged by every member and agent on the property
- * (or not, with acked: false). Safe to call twice.
+ * (or not, with acked: false), and the pod is full, which an offer needs too. Safe to call twice.
  */
 export function seedOfferDocuments(db: FakeDb, propertyId: string = IDS.property, { acked = true, only }: { acked?: boolean; only?: string[] } = {}) {
+  fillPod(db, propertyId);
   const categories = only ?? ["title_commitment", "inspection", "appraisal"];
   for (const category of categories) {
     const id = `offer-${category}-${propertyId}`;

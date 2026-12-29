@@ -78,7 +78,8 @@ function HlaInvitationPage() {
       <div className="mt-6 rounded-xl border border-border bg-card p-5 text-sm text-foreground">
         <p>
           You have been selected to coordinate this pod as the Heavy Lifting Agent. The role
-          covers transaction coordination for all eight shares; the other tethered Resident
+          covers transaction coordination for all eight shares. The Manager can change this
+          choice until all eight are reserved; after that it is final. The other tethered Resident
           Agents remain passive on this pod. Compensation is only the buyer-side commission
           cascade paid at closing by title/escrow through each Broker of Record.
         </p>

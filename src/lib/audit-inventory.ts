@@ -67,6 +67,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Tethering", "Per-property agent assigned", "covered", { actions: ["buyer.property_agent_assigned"], files: ["src/lib/property-agent.server.ts"], tables: ["property_agent_overrides"] }),
   E("Hard lock", "Pod hard-locked", "fixed_app", { actions: ["pod.hard_locked"], files: ["src/lib/reservations.functions.ts"], tables: ["properties"], note: "Only the Entity Genesis step that followed was logged, not the lock itself." }),
   E("Hard lock", "Pod system-locked (all shares reserved)", "fixed_app", { actions: ["pod.system_locked"], files: ["src/lib/reservations.functions.ts"], tables: ["properties"] }),
+  E("Heavy Lifting Agent", "Chosen, changed, cleared, accepted or declined", "covered", { actions: ["pod.heavy_lifter_selected", "pod.heavy_lifter_reselected", "pod.heavy_lifter_replaced", "pod.heavy_lifter_cleared"], files: ["src/lib/hla-selection.server.ts"] }),
   // ---- Authorizations, earnest money, closing funds -----------------------------------------------
   E("Authorizations", "Authorization requested", "covered", { actions: ["authorization.requested"], files: ["src/lib/authorization.functions.ts"], tables: ["authorization_requests"] }),
   E("Authorizations", "Member confirms or declines", "covered", { actions: ["authorization.member_confirmed", "authorization.member_declined"], files: ["src/lib/authorization.functions.ts"], tables: ["authorization_responses"] }),

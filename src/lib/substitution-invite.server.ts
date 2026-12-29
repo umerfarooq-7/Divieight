@@ -414,6 +414,12 @@ export async function respondToInvitation(
     },
   });
 
+  // The pod opens for choosing a Heavy Lifting Agent, and the Manager hears if it is full without one.
+  {
+    const { afterShareReserved } = await import("@/lib/hla-selection.server");
+    await afterShareReserved(db as never, property.id);
+  }
+
   // A Substitute Member funds their pro-rata earnest money and closing funds on
   // the SAME timeline as the member they replace — a condition of installation.
   {
