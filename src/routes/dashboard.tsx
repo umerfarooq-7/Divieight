@@ -331,7 +331,7 @@ function Dashboard() {
                           </h3>
                           {l.status !== "listed" ? (
                             <span className="inline-flex items-center rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
-                              Draft
+                              {l.status === "pending_review" ? "In review" : "Draft"}
                             </span>
                           ) : (
                             <span className="inline-flex items-center rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
@@ -381,7 +381,7 @@ function Dashboard() {
                     {l.listing_rejection_reason && (
                       <div className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-4">
                         <p className="text-sm font-medium text-foreground">
-                          Action required — your Listing Agent rejected this property
+                          Action required: this listing needs changes before it can go live
                         </p>
                         <p className="mt-1 break-words text-sm text-muted-foreground">
                           {l.listing_rejection_reason}
@@ -422,21 +422,21 @@ function Dashboard() {
                         <span className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-muted px-4 text-sm text-muted-foreground" title={LISTING_LOCKED_MESSAGE}>
                           <Lock className="h-3.5 w-3.5" /> Locked — pod full
                         </span>
-                      ) : l.listing_rejection_reason ? (
+                      ) : l.listing_rejection_reason || l.status === "listed" ? (
                         <Link
                           to="/listings/$id/edit"
                           params={{ id: l.id }}
                           className="inline-flex h-9 items-center rounded-md border border-accent bg-accent/10 px-4 text-sm font-medium text-accent transition-colors hover:bg-accent/20"
                         >
-                          Edit property details
+                          {l.status === "listed" ? "Edit listing" : "Edit property details"}
                         </Link>
                       ) : (
                       <Link
-                        to={l.status !== "listed" ? resumeStepFor(l) : "/onboarding/listing"}
+                        to={resumeStepFor(l)}
                         search={{ property: l.id }}
                         className="inline-flex h-9 items-center rounded-md border border-accent bg-accent/10 px-4 text-sm font-medium text-accent transition-colors hover:bg-accent/20"
                       >
-                        {l.status !== "listed" ? "Continue Editing" : "Edit listing"}
+                        Continue Editing
                       </Link>
                       )}
                       <Link

@@ -99,7 +99,7 @@ function ListingScreen() {
       let query = supabase
         .from("properties")
         .select(
-          "property_type, listing_price, usage_tag, bedrooms, bathrooms, square_footage, description, amenities",
+          "id, status, property_type, listing_price, usage_tag, bedrooms, bathrooms, square_footage, description, amenities",
         )
         .eq("seller_id", user.id);
       query = propertyParam
@@ -107,6 +107,11 @@ function ListingScreen() {
         : query.order("created_at", { ascending: false }).limit(1);
       const { data } = await query.maybeSingle();
       if (cancelled || !data) return;
+      // A live listing is changed on its edit page, where the change goes for approval first.
+      if (data.status === "listed") {
+        navigate({ to: "/listings/$id/edit", params: { id: data.id }, replace: true });
+        return;
+      }
       if (data.property_type) setPropertyType(data.property_type);
       if (data.listing_price != null) setPriceStr(String(data.listing_price));
       if (data.usage_tag) setUsageTag(data.usage_tag as UsageTag);
@@ -119,7 +124,7 @@ function ListingScreen() {
     return () => {
       cancelled = true;
     };
-  }, [user, propertyParam]);
+  }, [user, propertyParam, navigate]);
 
 
 

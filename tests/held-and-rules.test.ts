@@ -24,7 +24,7 @@ import { JOINT_OWNERSHIP_ADMIN_NOTE, jointHolderLabel } from "@/lib/entity-genes
 import { KYO_REVIEW_BANNER } from "@/lib/kyo";
 import { sellerListingGate } from "@/lib/seller-eligibility.server";
 import { submitSellerEligibility } from "@/lib/seller-eligibility.functions";
-import { resolveComplianceReview } from "@/lib/listing-approval.functions";
+import { approveListingReview } from "@/lib/listing-approval.functions";
 import { SELLER_INFORMATIONAL_NOTE } from "@/constants/eligibilityCheckCopy";
 import { HELD_BUYER_TEXT, evaluateEligibility } from "@/lib/eligibility-engine";
 import { ENGINE_RULE_SET, RULES_CHANGED_MESSAGE, canonicalJson, currentRulesDefinition, currentRulesHash, engineBehaviourFingerprint } from "@/lib/standard-rules-hash";
@@ -376,14 +376,17 @@ describe("5. seller eligibility stays informational unless the setting is on", (
   beforeEach(() => {
     seedPod(db());
     db().seed("sellers", [{ id: IDS.seller, full_name: "Sam Seller", address: "9 Ranch Rd", date_of_birth: "1970-01-01", exit_type: "hybrid_exit" }]);
-    db().seed("properties", [{ id: P, address: "9 Ranch Rd", seller_id: IDS.seller, status: "pending", content_approval_status: "approved", compliance_status: "needs_review" }]);
-    db().seed("compliance_reviews", [{ id: "rev-1", property_id: P, flagged_phrases: [], status: "pending" }]);
+    db().seed("properties", [{ id: P, address: "9 Ranch Rd", seller_id: IDS.seller, status: "pending", listing_agent_id: null, content_approval_status: "approved", compliance_status: "waiting_review" }]);
+    db().seed("listing_versions", [{ id: "rev-1", property_id: P, kind: "new", status: "admin_review", facts: {}, media: [], agent_approved_at: "2026-12-01T00:00:00Z", scanned_at: "2026-12-01T00:00:00Z", flagged_phrases: [] }]);
+    // The database functions (listing-two-approvals.sql, tested in listing-two-approvals.test.ts).
+    db().rpcResults.approve_listing_version = () => Object.assign(db().table("listing_versions")[0]!, { status: "approved", admin_approved_at: "2026-12-02T00:00:00Z" });
+    db().rpcResults.publish_listing_version = () => Object.assign(db().table("properties").find((p) => p.id === P)!, { status: "listed", published_at: "2026-12-02T00:00:00Z" });
   });
   const prop = () => db().table("properties").find((p) => p.id === P)!;
   const declare = (answers: Record<string, string>) => (as(IDS.seller), submitSellerEligibility({ data: { answers, attestedPersonally: true, signedName: "Sam Seller", supersedesId: null } as never }));
   const publish = async () => {
     as(USERS.admin);
-    await resolveComplianceReview({ data: { reviewId: "rev-1", decision: "approved", note: "Fine" } });
+    await approveListingReview({ data: { versionId: "rev-1" } });
   };
   const flagOn = () => db().seed("governance_settings", [{ key: "gateListingOnSellerEligibility", value: 1 }]);
 

@@ -90,6 +90,10 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Commission", "Commission splits and referral shares recorded at closing", "covered", { actions: ["closing_saga.step_succeeded", "settlement.source_of_truth_generated"], files: ["src/lib/closing-saga.server.ts", "src/lib/saga/orchestrator.server.ts", "src/lib/settlement.server.ts"], tables: ["commission_ledger", "settlement_documents", "buyer_attribution", "pending_referral_agreements"], note: "Protected." }),
   // ---- Votes, resale ------------------------------------------------------------------------------
   E("Votes", "Vote created, ballot cast, vote closed", "covered", { actions: ["vote.created", "vote.ballot_cast", "vote.closed"], files: ["src/lib/votes.server.ts"], tables: ["votes", "vote_ballots"] }),
+  E("Listings", "Listing or change sent for approval", "new", { actions: ["listing.content_submitted_for_approval", "listing.change_submitted_for_approval"], files: ["src/lib/listing-review.server.ts"] }),
+  E("Listings", "Listing Agent's decision on an item, and on the whole listing", "new", { actions: ["listing.content_approved", "listing.content_rejected", "listing.agent_approved", "listing.property_rejected_by_listing_agent"], files: ["src/lib/listing-review.server.ts"] }),
+  E("Listings", "divieight approves or declines", "new", { actions: ["listing.admin_approved", "listing.admin_declined"], files: ["src/lib/listing-review.server.ts"] }),
+  E("Listings", "Listing or change published", "new", { actions: ["listing.published", "listing.change_published"], files: ["src/lib/listing-review.server.ts"], tables: ["properties"] }),
   E("Resale", "Listing created, ROFR, offer, sale completed", "covered", { actions: ["resale.listing_created", "resale.rofr_exercised", "resale.sale_completed"], files: ["src/lib/resale.server.ts"], tables: ["resale_listings", "resale_transactions"] }),
   // ---- Money --------------------------------------------------------------------------------------
   E("Expenses", "Expense created and paid", "covered", { actions: ["expense.created", "expense.marked_paid"], files: ["src/lib/expenses.server.ts"], tables: ["expenses"] }),

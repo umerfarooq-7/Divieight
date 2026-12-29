@@ -7,8 +7,6 @@ import {
   getListingAgentTagState,
   inviteListingAgent,
   searchListingAgents,
-  requestHumanComplianceReview,
-  rescanCompliance,
   autoAssignListingAgent,
   type ListingAgentOption,
   type ListingAgentTagState,
@@ -17,9 +15,10 @@ import { tagListingAgent } from "@/lib/listing-approval.functions";
 import {
   APPROVAL_STATUS_LABELS,
   COMPLIANCE_STATUS_LABELS,
+  VERSION_STATUS_LABELS,
 } from "@/lib/listing-approval";
 
-/** Seller-facing: tag or invite the Listing Agent, and see both review gates. */
+/** Seller-facing: tag or invite the Listing Agent, and see both approvals. */
 export function ListingAgentTagger({ propertyId }: { propertyId: string }) {
   const [state, setState] = useState<ListingAgentTagState | null>(null);
   const [query, setQuery] = useState("");
@@ -91,14 +90,14 @@ export function ListingAgentTagger({ propertyId }: { propertyId: string }) {
     <div className="rounded-xl border border-border bg-card p-6">
       <h3 className="font-display text-lg font-semibold text-foreground">Listing Agent</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        Your Listing Agent reviews and approves all public listing content before it
-        can go live on the marketplace.
+        Your Listing Agent approves the facts, price, photos and text of your listing. Then
+        divieight reviews it. It goes live once both have approved it.
       </p>
 
       {state?.listingRejectionReason && (
         <div className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-4">
           <p className="text-sm font-medium text-foreground">
-            Your Listing Agent rejected this property
+            This listing needs changes before it can go live
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{state.listingRejectionReason}</p>
         </div>
@@ -230,13 +229,13 @@ export function ListingAgentTagger({ propertyId }: { propertyId: string }) {
       {state && (
         <div className="mt-6 space-y-2 border-t border-border pt-4 text-sm">
           <p className="text-muted-foreground">
-            Gate 1:{" "}
+            Listing Agent approval:{" "}
             <span className="font-medium text-foreground">
               {APPROVAL_STATUS_LABELS[state.contentApprovalStatus] ?? state.contentApprovalStatus}
             </span>
           </p>
           <p className="text-muted-foreground">
-            Gate 2:{" "}
+            divieight review:{" "}
             <span className="font-medium text-foreground">
               {COMPLIANCE_STATUS_LABELS[state.complianceStatus] ?? state.complianceStatus}
             </span>
@@ -255,51 +254,14 @@ export function ListingAgentTagger({ propertyId }: { propertyId: string }) {
             </div>
           )}
 
-          {state.flaggedPhrases.length > 0 && (
-            <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+          {state.change && (
+            <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
               <p className="text-sm font-medium text-foreground">
-                Held in compliance review for: {state.flaggedPhrases.join(", ")}
+                Your change: {VERSION_STATUS_LABELS[state.change.status] ?? state.change.status}
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      const res = await rescanCompliance({ data: { propertyId } });
-                      toast.success(
-                        res.flagged.length === 0
-                          ? "Compliance cleared."
-                          : `Still flagged: ${res.flagged.join(", ")}`,
-                      );
-                      await refresh();
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  I revised the copy — rescan
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      await requestHumanComplianceReview({ data: { propertyId } });
-                      toast.success("Human review requested.");
-                      await refresh();
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Request human review
-                </Button>
-              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {state.change.reason ? `${state.change.reason} ` : ""}Your live listing has not changed.
+              </p>
             </div>
           )}
         </div>

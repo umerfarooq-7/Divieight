@@ -1,24 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { parseMarkets } from "@/lib/markets";
-import { scanForTriggerPhrases, type TriggerPhraseHit } from "@/lib/compliance-phrases";
-import type {
-  ComplianceReview,
-  ContentItem,
-  Disposition,
-  ListingAgentProperty,
-} from "@/lib/listing-approval";
+import type { ContentItem, ListingAgentProperty, ListingChangeInput, ListingMediaItem, ListingReviewRow } from "@/lib/listing-approval";
+import type { Db as ReviewDb, ItemDecision } from "@/lib/listing-review.server";
 
 /**
- * Listing Agent dashboard, Gate 1 (Listing-Content Approval Queue) and
- * Gate 2 (Pre-Publication Compliance Review).
+ * Listing Agent engagement, the approval queue, and divieight's review.
  *
- * PUBLISH RULE: `properties.status` is what the public marketplace reads.
- * It only becomes 'listed' inside `tryPublish()`, which requires BOTH
- * content_approval_status = 'approved' AND compliance_status = 'cleared'.
+ * PUBLISH RULE: `properties.status` is what the public marketplace reads. It becomes 'listed' only inside tryPublish() (listing-review.server.ts), after the
+ * Listing Agent approved every item AND a person at divieight approved the listing. The database refuses anything else (listing-two-approvals.sql).
  *
- * Compensation scope unchanged: Listing Agents are paid only through
- * commission at closing via their Broker of Record. The Platform pays nothing.
+ * Compensation scope unchanged: Listing Agents are paid only through commission at closing via their Broker of Record. The Platform pays nothing.
  */
 
 type Db = { from: (t: string) => any };
@@ -257,7 +249,6 @@ export interface ListingAgentTagState {
   contentApprovalStatus: string;
   complianceStatus: string;
   status: string;
-  flaggedPhrases: string[];
   rejectedItems: { id: string; label: string; reason: string | null }[];
   /** 'none' | 'pending' | 'accepted' | 'declined' */
   engagementStatus: string;
@@ -266,6 +257,8 @@ export interface ListingAgentTagState {
   /** Set when an engaged Listing Agent rejected the whole property. */
   listingRejectionReason: string | null;
   listingRejectedAt: string | null;
+  /** A change to a live listing that is waiting or was sent back. The live listing has not changed. */
+  change: { status: string; reason: string | null } | null;
 }
 
 export const getListingAgentTagState = createServerFn({ method: "POST" })
@@ -305,11 +298,11 @@ export const getListingAgentTagState = createServerFn({ method: "POST" })
       .eq("property_id", property.id)
       .eq("disposition", "rejected");
 
-    const { data: review } = await db
-      .from("compliance_reviews")
-      .select("flagged_phrases, status")
+    const { data: version } = await db
+      .from("listing_versions")
+      .select("kind, status, decline_reason")
       .eq("property_id", property.id)
-      .order("created_at", { ascending: false })
+      .order("submitted_at", { ascending: false })
       .limit(1)
       .maybeSingle();
 
@@ -320,8 +313,6 @@ export const getListingAgentTagState = createServerFn({ method: "POST" })
       contentApprovalStatus: property.content_approval_status ?? "not_submitted",
       complianceStatus: property.compliance_status ?? "not_started",
       status: property.status,
-      flaggedPhrases:
-        review && review.status !== "approved" ? ((review.flagged_phrases ?? []) as string[]) : [],
       rejectedItems: ((rejected ?? []) as any[]).map((r) => ({
         id: r.id,
         label: r.label ?? r.item_type,
@@ -331,6 +322,10 @@ export const getListingAgentTagState = createServerFn({ method: "POST" })
       engagementDeclineReason: property.listing_agent_decline_reason ?? null,
       listingRejectionReason: property.listing_rejection_reason ?? null,
       listingRejectedAt: property.listing_rejected_at ?? null,
+      change:
+        version?.kind === "change" && !["published", "superseded", "replaced"].includes(version.status)
+          ? { status: version.status, reason: version.decline_reason ?? null }
+          : null,
     };
   });
 
@@ -549,157 +544,33 @@ export const rejectListingProperty = createServerFn({ method: "POST" })
     const db = await admin();
     const agent = await agentFor(db, context.userId);
     if (!agent) throw new Error("Not authorized.");
-    const reason = data.reason.trim();
-    if (reason.length < 5) throw new Error("Give the seller a reason for the rejection.");
-
-    const { data: property } = await db
-      .from("properties")
-      .select("id, address, seller_id, listing_agent_id, listing_agent_engagement_status")
-      .eq("id", data.propertyId)
-      .maybeSingle();
-    if (!property || property.listing_agent_id !== agent.id) throw new Error("Listing not found.");
-    if (property.listing_agent_engagement_status !== "accepted") {
-      throw new Error("Accept the engagement before reviewing this property.");
-    }
-
-    await db
-      .from("properties")
-      .update({
-        status: "draft",
-        content_approval_status: "changes_requested",
-        compliance_status: "not_started",
-        listing_rejection_reason: reason,
-        listing_rejected_at: new Date().toISOString(),
-        listing_rejected_by_agent_id: agent.id,
-      })
-      .eq("id", property.id);
-    await audit(db, {
-      actorId: context.userId,
-      actorType: "agent",
-      actionType: "listing.property_rejected_by_listing_agent",
-      entityType: "property",
-      entityId: property.id,
-      metadata: { agent_id: agent.id, reason },
-    });
-    await notifyUser(
-      db,
-      property.seller_id,
-      `${agent.full_name} rejected ${property.address}: ${reason}. Edit your property details and resubmit.`,
-      "listing_agent",
-    );
-    return { ok: true };
+    const { returnListing } = await import("@/lib/listing-review.server");
+    return returnListing(db as ReviewDb, { userId: context.userId, agent, propertyId: data.propertyId, reason: data.reason });
   });
 
 /* ------------------------------------------------------------------ */
-/* 2. Submitting content into Gate 1                                    */
+/* 2. The seller sends a listing, or a change to a live one             */
 /* ------------------------------------------------------------------ */
 
-/**
- * Snapshots every public-facing content element (description, photo captions,
- * virtual tour narrative) into the approval queue and moves the property to
- * `pending_review`. Called at the end of the seller's listing flow.
- */
 export const submitListingForApproval = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { propertyId: string; change?: ListingChangeInput | null }) => data)
+  .handler(async ({ data, context }) => {
+    const { submitListing } = await import("@/lib/listing-review.server");
+    return submitListing((await admin()) as ReviewDb, { userId: context.userId, propertyId: data.propertyId, change: data.change ?? null });
+  });
+
+/** What the seller's edit page needs: is the listing live, and what is waiting or was sent back. */
+export const getListingReviewState = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: { propertyId: string }) => data)
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: property } = await db
-      .from("properties")
-      .select("id, seller_id, address, description, listing_agent_id, status")
-      .eq("id", data.propertyId)
-      .maybeSingle();
-    if (!property || property.seller_id !== context.userId) throw new Error("Property not found.");
-    // A seller who keeps shares becomes a member of the LLC: their W-9 must be on file before the home goes for approval.
-    await (await import("@/lib/seller-w9.server")).assertSellerW9ForProperty(db as never, { userId: context.userId, propertyId: property.id });
-
-    const { data: media } = await db
-      .from("property_media")
-      .select("id, caption, narrative, media_type, display_order")
-      .eq("property_id", property.id);
-
-    const items: any[] = [];
-    if (property.description?.trim()) {
-      items.push({
-        property_id: property.id,
-        item_type: "description",
-        label: "Listing description",
-        contributor_id: context.userId,
-        original_content: property.description.trim(),
-      });
-    }
-    ((media ?? []) as any[]).forEach((m, i) => {
-      if (m.media_type === "photo" && m.caption?.trim()) {
-        items.push({
-          property_id: property.id,
-          item_type: "photo_caption",
-          label: `Photo caption ${i + 1}`,
-          media_id: m.id,
-          contributor_id: context.userId,
-          original_content: m.caption.trim(),
-        });
-      }
-      if (m.media_type === "virtual_tour" && m.narrative?.trim()) {
-        items.push({
-          property_id: property.id,
-          item_type: "virtual_tour_narrative",
-          label: "Virtual tour narrative",
-          media_id: m.id,
-          contributor_id: context.userId,
-          original_content: m.narrative.trim(),
-        });
-      }
-    });
-
-    // Re-submission replaces any prior pending/rejected snapshot.
-    await db
-      .from("listing_content_items")
-      .delete()
-      .eq("property_id", property.id)
-      .in("disposition", ["pending", "rejected"]);
-    if (items.length > 0) await db.from("listing_content_items").insert(items);
-
-    await db
-      .from("properties")
-      .update({
-        status: "pending_review",
-        content_approval_status: items.length > 0 ? "pending" : "approved",
-        compliance_status: "not_started",
-        // A fresh submission clears any earlier whole-property rejection.
-        listing_rejection_reason: null,
-        listing_rejected_at: null,
-      })
-      .eq("id", property.id);
-
-    await audit(db, {
-      actorId: context.userId,
-      actorType: "seller",
-      actionType: "listing.content_submitted_for_approval",
-      entityType: "property",
-      entityId: property.id,
-      metadata: { item_count: items.length },
-    });
-
-    if (property.listing_agent_id) {
-      const { data: agent } = await db
-        .from("agents")
-        .select("auth_user_id")
-        .eq("id", property.listing_agent_id)
-        .maybeSingle();
-      if (agent?.auth_user_id) {
-        await notifyUser(
-          db,
-          agent.auth_user_id,
-          `${items.length} listing content item(s) await your approval for ${property.address}.`,
-          "listing_approval",
-        );
-      }
-    }
-
-    // No content to review at Gate 1 — go straight to Gate 2.
-    if (items.length === 0) await runComplianceGate(db, property.id, context.userId);
-
-    return { ok: true, itemCount: items.length };
+    const property = await assertSellerOwns(db, data.propertyId, context.userId);
+    const { data: v } = await db.from("listing_versions").select("kind, status, facts, media, decline_reason, submitted_at").eq("property_id", property.id).order("submitted_at", { ascending: false }).limit(1).maybeSingle();
+    if (!v || v.kind !== "change" || v.status === "published" || v.status === "superseded" || v.status === "replaced") return { change: null };
+    const { signedMedia } = await import("@/lib/listing-review.server");
+    return { change: { status: v.status as string, reason: (v.decline_reason as string | null) ?? null, submittedAt: v.submitted_at as string, facts: v.facts as ListingChangeInput["facts"], media: await signedMedia(v.media as ListingMediaItem[]) } };
   });
 
 /* ------------------------------------------------------------------ */
@@ -735,7 +606,7 @@ export const listMyListingProperties = createServerFn({ method: "GET" })
     let query = db
       .from("properties")
       .select(
-        "id, address, city, state, zip, status, listing_status, listing_price, content_approval_status, compliance_status, seller_id, listing_agent_id",
+        "id, address, city, state, zip, status, listing_status, listing_price, exit_type, retained_shares, content_approval_status, compliance_status, seller_id, listing_agent_id",
       )
       .not("listing_agent_id", "is", null)
       // Only engagements the agent actually accepted appear in their portfolio.
@@ -749,10 +620,9 @@ export const listMyListingProperties = createServerFn({ method: "GET" })
     const ids = rows.map((r) => r.id);
     const [{ data: sellers }, { data: reservations }, { data: pods }, { data: pending }] =
       await Promise.all([
-        // Exit type / retention election live on the seller record.
         db
           .from("sellers")
-          .select("id, full_name, exit_type, retained_shares")
+          .select("id, full_name")
           .in("id", rows.map((r) => r.seller_id)),
         db.from("pod_reservations").select("property_id, shares_reserved, status").in("property_id", ids),
         db.from("pods").select("property_id, status, hla_status, closing_hold_active").in("property_id", ids),
@@ -785,8 +655,8 @@ export const listMyListingProperties = createServerFn({ method: "GET" })
       status: r.status,
       listing_status: r.listing_status ?? "forming",
       listing_price: r.listing_price,
-      exit_type: sellerById.get(r.seller_id)?.exit_type ?? null,
-      retained_shares: sellerById.get(r.seller_id)?.retained_shares ?? null,
+      exit_type: r.exit_type ?? null,
+      retained_shares: r.retained_shares ?? null,
       content_approval_status: r.content_approval_status ?? "not_submitted",
       compliance_status: r.compliance_status ?? "not_started",
       seller_name: sellerById.get(r.seller_id)?.full_name ?? null,
@@ -826,423 +696,66 @@ export const listApprovalQueue = createServerFn({ method: "GET" })
       .eq("disposition", "pending")
       .order("created_at", { ascending: true });
 
+    // The pictures come from the version being approved, not from the live page.
+    const waiting = (items ?? []) as any[];
+    const versionIds = Array.from(new Set(waiting.map((i) => i.version_id).filter(Boolean)));
+    const { data: versions } = versionIds.length ? await db.from("listing_versions").select("id, kind, media").in("id", versionIds) : { data: [] };
+    const { signedMedia } = await import("@/lib/listing-review.server");
+    const byVersion = new Map<string, { kind: string; media: Awaited<ReturnType<typeof signedMedia>> }>();
+    for (const v of (versions ?? []) as any[]) byVersion.set(v.id, { kind: v.kind, media: await signedMedia(v.media as ListingMediaItem[]) });
+
     return {
-      items: ((items ?? []) as any[]).map((i) => ({
-        ...i,
-        address: addressById.get(i.property_id) ?? "",
-      })) as ContentItem[],
+      items: waiting.map((i) => {
+        const v = byVersion.get(i.version_id);
+        const shown = i.item_type === "photos" ? (v?.media ?? []) : i.item_type === "photo_caption" ? (v?.media ?? []).filter((m) => m.id === i.media_id) : [];
+        return { ...i, address: addressById.get(i.property_id) ?? "", isChange: v?.kind === "change", photos: shown.map((m) => m.signedUrl).filter((u): u is string => !!u) };
+      }) as ContentItem[],
       actingAsBroker: scope.kind === "broker",
     };
   });
 
 export const disposeContentItem = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
-    (data: {
-      itemId: string;
-      disposition: Exclude<Disposition, "pending">;
-      revisedText?: string;
-      reason?: string;
-      unavailabilityNote?: string;
-    }) => data,
-  )
+  .inputValidator((data: ItemDecision) => data)
   .handler(async ({ data, context }) => {
     const db = await admin();
     const scope = await authorizedScope(db, context.supabase, context.userId);
-
-    const { data: item } = await db
-      .from("listing_content_items")
-      .select("*")
-      .eq("id", data.itemId)
-      .maybeSingle();
-    if (!item) throw new Error("Content item not found.");
-
-    const { data: property } = await db
-      .from("properties")
-      .select("id, address, seller_id, listing_agent_id")
-      .eq("id", item.property_id)
-      .maybeSingle();
-    if (!property) throw new Error("Property not found.");
-    if (scope.agentIds && !scope.agentIds.includes(property.listing_agent_id)) {
-      throw new Error("Not authorized for this listing.");
-    }
-
-    if (data.disposition === "approved_with_modification" && !data.revisedText?.trim()) {
-      throw new Error("Provide the revised text.");
-    }
-    if (data.disposition === "rejected" && !data.reason?.trim()) {
-      throw new Error("A reason is required to reject content.");
-    }
-
-    const actingAsBroker = scope.kind === "broker";
-    const decidedAt = new Date().toISOString();
-
-    await db
-      .from("listing_content_items")
-      .update({
-        disposition: data.disposition,
-        revised_content:
-          data.disposition === "approved_with_modification" ? data.revisedText!.trim() : null,
-        reject_reason: data.disposition === "rejected" ? data.reason!.trim() : null,
-        decided_by_agent_id: scope.agent?.id ?? null,
-        decided_by_broker_id: scope.broker?.id ?? null,
-        agent_unavailable: actingAsBroker,
-        unavailability_note: actingAsBroker
-          ? data.unavailabilityNote?.trim() ||
-            "Listing Agent unavailable — approved by their Broker of Record."
-          : null,
-        decided_at: decidedAt,
-      })
-      .eq("id", item.id);
-
-    // If approved with modification, the modified text becomes the live copy.
-    if (data.disposition === "approved_with_modification") {
-      const revised = data.revisedText!.trim();
-      if (item.item_type === "description") {
-        await db.from("properties").update({ description: revised }).eq("id", property.id);
-      } else if (item.media_id && item.item_type === "photo_caption") {
-        await db.from("property_media").update({ caption: revised }).eq("id", item.media_id);
-      } else if (item.media_id) {
-        await db.from("property_media").update({ narrative: revised }).eq("id", item.media_id);
-      }
-    }
-
-    await audit(db, {
-      actorId: context.userId,
-      actorType: actingAsBroker ? "broker" : "agent",
-      actionType:
-        data.disposition === "rejected"
-          ? "listing.content_rejected"
-          : data.disposition === "approved_with_modification"
-            ? "listing.content_approved_with_modification"
-            : "listing.content_approved",
-      entityType: "property",
-      entityId: property.id,
-      metadata: {
-        content_item_id: item.id,
-        item_type: item.item_type,
-        contributor_id: item.contributor_id,
-        original_content: item.original_content,
-        disposition: data.disposition,
-        revision_text: data.revisedText?.trim() ?? null,
-        reject_reason: data.reason?.trim() ?? null,
-        decided_at: decidedAt,
-        decided_by: actingAsBroker ? "broker_of_record" : "listing_agent",
-        broker_id: scope.broker?.id ?? null,
-        agent_id: scope.agent?.id ?? null,
-        agent_unavailable: actingAsBroker,
-        unavailability_note: actingAsBroker
-          ? data.unavailabilityNote?.trim() || "Listing Agent unavailable."
-          : null,
-      },
-    });
-
-    if (data.disposition === "rejected") {
-      await db
-        .from("properties")
-        .update({ content_approval_status: "changes_requested", status: "draft" })
-        .eq("id", property.id);
-      await notifyUser(
-        db,
-        property.seller_id,
-        `Your Listing Agent asked for changes on ${property.address}: ${data.reason!.trim()}`,
-        "listing_approval",
-      );
-      return { ok: true, gateCleared: false, flagged: [] as string[] };
-    }
-
-    // Gate 1 clears only when nothing is left pending or rejected.
-    const { data: remaining } = await db
-      .from("listing_content_items")
-      .select("id, disposition")
-      .eq("property_id", property.id)
-      .in("disposition", ["pending", "rejected"]);
-    if ((remaining ?? []).length > 0) return { ok: true, gateCleared: false, flagged: [] as string[] };
-
-    await db
-      .from("properties")
-      .update({ content_approval_status: "approved" })
-      .eq("id", property.id);
-    await audit(db, {
-      actorId: context.userId,
-      actorType: actingAsBroker ? "broker" : "agent",
-      actionType: "listing.gate1_cleared",
-      entityType: "property",
-      entityId: property.id,
-      metadata: { decided_by: actingAsBroker ? "broker_of_record" : "listing_agent" },
-    });
-
-    const result = await runComplianceGate(db, property.id, context.userId);
-    return { ok: true, gateCleared: true, flagged: result.flagged };
+    // The first approval is the Listing Agent's (or their broker's). divieight gives the second one, and cannot stand in for the first.
+    if (scope.kind === "admin") throw new Error("Only the Listing Agent or their Broker of Record can decide this.");
+    const { decideItem } = await import("@/lib/listing-review.server");
+    return decideItem(db as ReviewDb, { ...data, userId: context.userId, agentId: scope.agent?.id ?? null, brokerId: scope.broker?.id ?? null });
   });
 
 /* ------------------------------------------------------------------ */
-/* 5. Gate 2 — automated compliance filter                              */
+/* 5. divieight's review                                                */
 /* ------------------------------------------------------------------ */
 
-async function runComplianceGate(db: Db, propertyId: string, actorId: string) {
-  const { data: property } = await db
-    .from("properties")
-    .select("id, address, description, seller_id, listing_agent_id")
-    .eq("id", propertyId)
-    .maybeSingle();
-  if (!property) return { flagged: [] as string[] };
-
-  const { data: items } = await db
-    .from("listing_content_items")
-    .select("item_type, label, original_content, revised_content, disposition")
-    .eq("property_id", propertyId)
-    .in("disposition", ["approved", "approved_with_modification"]);
-
-  const hits: TriggerPhraseHit[] = [];
-  ((items ?? []) as any[]).forEach((i) => {
-    const text = i.revised_content ?? i.original_content;
-    hits.push(...scanForTriggerPhrases(text, i.label ?? i.item_type));
-  });
-  if (property.description) {
-    hits.push(...scanForTriggerPhrases(property.description, "Listing description"));
-  }
-
-  const phrases = Array.from(new Set(hits.map((h) => h.phrase)));
-
-  if (phrases.length > 0) {
-    await db.from("compliance_reviews").insert({
-      property_id: propertyId,
-      flagged_phrases: phrases,
-      flagged_excerpts: hits,
-      status: "flagged",
-    });
-    await db
-      .from("properties")
-      .update({ compliance_status: "flagged", status: "pending_review" })
-      .eq("id", propertyId);
-    await audit(db, {
-      actorId,
-      actorType: "agent",
-      actionType: "listing.compliance_flagged",
-      entityType: "property",
-      entityId: propertyId,
-      metadata: { flagged_phrases: phrases, excerpts: hits },
-    });
-
-    const list = phrases.join(", ");
-    await notifyUser(
-      db,
-      property.seller_id,
-      `Compliance review: ${property.address} was held for the phrase(s): ${list}. Revise the copy or request human review.`,
-      "compliance",
-    );
-    if (property.listing_agent_id) {
-      const { data: agent } = await db
-        .from("agents")
-        .select("auth_user_id")
-        .eq("id", property.listing_agent_id)
-        .maybeSingle();
-      if (agent?.auth_user_id) {
-        await notifyUser(
-          db,
-          agent.auth_user_id,
-          `Compliance held ${property.address} for the phrase(s): ${list}.`,
-          "compliance",
-        );
-      }
-    }
-    return { flagged: phrases };
-  }
-
-  await db.from("properties").update({ compliance_status: "cleared" }).eq("id", propertyId);
-  await audit(db, {
-    actorId,
-    actorType: "agent",
-    actionType: "listing.compliance_cleared",
-    entityType: "property",
-    entityId: propertyId,
-  });
-  await tryPublish(db, propertyId, actorId);
-  return { flagged: [] as string[] };
+async function reviewer(context: { supabase: any; userId: string }) {
+  if (!(await isAdmin(context.supabase, context.userId))) throw new Error("Not authorized.");
+  return (await admin()) as ReviewDb;
 }
 
-/** The ONLY path that makes a listing publicly visible. Both gates required. */
-async function tryPublish(db: Db, propertyId: string, actorId: string) {
-  const { data: p } = await db
-    .from("properties")
-    .select("id, address, seller_id, content_approval_status, compliance_status")
-    .eq("id", propertyId)
-    .maybeSingle();
-  if (!p) return false;
-  if (p.content_approval_status !== "approved" || p.compliance_status !== "cleared") return false;
-
-  // When the setting is on, a seller whose eligibility result isn't 'eligible' can't publish. Off by default.
-  const { sellerListingGate } = await import("@/lib/seller-eligibility.server");
-  const gate = await sellerListingGate(db, p.seller_id);
-  if (gate.blocked) {
-    await audit(db, { actorId, actorType: "agent", actionType: "listing.publish_blocked_seller_eligibility", entityType: "property", entityId: propertyId, metadata: { held: gate.held } });
-    await notifyUser(db, p.seller_id, gate.message ?? "", "compliance");
-    return false;
-  }
-
-  await db
-    .from("properties")
-    .update({ status: "listed", published_at: new Date().toISOString() })
-    .eq("id", propertyId);
-  await audit(db, {
-    actorId,
-    actorType: "agent",
-    actionType: "listing.published",
-    entityType: "property",
-    entityId: propertyId,
-    metadata: { gates: ["content_approval", "compliance_review"] },
-  });
-  await notifyUser(
-    db,
-    p.seller_id,
-    `Both review gates cleared — ${p.address} is now live on the marketplace.`,
-    "listing",
-  );
-  return true;
-}
-
-/** Seller/agent asks a human compliance officer to look at a flagged listing. */
-export const requestHumanComplianceReview = createServerFn({ method: "POST" })
+export const listListingReviews = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { propertyId: string; note?: string }) => data)
+  .handler(async ({ context }): Promise<ListingReviewRow[]> => {
+    const db = await reviewer(context);
+    return (await import("@/lib/listing-review.server")).reviewQueue(db);
+  });
+
+export const approveListingReview = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { versionId: string }) => data)
   .handler(async ({ data, context }) => {
-    const db = await admin();
-    const { data: review } = await db
-      .from("compliance_reviews")
-      .select("id, property_id, status")
-      .eq("property_id", data.propertyId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!review) throw new Error("No compliance review on file.");
-
-    await db
-      .from("compliance_reviews")
-      .update({ status: "human_review", resolution_note: data.note?.trim() || null })
-      .eq("id", review.id);
-    await db
-      .from("properties")
-      .update({ compliance_status: "human_review" })
-      .eq("id", data.propertyId);
-    await audit(db, {
-      actorId: context.userId,
-      actorType: "seller",
-      actionType: "listing.compliance_human_review_requested",
-      entityType: "property",
-      entityId: data.propertyId,
-      metadata: { note: data.note?.trim() ?? null },
-    });
-    return { ok: true };
+    const db = await reviewer(context);
+    return (await import("@/lib/listing-review.server")).approveListing(db, { adminId: context.userId, versionId: data.versionId });
   });
 
-/** Seller revised the copy — rescan without needing another Gate 1 pass. */
-export const rescanCompliance = createServerFn({ method: "POST" })
+export const declineListingReview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { propertyId: string }) => data)
+  .inputValidator((data: { versionId: string; reason: string }) => data)
   .handler(async ({ data, context }) => {
-    const db = await admin();
-    const { data: property } = await db
-      .from("properties")
-      .select("id, seller_id")
-      .eq("id", data.propertyId)
-      .maybeSingle();
-    if (!property || property.seller_id !== context.userId) throw new Error("Property not found.");
-    return runComplianceGate(db, data.propertyId, context.userId);
-  });
-
-/* ------------------------------------------------------------------ */
-/* 6. Admin human-review resolution                                     */
-/* ------------------------------------------------------------------ */
-
-export const listComplianceReviews = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<ComplianceReview[]> => {
-    const db = await admin();
-    if (!(await isAdmin(context.supabase, context.userId))) throw new Error("Not authorized.");
-    const { data: reviews } = await db
-      .from("compliance_reviews")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(200);
-    const rows = (reviews ?? []) as any[];
-    if (rows.length === 0) return [];
-    const { data: props } = await db
-      .from("properties")
-      .select("id, address")
-      .in("id", rows.map((r) => r.property_id));
-    const addr = new Map(((props ?? []) as any[]).map((p) => [p.id, p.address]));
-    return rows.map((r) => ({
-      id: r.id,
-      property_id: r.property_id,
-      address: addr.get(r.property_id) ?? "—",
-      flagged_phrases: (r.flagged_phrases ?? []) as string[],
-      status: r.status,
-      resolution_note: r.resolution_note ?? null,
-      created_at: r.created_at,
-      resolved_at: r.resolved_at ?? null,
-    }));
-  });
-
-export const resolveComplianceReview = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((data: { reviewId: string; decision: "approved" | "denied"; note: string }) => data)
-  .handler(async ({ data, context }) => {
-    const db = await admin();
-    if (!(await isAdmin(context.supabase, context.userId))) throw new Error("Not authorized.");
-    if (!data.note.trim()) throw new Error("A decision note is required.");
-
-    const { data: review } = await db
-      .from("compliance_reviews")
-      .select("id, property_id, flagged_phrases")
-      .eq("id", data.reviewId)
-      .maybeSingle();
-    if (!review) throw new Error("Review not found.");
-
-    await db
-      .from("compliance_reviews")
-      .update({
-        status: data.decision,
-        resolution_note: data.note.trim(),
-        resolved_by: context.userId,
-        resolved_at: new Date().toISOString(),
-      })
-      .eq("id", review.id);
-
-    await db
-      .from("properties")
-      .update({ compliance_status: data.decision === "approved" ? "cleared" : "denied" })
-      .eq("id", review.property_id);
-
-    await audit(db, {
-      actorId: context.userId,
-      actorType: "agent",
-      actionType:
-        data.decision === "approved"
-          ? "listing.compliance_human_approved"
-          : "listing.compliance_human_denied",
-      entityType: "property",
-      entityId: review.property_id,
-      metadata: { review_id: review.id, note: data.note.trim(), flagged_phrases: review.flagged_phrases },
-    });
-
-    if (data.decision === "approved") await tryPublish(db, review.property_id, context.userId);
-    else {
-      const { data: p } = await db
-        .from("properties")
-        .select("seller_id, address")
-        .eq("id", review.property_id)
-        .maybeSingle();
-      if (p) {
-        await notifyUser(
-          db,
-          p.seller_id,
-          `Compliance denied publication of ${p.address}: ${data.note.trim()}`,
-          "compliance",
-        );
-      }
-    }
-    return { ok: true };
+    const db = await reviewer(context);
+    return (await import("@/lib/listing-review.server")).declineListing(db, { adminId: context.userId, versionId: data.versionId, reason: data.reason });
   });
 
 /**
@@ -1262,7 +775,7 @@ export const getListingAgentPropertyDetail = createServerFn({ method: "GET" })
     const { data: property } = await db
       .from("properties")
       .select(
-        "id, address, city, state, zip, status, listing_status, listing_price, property_type, bedrooms, bathrooms, square_footage, description, seller_id, listing_agent_id, content_approval_status, compliance_status, listing_agent_engagement_status",
+        "id, address, city, state, zip, status, listing_status, listing_price, property_type, bedrooms, bathrooms, square_footage, description, exit_type, retained_shares, seller_id, listing_agent_id, content_approval_status, compliance_status, listing_agent_engagement_status",
       )
       .eq("id", data.propertyId)
       .maybeSingle();
@@ -1281,7 +794,7 @@ export const getListingAgentPropertyDetail = createServerFn({ method: "GET" })
     const [{ data: seller }, { data: media }, { data: docs }] = await Promise.all([
       db
         .from("sellers")
-        .select("id, full_name, exit_type, retained_shares")
+        .select("id, full_name")
         .eq("id", property.seller_id)
         .maybeSingle(),
       db
@@ -1297,7 +810,13 @@ export const getListingAgentPropertyDetail = createServerFn({ method: "GET" })
         .order("uploaded_at", { ascending: false }),
     ]);
 
-    const photoPaths = ((media ?? []) as any[]).map((m) => m.url).filter(Boolean);
+    // Something is waiting: the preview shows what will be published, not what is live now.
+    const { openVersion } = await import("@/lib/listing-review.server");
+    const waiting = await openVersion(db as ReviewDb, property.id).catch(() => null);
+    const shown = waiting ? { ...property, ...waiting.facts } : property;
+    const shownMedia = waiting ? (waiting.media as ListingMediaItem[]).filter((m) => m.media_type === "photo") : ((media ?? []) as any[]);
+
+    const photoPaths = shownMedia.map((m) => m.url).filter((u): u is string => !!u);
     let photos: { url: string; caption: string | null }[] = [];
     if (photoPaths.length > 0) {
       const { data: signed } = await supabaseAdmin.storage
@@ -1307,8 +826,8 @@ export const getListingAgentPropertyDetail = createServerFn({ method: "GET" })
       ((signed ?? []) as any[]).forEach((s) => {
         if (s.path && s.signedUrl) byPath.set(s.path, s.signedUrl);
       });
-      photos = ((media ?? []) as any[])
-        .map((m) => ({ url: byPath.get(m.url) ?? "", caption: m.caption ?? null }))
+      photos = shownMedia
+        .map((m) => ({ url: byPath.get(m.url ?? "") ?? "", caption: m.caption ?? null }))
         .filter((p) => !!p.url);
     }
 
@@ -1330,26 +849,27 @@ export const getListingAgentPropertyDetail = createServerFn({ method: "GET" })
     return {
       property: {
         id: property.id,
-        address: property.address,
-        city: property.city,
-        state: property.state,
-        zip: property.zip,
+        address: shown.address,
+        city: shown.city,
+        state: shown.state,
+        zip: shown.zip,
         status: property.status,
+        waiting: waiting ? { kind: waiting.kind as string, status: waiting.status as string } : null,
         listing_status: property.listing_status ?? "forming",
-        listing_price: property.listing_price,
-        property_type: property.property_type,
-        bedrooms: property.bedrooms,
-        bathrooms: property.bathrooms,
-        square_footage: property.square_footage,
-        description: property.description,
+        listing_price: shown.listing_price,
+        property_type: shown.property_type,
+        bedrooms: shown.bedrooms,
+        bathrooms: shown.bathrooms,
+        square_footage: shown.square_footage,
+        description: shown.description,
         content_approval_status: property.content_approval_status ?? "not_submitted",
         compliance_status: property.compliance_status ?? "not_started",
       },
       seller: seller
         ? {
             full_name: seller.full_name ?? null,
-            exit_type: seller.exit_type ?? null,
-            retained_shares: seller.retained_shares ?? null,
+            exit_type: shown.exit_type ?? null,
+            retained_shares: shown.retained_shares ?? null,
           }
         : null,
       photos,

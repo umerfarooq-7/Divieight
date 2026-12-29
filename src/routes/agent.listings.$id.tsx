@@ -4,6 +4,7 @@ import { getListingAgentPropertyDetail } from "@/lib/listing-approval.functions"
 import {
   APPROVAL_STATUS_LABELS,
   COMPLIANCE_STATUS_LABELS,
+  VERSION_STATUS_LABELS,
 } from "@/lib/listing-approval";
 
 export const Route = createFileRoute("/agent/listings/$id")({
@@ -81,8 +82,8 @@ function AgentListingDetail() {
           {p.city}, {p.state} {p.zip} · Seller: {detail.seller?.full_name ?? "—"}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Gate 1: {APPROVAL_STATUS_LABELS[p.content_approval_status] ?? p.content_approval_status} ·
-          Gate 2: {COMPLIANCE_STATUS_LABELS[p.compliance_status] ?? p.compliance_status}
+          Listing Agent approval: {APPROVAL_STATUS_LABELS[p.content_approval_status] ?? p.content_approval_status} ·
+          divieight review: {COMPLIANCE_STATUS_LABELS[p.compliance_status] ?? p.compliance_status}
         </p>
       </div>
 
@@ -91,7 +92,9 @@ function AgentListingDetail() {
           Marketplace preview
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          This is how buyers will see the listing once both gates clear.
+          {p.waiting
+            ? `${p.waiting.kind === "change" ? "This is the change the seller sent. The live page has not changed." : "This is what the seller sent."} Status: ${VERSION_STATUS_LABELS[p.waiting.status] ?? p.waiting.status}.`
+            : "This is how buyers see the listing once you and divieight have approved it."}
         </p>
 
         {detail.photos.length > 0 && (

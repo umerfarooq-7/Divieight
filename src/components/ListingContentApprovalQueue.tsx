@@ -9,8 +9,11 @@ import {
 } from "@/lib/listing-approval.functions";
 import { CONTENT_TYPE_LABELS, type ContentItem } from "@/lib/listing-approval";
 
+/** Facts, price and photos are approved or sent back; only text can be reworded. */
+const canReword = (i: ContentItem) => i.item_type === "description" || (Boolean(i.media_id) && (i.item_type === "photo_caption" || i.item_type === "virtual_tour_narrative"));
+
 /**
- * Gate 1 — Listing-Content Approval Queue.
+ * The Listing Agent's approval queue: the facts and price, the photos, and every piece of text.
  * Used by the tagged Listing Agent, or by that agent's Broker of Record when
  * the agent is unavailable (the fallback is recorded in the audit log).
  */
@@ -20,6 +23,7 @@ export function ListingContentApprovalQueue({ propertyId }: { propertyId?: strin
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [reason, setReason] = useState<Record<string, string>>({});
+  const [comment, setComment] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -53,18 +57,17 @@ export function ListingContentApprovalQueue({ propertyId }: { propertyId?: strin
           disposition,
           revisedText: draft[item.id],
           reason: reason[item.id],
+          comment: comment[item.id],
           unavailabilityNote: actingAsBroker ? note : undefined,
         },
       });
-      if (res.gateCleared) {
-        toast.success(
-          res.flagged.length > 0
-            ? `Gate 1 cleared, but compliance flagged: ${res.flagged.join(", ")}`
-            : "Both gates cleared — the listing is now live.",
-        );
-      } else {
-        toast.success("Disposition recorded.");
-      }
+      toast.success(
+        res.sentToReview
+          ? "Everything is approved. It is now waiting for divieight's review."
+          : disposition === "rejected"
+            ? "Sent back to the seller with your reason."
+            : "Decision recorded.",
+      );
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not record that decision.");
@@ -100,18 +103,37 @@ export function ListingContentApprovalQueue({ propertyId }: { propertyId?: strin
             <p className="text-sm font-semibold text-foreground">
               {item.label ?? CONTENT_TYPE_LABELS[item.item_type]}
             </p>
-            <p className="text-xs text-muted-foreground">{item.address}</p>
+            <p className="text-xs text-muted-foreground">
+              {item.address}
+              {item.isChange ? " · Change to a live listing" : ""}
+            </p>
           </div>
           <p className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 text-sm text-foreground">
             {item.original_content}
           </p>
 
-          <Textarea
-            className="mt-3"
-            rows={3}
-            placeholder="Optional: edit the text to approve with modification"
-            value={draft[item.id] ?? ""}
-            onChange={(e) => setDraft((d) => ({ ...d, [item.id]: e.target.value }))}
+          {item.photos && item.photos.length > 0 ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {item.photos.map((url, i) => (
+                <img key={i} src={url} alt={`Listing photo ${i + 1}`} loading="lazy" className="h-28 w-full rounded-md object-cover" />
+              ))}
+            </div>
+          ) : null}
+
+          {canReword(item) ? (
+            <Textarea
+              className="mt-3"
+              rows={3}
+              placeholder="Optional: edit the text to approve with modification"
+              value={draft[item.id] ?? ""}
+              onChange={(e) => setDraft((d) => ({ ...d, [item.id]: e.target.value }))}
+            />
+          ) : null}
+          <Input
+            className="mt-2"
+            placeholder="Optional: a comment for divieight's reviewer"
+            value={comment[item.id] ?? ""}
+            onChange={(e) => setComment((c) => ({ ...c, [item.id]: e.target.value }))}
           />
           <Input
             className="mt-2"
@@ -124,14 +146,16 @@ export function ListingContentApprovalQueue({ propertyId }: { propertyId?: strin
             <Button size="sm" disabled={busy} onClick={() => act(item, "approved")}>
               Approve
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy || !draft[item.id]?.trim()}
-              onClick={() => act(item, "approved_with_modification")}
-            >
-              Approve with modification
-            </Button>
+            {canReword(item) ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || !draft[item.id]?.trim()}
+                onClick={() => act(item, "approved_with_modification")}
+              >
+                Approve with modification
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="destructive"

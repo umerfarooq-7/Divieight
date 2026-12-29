@@ -61,7 +61,6 @@ function MediaScreen() {
   const { property: propertyParam } = Route.useSearch();
 
   const [propertyId, setPropertyId] = useState<string | null>(null);
-  const [propertyStatus, setPropertyStatus] = useState<string | null>(null);
   const [loadingProperty, setLoadingProperty] = useState(true);
   // Saved rows the seller deleted in this session; removed from the DB on save.
   const [removedIds, setRemovedIds] = useState<string[]>([]);
@@ -92,7 +91,11 @@ function MediaScreen() {
         return;
       }
       setPropertyId(data.id);
-      setPropertyStatus(data.status ?? null);
+      // A live listing is changed on its edit page, where the change goes for approval first.
+      if (data.status === "listed") {
+        navigate({ to: "/listings/$id/edit", params: { id: data.id }, replace: true });
+        return;
+      }
 
       // Load already-saved media so the seller can review, reorder, remove,
       // and add to it instead of starting from an empty grid.
@@ -363,24 +366,11 @@ function MediaScreen() {
       setNarrativeRowId(null);
     }
 
-    // Editing a listing that is already live must not push it back to review.
-    if (propertyStatus !== "listed") {
-      const { error: updateErr } = await supabase
-        .from("properties")
-        .update({ status: "pending_review" })
-        .eq("id", propertyId);
-
-      if (updateErr) {
-        setSubmitting(false);
-        toast.error(updateErr.message);
-        return;
-      }
-
-      await supabase
-        .from("sellers")
-        .update({ onboarding_status: "agreement_pending" })
-        .eq("id", user!.id);
-    }
+    // The home goes for approval when the seller sends it, after the agreement step, not here.
+    await supabase
+      .from("sellers")
+      .update({ onboarding_status: "agreement_pending" })
+      .eq("id", user!.id);
 
     await markListingStep(propertyId, "media_upload");
 
@@ -397,12 +387,7 @@ function MediaScreen() {
         has_narrative: Boolean(narrativeTrimmed),
       },
     });
-    if (propertyStatus === "listed") {
-      toast.success("Media updated.");
-      navigate({ to: "/listings/$id", params: { id: propertyId } });
-      return;
-    }
-    toast.success("Media saved. Listing moved to review.");
+    toast.success("Photos saved.");
     navigate({ to: "/onboarding/listing-agent", search: { property: propertyId } });
   }
 

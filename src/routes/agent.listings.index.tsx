@@ -242,13 +242,13 @@ function ListingAgentDashboard() {
 
           <div className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-sm">
             <span className="text-muted-foreground">
-              Gate 1:{" "}
+              Your approval:{" "}
               <span className="font-medium text-foreground">
                 {APPROVAL_STATUS_LABELS[p.content_approval_status] ?? p.content_approval_status}
               </span>
             </span>
             <span className="text-muted-foreground">
-              Gate 2:{" "}
+              divieight review:{" "}
               <span className="font-medium text-foreground">
                 {COMPLIANCE_STATUS_LABELS[p.compliance_status] ?? p.compliance_status}
               </span>
