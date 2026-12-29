@@ -8,7 +8,7 @@ import { createBuyerEnrollmentCheckout } from "@/utils/payments.functions";
 import { saveExecutedSnapshot } from "@/lib/document-access.server";
 import { PRE_PAYMENT_BLOCKED } from "@/lib/document-access";
 import { buildListingAgreement, buildPRA, hashDocument, PRA_VERSION, LISTING_VERSION } from "@/lib/legal-documents";
-import { HOLD_HARMLESS_VERSION, holdHarmlessDocumentText } from "@/lib/hold-harmless";
+import { HOLD_HARMLESS_VERSION, HOLD_HARMLESS_VERSIONS } from "@/lib/hold-harmless";
 
 const db = () => harness.db;
 const as = (u: string) => (harness.userId = u);
@@ -125,7 +125,7 @@ describe("executed documents: pinned to what was signed", () => {
 
   it("a constant text is offered only when it hashes to exactly what was executed", async () => {
     as(USERS.b1);
-    const good = hashDocument(`${HOLD_HARMLESS_VERSION}::${holdHarmlessDocumentText}`);
+    const good = HOLD_HARMLESS_VERSIONS.at(-1)!.hash;
     db().seed("signed_documents", [
       { id: "hh-ok", buyer_account_id: IDS.b1, account_member_id: ALICE, document_type: "HOLD_HARMLESS", document_version: HOLD_HARMLESS_VERSION, signed_name: "Alice One", document_hash: good, created_at: "2026-10-01T00:00:00Z" },
       { id: "hh-old", buyer_account_id: IDS.b1, account_member_id: BOB, document_type: "HOLD_HARMLESS", document_version: "hh-v1", signed_name: "Bob One", document_hash: "djb2_old_0", created_at: "2026-09-01T00:00:00Z" },

@@ -1,5 +1,6 @@
 /** The buyer's status is changed by the server only: the whole onboarding from registration to the Golden Ticket, and each step refused when it wasn't done. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync, readdirSync } from "node:fs";
 import { harness } from "./setup";
 import { IDS, USERS, seedPod } from "./fixtures";
@@ -40,7 +41,7 @@ async function register() {
 const identity = () => saveMemberIdentityFn({ data: { actingMemberId: holder().id, fullName: NAME, address: "1 Main St, Lusk, WY", dateOfBirth: "1980-02-03", idDocumentNumber: "D1", idDocumentPath: `${NEW}/id.jpg` } } as never);
 const selfie = (file = "selfie.jpg") => submitLivenessSelfie({ data: { actingMemberId: holder().id, selfiePath: `${NEW}/${file}`, selfieFileName: file, contentType: "image/jpeg" } });
 const survey = () => saveLifestyleFn({ data: { locations: [{ zip: "82225", area: "Lusk" }], amenities: ["Pool"] } });
-const sign = (documentType: string) => signMemberDocumentFn({ data: { actingMemberId: holder().id, documentType, documentVersion: "v1", documentHash: "h", typedName: NAME } });
+const sign = (documentType: string) => signMemberDocumentFn({ data: { actingMemberId: holder().id, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "h" }), typedName: NAME } });
 const declare = () => submitEligibilityDeclaration({ data: { actingMemberId: holder().id, answers: yes, attestedPersonally: true, signedName: NAME, supersedesId: null } });
 const paid = () => (account().priority_rank_timestamp = "2026-12-01T00:00:00.000Z");
 

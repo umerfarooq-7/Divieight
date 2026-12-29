@@ -1,5 +1,6 @@
 /** Every member-level step per Account Member, and the account status derived from them. */
 import { describe, it, expect, beforeEach } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { seedPod, IDS, USERS, steps } from "./fixtures";
@@ -337,7 +338,7 @@ describe("combined Plaid assets", () => {
 describe("the PRA and the Hold Harmless, signed by each member", () => {
   const sign = (memberId: string, typedName: string, documentType: "PRA" | "HOLD_HARMLESS" = "PRA") => {
     harness.userId = USERS.b1;
-    return signMemberDocumentFn({ data: { actingMemberId: memberId, documentType, documentVersion: "pra-v1", documentHash: "djb2_x", typedName } });
+    return signMemberDocumentFn({ data: { actingMemberId: memberId, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "pra-v1", documentHash: "djb2_x" }), typedName } });
   };
 
   it("every active member signs their own, checked on the server against their own name", async () => {

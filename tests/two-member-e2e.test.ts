@@ -4,6 +4,7 @@
  * members is test-inserted.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { addAccountMember } from "./helpers/shared-member";
@@ -562,7 +563,7 @@ describe("11. each person with their own login: the same account, the same prope
 
   it("the account holder's login no longer signs for Bob, and Bob's login never signs for Alice", async () => {
     const { signMemberDocumentFn } = await import("@/lib/member-steps.functions");
-    const sign = (u: string, member: string, name: string) => (as(u), signMemberDocumentFn({ data: { actingMemberId: member, documentType: "HOLD_HARMLESS", documentVersion: "v", documentHash: "h", typedName: name } } as never));
+    const sign = (u: string, member: string, name: string) => (as(u), signMemberDocumentFn({ data: { actingMemberId: member, documentType: "HOLD_HARMLESS", documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName: name } } as never));
     await expect(sign(USERS.b1, BOB, "Bob Real")).rejects.toThrow();
     await expect(sign(BOB_LOGIN, ALICE, "Alice Real")).rejects.toThrow();
     expect(db().table("signed_documents").filter((d) => d.document_type === "HOLD_HARMLESS")).toHaveLength(0);

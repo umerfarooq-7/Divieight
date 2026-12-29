@@ -137,7 +137,8 @@ const KIND_OF: Record<string, DocKind> = {
 
 async function constantTexts(): Promise<Array<{ kind: DocKind; type: string; version: string; text: string; hash: string }>> {
   const hh = await import("@/lib/hold-harmless");
-  const out = [{ kind: "hold_harmless" as DocKind, type: "HOLD_HARMLESS", version: hh.HOLD_HARMLESS_VERSION, text: hh.holdHarmlessDocumentText, hash: hashDocument(`${hh.HOLD_HARMLESS_VERSION}::${hh.holdHarmlessDocumentText}`) }];
+  // Every version ever signed, by the hash its signature carries: an earlier signature opens the text it was made on.
+  const out = hh.HOLD_HARMLESS_VERSIONS.map((v) => ({ kind: "hold_harmless" as DocKind, type: "HOLD_HARMLESS", version: v.version, text: v.text, hash: v.hash }));
   try {
     const b5 = await import("@/components/Block5AdviceNotice");
     out.push({ kind: "block5" as DocKind, type: b5.BLOCK_5_DOCUMENT_TYPE, version: b5.BLOCK_5_VERSION, text: b5.BLOCK_5_TEXT, hash: b5.BLOCK_5_HASH });

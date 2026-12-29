@@ -3,6 +3,7 @@
  * identity step). One describe per case, numbered as in the brief.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { addAccountMember } from "./helpers/shared-member";
@@ -434,7 +435,7 @@ describe("6. changing members after the Golden Ticket or the cap-table lock is b
 
 describe("7. a wrong typed name is refused on the server, and so is another account's account_member_id", () => {
   const WRONG = "Somebody Else";
-  const signDoc = (acting: string, typedName: string, documentType = "PRA") => (as(USERS.b1), signMemberDocumentFn({ data: { actingMemberId: acting, documentType, documentVersion: "v1", documentHash: "djb2_x", typedName } as never }));
+  const signDoc = (acting: string, typedName: string, documentType = "PRA") => (as(USERS.b1), signMemberDocumentFn({ data: { actingMemberId: acting, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "djb2_x" }), typedName } as never }));
 
   it("PRA, Hold Harmless, the eligibility declaration, the W-9 and a documented-authority grant each refuse a name that isn't the member's", async () => {
     const mismatch = /signature must be|exactly as|legal name/i;
@@ -829,7 +830,7 @@ describe("12. a removed member's historical records stay intact, and the admin c
     complete(ALICE);
     complete(BOB);
     as(USERS.b1);
-    await signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "HOLD_HARMLESS", documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob Real" } as never });
+    await signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "HOLD_HARMLESS", documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName: "Bob Real" } as never });
   });
 
   const bobRecords = () => JSON.stringify(["signed_documents", "eligibility_declarations", "eligibility_results", "member_w9", "member_liveness_checks", "member_plaid_consents", "member_block2_authorizations", "eligibility_page_acknowledgements"].map((t) => rowsOf(t, BOB)));

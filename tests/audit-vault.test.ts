@@ -3,6 +3,7 @@
  * The database side (append-only, the hash chain, tamper detection, the row-level safety net) is proven on a real Postgres in audit-vault-sql.test.ts.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync, existsSync } from "node:fs";
 import { harness } from "./setup";
 import { seedPod, IDS, USERS } from "./fixtures";
@@ -136,7 +137,7 @@ describe("a registered critical action that produces no audit row fails the test
     const text = praText("Alice One");
     await expectAudited("PRA review", ["buyer.pra_review_acknowledged"], () => acknowledgePraReview({ data: { actingMemberId: IDS.b1m1, documentVersion: PRA_VERSION, documentHash: hashDocument(text), reachedEnd: true } }));
     await expectAudited("PRA signature", ["buyer.pra_signed"], () => signMemberDocumentFn({ data: { actingMemberId: IDS.b1m1, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hashDocument(text), typedName: "Alice One" } }));
-    await expectAudited("Hold Harmless signature", ["buyer.hold_harmless_signed"], () => signMemberDocumentFn({ data: { actingMemberId: IDS.b1m1, documentType: "HOLD_HARMLESS", documentVersion: "hh-v2", documentHash: "h", typedName: "Alice One" } }));
+    await expectAudited("Hold Harmless signature", ["buyer.hold_harmless_signed"], () => signMemberDocumentFn({ data: { actingMemberId: IDS.b1m1, documentType: "HOLD_HARMLESS", documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName: "Alice One" } }));
   });
 
   it("configuration, exports and reads of the vault", async () => {

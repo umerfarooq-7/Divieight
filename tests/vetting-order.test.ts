@@ -1,5 +1,6 @@
 /** The bank check comes before the Hold Harmless, and every active member signs their own. */
 import { beforeEach, describe, expect, it } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { harness } from "./setup";
 import { IDS, USERS, seedPod } from "./fixtures";
 import { buyerRedirect } from "@/lib/buyer";
@@ -12,7 +13,7 @@ const db = () => harness.db;
 const A = IDS.b1;
 const [M1, M2] = [IDS.b1m1, IDS.b1m2];
 const account = () => db().table("buyer_accounts").find((a) => a.id === A)!;
-const sign = (id: string, typedName: string) => signMemberDocumentFn({ data: { actingMemberId: id, documentType: "HOLD_HARMLESS", documentVersion: "hh-v2", documentHash: "h", typedName } });
+const sign = (id: string, typedName: string) => signMemberDocumentFn({ data: { actingMemberId: id, documentType: "HOLD_HARMLESS", documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName } });
 const signatures = () => db().table("signed_documents").filter((d) => d.document_type === "HOLD_HARMLESS");
 const consent = async () => {
   for (const m of [M1, M2]) await acceptAuthorizationFn({ data: { actingMemberId: m, block: "block1" } });

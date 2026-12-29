@@ -10,6 +10,7 @@ import { legalNamesMatch } from "@/lib/eligibility-declaration";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { recordAuthorityUse, resolveAuthority } from "@/lib/member-authority.server";
 import { rejectAuthorityAttempt } from "@/lib/member-authority";
+import { CURRENT_HOLD_HARMLESS, HOLD_HARMLESS_CHANGED_MESSAGE } from "@/lib/hold-harmless";
 import { BANK_CHECK_FIRST_MESSAGE, PLAID_SANDBOX, bankCheckComplete, meetsLiquidityThreshold, sandboxBalanceFor, totalAvailableBalance, type PlaidAccountBalance } from "@/lib/liquidity";
 
 type Db = { from: (t: string) => any };
@@ -192,6 +193,8 @@ export async function signMemberDocument(
   if (!id && params.documentType === "HOLD_HARMLESS") {
     const { data: acct } = await db.from("buyer_accounts").select("golden_ticket_issued, liquidity_verified, liquidity_status").eq("id", account.id).maybeSingle();
     if (!bankCheckComplete(acct ?? {})) throw new Error(BANK_CHECK_FIRST_MESSAGE);
+    // What is recorded is the text in force now. A page left open since an earlier version has to be reloaded and read again.
+    if (params.documentVersion !== CURRENT_HOLD_HARMLESS.version || params.documentHash !== CURRENT_HOLD_HARMLESS.hash) throw new Error(HOLD_HARMLESS_CHANGED_MESSAGE);
   }
   if (!id) {
     const { data, error } = await db
@@ -267,7 +270,11 @@ export async function waitingOnSignature(db: Db, accountId: string, documentType
 
 export async function signatureState(db: Db, params: { userId: string; actingMemberId: string; documentType: MemberDocument }) {
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
-  const { data } = await db.from("signed_documents").select("id").eq("buyer_account_id", account.id).eq("document_type", params.documentType).eq("account_member_id", member.id).limit(1);
-  const signed = ((data ?? []) as unknown[]).length > 0 || (params.documentType === "HOLD_HARMLESS" && (await holdHarmlessSigners(db, account.id)).has(member.id));
-  return { signed, memberName: member.full_name ?? "", waitingOn: await waitingOnSignature(db, account.id, params.documentType) };
+  const { data } = await db.from("signed_documents").select("id, document_version").eq("buyer_account_id", account.id).eq("document_type", params.documentType).eq("account_member_id", member.id).limit(1);
+  let row = ((data ?? []) as Array<{ document_version: string | null }>)[0] ?? null;
+  if (!row && params.documentType === "HOLD_HARMLESS" && (await holdHarmlessSigners(db, account.id)).has(member.id)) {
+    const { data: older } = await db.from("signed_documents").select("id, document_version").eq("buyer_account_id", account.id).eq("document_type", "HOLD_HARMLESS").is("account_member_id", null).limit(1);
+    row = ((older ?? []) as Array<{ document_version: string | null }>)[0] ?? { document_version: null };
+  }
+  return { signed: row != null, signedVersion: row?.document_version ?? null, memberName: member.full_name ?? "", waitingOn: await waitingOnSignature(db, account.id, params.documentType) };
 }

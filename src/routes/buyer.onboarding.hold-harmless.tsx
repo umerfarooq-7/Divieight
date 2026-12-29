@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { nextOnboardingStep, type AccountMemberView } from "@/lib/account-members";
 import { loadAccountForPage } from "@/lib/buyer";
-import { HOLD_HARMLESS_VERSION, holdHarmlessDocumentText } from "@/lib/hold-harmless";
+import { CURRENT_HOLD_HARMLESS, HOLD_HARMLESS_VERSIONS } from "@/lib/hold-harmless";
 import { bankCheckComplete } from "@/lib/liquidity";
 import { getSignatureState, signMemberDocumentFn } from "@/lib/member-steps.functions";
 
@@ -47,12 +47,13 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
   const { user } = useAuth();
   const [view, setView] = useState<"loading" | "review" | "open">("loading");
   const [signed, setSigned] = useState(false);
+  // Someone who signed an earlier version sees the text they signed, not the newer one.
+  const [shown, setShown] = useState(CURRENT_HOLD_HARMLESS);
   const [waitingOn, setWaitingOn] = useState<string[]>([]);
   const [checked, setChecked] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [signedName, setSignedName] = useState(member.fullName);
+  const [signedName, setSignedName] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const documentHash = useMemo(() => hashDocument(`${HOLD_HARMLESS_VERSION}::${holdHarmlessDocumentText}`), []);
 
   const openStep = nextOnboardingStep(member)?.path ?? "/buyer/onboarding/liquidity";
   // What is still open besides this page; the Golden Ticket page shows anything the other person has left.
@@ -66,6 +67,7 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
       const state = await getSignatureState({ data: { actingMemberId: member.id, documentType: "HOLD_HARMLESS" } }).catch(() => null);
       if (cancelled) return;
       setSigned(Boolean(state?.signed));
+      setShown((state?.signed ? HOLD_HARMLESS_VERSIONS.find((v) => v.version === state.signedVersion) : null) ?? CURRENT_HOLD_HARMLESS);
       setWaitingOn(state?.waitingOn ?? []);
       if (account && bankCheckComplete(account)) setView("open");
       else if (account?.liquidity_status === "manual_review_pending") setView("review");
@@ -85,7 +87,7 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
     setSubmitting(true);
     try {
       // Checked on the server against this member's own name; recorded against this member only.
-      const r = await signMemberDocumentFn({ data: { actingMemberId: member.id, documentType: "HOLD_HARMLESS", documentVersion: HOLD_HARMLESS_VERSION, documentHash, typedName: typed } });
+      const r = await signMemberDocumentFn({ data: { actingMemberId: member.id, documentType: "HOLD_HARMLESS", documentVersion: shown.version, documentHash: shown.hash, typedName: typed } });
       setSigned(true);
       setWaitingOn(r.waitingOn);
       setModalOpen(false);
@@ -126,15 +128,18 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
         </section>
       ) : (
         <section className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm">
-          <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{holdHarmlessDocumentText}</p>
+          <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{shown.text}</p>
           {signed ? (
             <div className="mt-5">
               <p role="status" className="text-sm font-medium text-foreground">
                 Signed.{waitingOn.length ? ` Still to sign: ${waitingOn.join(" and ")}.` : ""}
               </p>
-              <Button className="mt-4" onClick={() => navigate({ to: nextStep })}>
-                Continue
-              </Button>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Button onClick={() => navigate({ to: nextStep })}>Continue</Button>
+                <Button asChild variant="outline">
+                  <Link to="/buyer/documents">See my signed copy</Link>
+                </Button>
+              </div>
             </div>
           ) : (
             <>
@@ -155,12 +160,12 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
           <DialogHeader>
             <DialogTitle>Sign the Hold Harmless</DialogTitle>
             <DialogDescription>
-              Type {member.fullName ? `${member.fullName}'s` : "your"} full legal name. We record the name, IP address, and a timestamp.
+              Type {member.fullName ? `${member.fullName}'s` : "your"} full legal name. We record the name, the time, your IP address and your device.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="hh-name">Full legal name</Label>
-            <Input id="hh-name" value={signedName} onChange={(e) => setSignedName(e.target.value)} placeholder="Jane A. Doe" />
+            <Input id="hh-name" value={signedName} onChange={(e) => setSignedName(e.target.value)} placeholder="Jane A. Doe" autoComplete="off" />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setModalOpen(false)}>
@@ -174,15 +179,4 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
       </Dialog>
     </div>
   );
-}
-
-function hashDocument(text: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
 }

@@ -1,5 +1,6 @@
 /** Stronger signatures (server-side name checks, full signing records) and documented authority. */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { seedPod, IDS, USERS, acceptBlock2ForAll } from "./fixtures";
@@ -110,11 +111,11 @@ describe("the typed signature is verified on the server", () => {
     as(USERS.b1);
     for (const documentType of ["PRA", "HOLD_HARMLESS"] as const) {
       await expect(signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType, documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob One" } })).rejects.toThrow("The signature must be");
-      await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType, documentVersion: "v1", documentHash: "djb2_x", typedName: "alice one" } });
+      await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "djb2_x" }), typedName: "alice one" } });
     }
     const rows = db().table("signed_documents");
     expect(rows).toHaveLength(2);
-    for (const r of rows) expect(r).toMatchObject({ account_member_id: ALICE, acted_by_member_id: ALICE, signed_name: "alice one", document_hash: "djb2_x", ip_address: harness.ip, authority_grant_id: null });
+    for (const r of rows) expect(r).toMatchObject({ account_member_id: ALICE, acted_by_member_id: ALICE, signed_name: "alice one", document_hash: r.document_type === "PRA" ? "djb2_x" : CURRENT_HOLD_HARMLESS.hash, ip_address: harness.ip, authority_grant_id: null });
     expect(rows.every((r) => r.created_at)).toBe(true);
     expect(rows.every((r) => "user_agent" in r)).toBe(true);
   });
@@ -372,7 +373,7 @@ describe("Block 4, ID scan, liveness, Block 1, Block 2, Hold Harmless and W-9 re
 
   it("without any attempt these all still work for the member themselves", async () => {
     as(USERS.b1);
-    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "HOLD_HARMLESS", documentVersion: "v1", documentHash: "h", typedName: "Alice One" } });
+    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "HOLD_HARMLESS", documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName: "Alice One" } });
     expect(db().table("signed_documents")).toHaveLength(1);
   });
 });

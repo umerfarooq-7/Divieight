@@ -42,7 +42,10 @@ describe("no old wording is left in the app", () => {
 
   it("'vets all members' appears nowhere in the app's text (the locked client file only quotes it in a comment)", () => {
     const hits = files.filter((f) => /vets all members/i.test(text(f)) && !f.endsWith("src/constants/eligibilityCopy.ts"));
-    expect(hits).toEqual([]);
+    // The first Hold Harmless said it. That text is kept, once, so the people who signed it can still open what they signed; nobody is asked to sign it.
+    expect(hits.map((f) => f.replace(/\\/g, "/"))).toEqual(["src/lib/hold-harmless.ts"]);
+    expect(text("src/lib/hold-harmless.ts").match(/vets all members/gi)).toHaveLength(1);
+    expect(holdHarmlessDocumentText).not.toMatch(/vets all members/i);
   });
 
   it("'criminal' only appears where the client's wording or the new Eligibility Check says it", () => {
@@ -113,8 +116,8 @@ describe("the Hold Harmless", () => {
   it("is a new version; the old sentence is gone from the screen", () => {
     expect(HOLD_HARMLESS_VERSION).toBe("hh-v2");
     const page = readFileSync("src/routes/buyer.onboarding.hold-harmless.tsx", "utf8");
-    expect(page).toContain("{holdHarmlessDocumentText}");
-    expect(page).toContain("`${HOLD_HARMLESS_VERSION}::${holdHarmlessDocumentText}`");
+    expect(page).toContain("{shown.text}");
+    expect(page).toContain("documentVersion: shown.version, documentHash: shown.hash");
     expect(page).not.toContain("I acknowledge that while the platform");
   });
 
