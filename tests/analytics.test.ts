@@ -96,7 +96,7 @@ describe("the dashboard reconciles with the underlying tables", () => {
   });
   it("the onboarding funnel, step by step", async () => {
     const f = Object.fromEntries((await board()).funnel.map((s) => [s.key, s.count]));
-    expect(f).toEqual({ registered: 3, eligibility_read: 2, declaration_complete: 2, fee_paid: 2, golden_ticket: 1 });
+    expect(f).toEqual({ registered: 3, eligibility_read: 2, declaration_complete: 2, fee_paid: 2, bank_check: 3, hold_harmless: 0, golden_ticket: 1 });
     expect((await board()).funnel[1]).toMatchObject({ pctOfRegistered: 66.7, pctOfPrevious: 66.7 });
   });
   it("average days between milestones", async () => {

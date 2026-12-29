@@ -9,7 +9,10 @@
  * result, reason code, charge, declaration answer or KYO detail ever reaches an agent.
  */
 
-/** The stage an agent is shown. A held account is shown as an ordinary pending stage, never as "held". */
+/**
+ * The stage an agent is shown. hold_harmless_pending (the last signature, after the bank check) says nothing about a result, so it is shown as it is.
+ * A held account is shown as an ordinary pending stage, never as "held".
+ */
 export function agentVisibleStage(onboardingStatus: string, accountHeld: boolean, goldenTicketIssued: boolean): string {
   // Before the Golden Ticket, a held account reads exactly like any account still in vetting.
   if (accountHeld && !goldenTicketIssued) return "vetting_pending";

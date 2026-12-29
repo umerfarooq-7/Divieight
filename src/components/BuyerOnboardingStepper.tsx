@@ -2,12 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { useSecondLogin } from "@/hooks/use-second-login";
 
-const STEPS = ["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity"] as const;
+const STEPS = ["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity", "Hold Harmless"] as const;
 /** The second person on an account signs the agreement on the same page, and never pays. */
-const SECOND_PERSON_STEPS = ["Identity", "Lifestyle", "Agreement", "Vetting", "W-9", "Liquidity"] as const;
+const SECOND_PERSON_STEPS = ["Identity", "Lifestyle", "Agreement", "Vetting", "W-9", "Liquidity", "Hold Harmless"] as const;
 
 /** 1 is Identity, the first step; each page passes its own number. */
-export type BuyerOnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
+export type BuyerOnboardingStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export function BuyerOnboardingStepper({ current }: { current: BuyerOnboardingStep }) {
   const { second, lifestyleDone } = useSecondLogin();

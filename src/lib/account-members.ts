@@ -83,33 +83,38 @@ export interface AccountMemberView {
 }
 
 /**
- * One member at a time. With two members, the account holder completes every onboarding step first (identity, liveness,
- * agreement, vetting, consents); only then does the second member start their own, from the top. These are the member-level
- * steps the onboarding screens cover, W-9 included.
+ * One member at a time. With two members on one login, the account holder completes the steps up to the bank check first, then the second member does
+ * the same from the top. The bank check is done once for the account, and only then does each of them sign the Hold Harmless, the account holder first.
  */
-export const JOURNEY_KEYS = ["identity", "liveness", "standard", "pra", "hold_harmless", "declaration", "w9", "block1", "block2"] as const;
+const BEFORE_BANK_CHECK = ["identity", "liveness", "standard", "pra", "declaration", "w9", "block1", "block2"] as const;
+export const JOURNEY_KEYS = [...BEFORE_BANK_CHECK, "bank_check", "hold_harmless"] as const;
 
-export const journeyDone = (m: Pick<AccountMemberView, "checklist">): boolean =>
-  JOURNEY_KEYS.every((k) => m.checklist.some((c) => c.key === k && c.done));
+const allDone = (m: Pick<AccountMemberView, "checklist">, keys: readonly string[]): boolean => keys.every((k) => m.checklist.some((c) => c.key === k && c.done));
+
+export const journeyDone = (m: Pick<AccountMemberView, "checklist">): boolean => allDone(m, JOURNEY_KEYS);
+
+/** Everyone has done the steps before the bank check: what is left is the bank check and the Hold Harmless signatures. */
+export const lastStepsOpen = (members: Array<Pick<AccountMemberView, "checklist">>): boolean => members.every((m) => allDone(m, BEFORE_BANK_CHECK));
 
 /** The route that holds a checklist item, so a member can be sent to their first step that is still open. */
-const JOURNEY_PATHS: Record<(typeof JOURNEY_KEYS)[number], "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/liquidity"> = {
+const JOURNEY_PATHS: Record<(typeof JOURNEY_KEYS)[number], "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/liquidity" | "/buyer/onboarding/hold-harmless"> = {
   identity: "/buyer/onboarding/identity",
   liveness: "/buyer/onboarding/liveness",
   standard: "/buyer/onboarding/eligibility",
   pra: "/buyer/onboarding/payment",
-  hold_harmless: "/buyer/onboarding/vetting",
   declaration: "/buyer/onboarding/vetting",
   w9: "/buyer/onboarding/w9",
   block1: "/buyer/onboarding/liquidity",
   block2: "/buyer/onboarding/liquidity",
+  bank_check: "/buyer/onboarding/liquidity",
+  hold_harmless: "/buyer/onboarding/hold-harmless",
 };
 
-/** The member whose turn it is: the first (account holder first) whose steps are not all done. Null with one member, or when everyone is done. */
+/** The member whose turn it is: the first (account holder first) with a step before the bank check open, then the first with anything left. Null with one member, or when everyone is done. */
 export function journeyMember<T extends Pick<AccountMemberView, "role" | "checklist">>(members: T[]): T | null {
   if (members.length < 2) return null;
   const ordered = [...members].sort((a, b) => Number(b.role === "primary") - Number(a.role === "primary"));
-  return ordered.find((m) => !journeyDone(m)) ?? null;
+  return ordered.find((m) => !allDone(m, BEFORE_BANK_CHECK)) ?? ordered.find((m) => !journeyDone(m)) ?? null;
 }
 
 /** Where a member's first open step lives (identity for a member who has not started). Null when they are done. */
@@ -122,17 +127,18 @@ export function nextJourneyPath(m: Pick<AccountMemberView, "checklist">): (typeo
  * What is still open for one buyer, in the order the onboarding goes, with the page that completes it. The dashboard says it at the top
  * and its button goes straight there. Null when everything is done.
  */
-const ONBOARDING_TODO: Array<{ key: string; label: string; path: "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/liquidity" }> = [
+const ONBOARDING_TODO: Array<{ key: string; label: string; path: "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/liquidity" | "/buyer/onboarding/hold-harmless" }> = [
   { key: "identity", label: "Identity", path: "/buyer/onboarding/identity" },
   { key: "liveness", label: "Liveness check", path: "/buyer/onboarding/liveness" },
   { key: "standard", label: "Eligibility Standard", path: "/buyer/onboarding/eligibility" },
   { key: "independent_advice", label: "Independent advice notice", path: "/buyer/onboarding/payment" },
   { key: "pra", label: "Priority Reservation Agreement", path: "/buyer/onboarding/payment" },
   { key: "declaration", label: "Eligibility declaration", path: "/buyer/onboarding/vetting" },
-  { key: "hold_harmless", label: "Hold harmless", path: "/buyer/onboarding/vetting" },
   { key: "w9", label: "W-9", path: "/buyer/onboarding/w9" },
   { key: "block1", label: "Account linking consent", path: "/buyer/onboarding/liquidity" },
   { key: "block2", label: "Entity formation authorization", path: "/buyer/onboarding/liquidity" },
+  { key: "bank_check", label: "Bank check", path: "/buyer/onboarding/liquidity" },
+  { key: "hold_harmless", label: "Hold Harmless", path: "/buyer/onboarding/hold-harmless" },
 ];
 
 export function nextOnboardingStep(m: Pick<AccountMemberView, "checklist">): (typeof ONBOARDING_TODO)[number] | null {

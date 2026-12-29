@@ -118,6 +118,7 @@ interface AccountView {
   golden_ticket_issued_at: string | null;
   priority_rank: number | null;
   priority_rank_timestamp: string | null;
+  liquidity_status: string | null;
 }
 
 interface SignedDoc {
@@ -316,14 +317,20 @@ function BuyerDashboardPage() {
             </p>
             <p className="mt-1 text-sm text-foreground">
               {(accountMembersQuery.data?.members.length ?? 1) > 1 ? `${memberDisplayName(todo.member)}: ` : ""}
-              <strong>{todo.step.label}</strong> is still to do. Your Golden Ticket unlocks once every step is complete.
+              {todo.step.key === "bank_check" && account.liquidity_status === "manual_review_pending" ? (
+                "We're reviewing your bank documents. The Hold Harmless opens once they are approved."
+              ) : (
+                <>
+                  <strong>{todo.step.label}</strong> is still to do. Your Golden Ticket unlocks once every step is complete.
+                </>
+              )}
             </p>
           </div>
           <Link
             to={todo.step.path}
             className="justify-self-start rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90 sm:justify-self-end"
           >
-            Complete {todo.step.label}
+            {todo.step.key === "bank_check" && account.liquidity_status === "manual_review_pending" ? "See my documents" : `Complete ${todo.step.label}`}
           </Link>
         </div>
       ) : null}

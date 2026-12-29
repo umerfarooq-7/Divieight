@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowRightCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
-import { journeyMember, memberDisplayName, nextJourneyPath } from "@/lib/account-members";
+import { journeyMember, lastStepsOpen, memberDisplayName, nextJourneyPath } from "@/lib/account-members";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
 
 /**
@@ -31,6 +31,7 @@ export function JourneyHandoverCard({ actingMemberId, refreshKey }: { actingMemb
   const turnName = memberDisplayName(turn);
   const me = actingMemberId ? data.members.find((m) => m.id === actingMemberId) : undefined;
   const path = nextJourneyPath(turn);
+  const last = lastStepsOpen(data.members);
 
   return (
     <section role="status" className="mt-6 rounded-xl border border-accent/40 bg-accent/10 p-5">
@@ -38,11 +39,13 @@ export function JourneyHandoverCard({ actingMemberId, refreshKey }: { actingMemb
         <ArrowRightCircle className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="font-display text-base font-semibold text-foreground">
-            {me ? `${memberDisplayName(me)} has finished all of their steps.` : `${turnName} still has steps to complete.`}
+            {me ? `${memberDisplayName(me)} has finished these steps.` : `${turnName} still has steps to complete.`}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {me
-              ? `Now ${turnName} completes their own steps, from the start: identity, selfie, agreement, vetting and consents. Hand the keyboard over, then continue.`
+              ? last
+                ? `Now ${turnName} continues with the last steps: the bank check, if it isn't done yet, and their Hold Harmless. Hand the keyboard over, then continue.`
+                : `Now ${turnName} completes their own steps, from the start: identity, selfie, agreement, vetting, W-9 and consents. Hand the keyboard over, then continue.`
               : "On a two-member account the steps go one person at a time: the account holder first, then the second member."}
           </p>
           {path ? (

@@ -44,11 +44,11 @@ export const REQUIRED_STEPS: Array<{ key: RequiredStep; label: string }> = [
   { key: "idScan", label: "ID scan" },
   { key: "liveness", label: "Liveness check" },
   { key: "standardRead", label: "Read the Eligibility Standard" },
-  { key: "declaration", label: "Eligibility declaration" },
-  { key: "block1", label: "Account linking consent (Block 1)" },
   { key: "pra", label: "Priority Reservation Agreement" },
-  { key: "holdHarmless", label: "Hold Harmless" },
+  { key: "declaration", label: "Eligibility declaration" },
   { key: "w9", label: "W-9" },
+  { key: "block1", label: "Account linking consent (Block 1)" },
+  { key: "holdHarmless", label: "Hold Harmless" },
 ];
 
 export type AccountStatus = "ready" | "held" | "pending";

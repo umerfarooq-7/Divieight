@@ -1,5 +1,6 @@
 /** The Golden Ticket rule and the enrollment period. Issuing the ticket is server only: golden-ticket.server.ts. */
 import type { MemberSteps, RequiredStep } from "@/lib/account-rollup";
+import { bankCheckComplete } from "@/lib/liquidity";
 
 /** Enrollment period covered by the Digital Key. */
 export const ENROLLMENT_DAYS = 365;
@@ -52,7 +53,7 @@ export function evaluateGoldenTicket(input: GoldenTicketInputs): GoldenTicketSta
   for (const c of PER_MEMBER) if (own.some((m) => !m[c.step])) missing.push(c.message);
 
   const liquidityOk =
-    input.liquidityVerified || input.liquidityStatus === "manually_approved";
+    bankCheckComplete({ liquidity_verified: input.liquidityVerified, liquidity_status: input.liquidityStatus });
   if (!liquidityOk) missing.push("Liquidity verification must be complete");
 
   return { issued: input.goldenTicketIssued, eligible: missing.length === 0, missing };

@@ -216,7 +216,7 @@ describe("the Account Members card", () => {
       [id, "member", "pending"],
     ]);
     expect(view.members[0]!.checklist.find((c) => c.key === "hold_harmless")!.done).toBe(true);
-    expect(view.members[1]!.checklist.every((c) => !c.done)).toBe(true);
+    expect(view.members[1]!.checklist.every((c) => !c.done || c.key === "bank_check")).toBe(true);
     expect(JSON.stringify(view)).not.toMatch(/id_document|date_of_birth|D123/);
   });
 

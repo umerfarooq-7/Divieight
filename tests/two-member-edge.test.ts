@@ -610,7 +610,7 @@ describe("9. one person in two Buyer Accounts (two properties) never sees one ac
     expect(ids(a).some((i) => ids(b).includes(i))).toBe(false);
     // Alice's completed steps do not show on the other account.
     expect(JSON.stringify(b)).not.toMatch(/Alice/);
-    expect(b.members.every((m) => m.checklist.filter((c) => c.done).length === (m.id === BOB_IN_B2 ? 1 : 0))).toBe(true); // only Bob's own identity step
+    expect(b.members.every((m) => m.checklist.filter((c) => c.done && c.key !== "bank_check").length === (m.id === BOB_IN_B2 ? 1 : 0))).toBe(true); // only Bob's own identity step
   });
 
   it("what he signs in one account is recorded on that account only", async () => {

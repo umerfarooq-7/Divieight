@@ -19,7 +19,7 @@ import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { logAudit } from "@/lib/audit";
 import { budgetBucketLabel } from "@/lib/budget-buckets";
-import { LIQUIDITY_MULTIPLIER, PLAID_SANDBOX } from "@/lib/liquidity";
+import { LIQUIDITY_MULTIPLIER, PLAID_SANDBOX, bankCheckComplete } from "@/lib/liquidity";
 import { ActingMemberGate } from "@/components/ActingMemberGate";
 import { JourneyHandoverCard } from "@/components/JourneyHandoverCard";
 import { block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
@@ -72,14 +72,14 @@ interface BuyerRow {
 function LiquidityGatePage() {
   return (
     <ActingMemberGate step="Step 6 · Liquidity" journey>
-      {({ member, switchPerson }) => <LiquidityForMember key={member.id} actingMemberId={member.id} onSwitch={switchPerson} />}
+      {({ member, switchPerson }) => <LiquidityForMember key={member.id} actingMemberId={member.id} holdHarmlessSigned={member.checklist.some((c) => c.key === "hold_harmless" && c.done)} onSwitch={switchPerson} />}
     </ActingMemberGate>
   );
 }
 
 type AuthState = Awaited<ReturnType<typeof getAuthorizationState>>;
 
-function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: string; onSwitch: () => void }) {
+function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { actingMemberId: string; holdHarmlessSigned: boolean; onSwitch: () => void }) {
   const navigate = useNavigate();
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [savingBlock2, setSavingBlock2] = useState(false);
@@ -291,7 +291,7 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
     );
   }
 
-  const verified = buyer.liquidity_verified;
+  const verified = bankCheckComplete(buyer);
   const manualPending = buyer.liquidity_status === "manual_review_pending";
 
   return (
@@ -400,7 +400,7 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {verified
-              ? `Verified via ${buyer.liquidity_institution ?? "your linked institution"}. We record only that the requirement was met — never an amount.`
+              ? `${buyer.liquidity_verified ? `Verified via ${buyer.liquidity_institution ?? "your linked institution"}.` : "We reviewed and approved your documents."} We record only that the requirement was met — never an amount.`
               : `The accounts you linked at ${buyer.liquidity_institution ?? "your institution"} did not meet the requirement. No amount is recorded.`}
           </p>
         </div>
@@ -449,21 +449,20 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
         {verified ? (
           <>
             <p className="text-sm text-foreground">
-              You're cleared for Golden Ticket issuance.
+              {holdHarmlessSigned ? "Your bank check is complete and your Hold Harmless is signed." : "Your bank check is complete. The last step is your Hold Harmless."}
             </p>
             <Button asChild className="mt-4">
-              <Link to="/buyer/golden-ticket">Claim my Golden Ticket</Link>
+              {holdHarmlessSigned ? <Link to="/buyer/golden-ticket">Continue to my Golden Ticket</Link> : <Link to="/buyer/onboarding/hold-harmless">Continue to the Hold Harmless</Link>}
             </Button>
           </>
         ) : manualPending ? (
           <>
             <p className="font-display text-base font-semibold text-foreground">
-              Verification pending
+              We're reviewing your documents
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Your documents are queued for Broker of Record review. Golden Ticket issuance is
-              on hold until liquidity is confirmed. You can sign back in any time to add more
-              documents.
+              Your documents are with our Broker of Record. The Hold Harmless, the last step, opens once
+              they are approved. You can sign back in any time to add more documents.
             </p>
             <Button asChild variant="outline" className="mt-4">
               <Link to="/buyer/dashboard">Go to dashboard</Link>
@@ -471,8 +470,8 @@ function LiquidityForMember({ actingMemberId, onSwitch }: { actingMemberId: stri
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Golden Ticket issuance is blocked until liquidity is either auto-verified through
-            Plaid or submitted for manual review.
+            The Hold Harmless, the last step before your Golden Ticket, opens once your bank check
+            is complete.
           </p>
         )}
       </section>

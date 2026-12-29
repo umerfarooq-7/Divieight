@@ -84,7 +84,7 @@ describe("the roll-up (pure)", () => {
   });
 
   it("names exactly the steps still to do; Block 2 is tracked but not a ticket step", () => {
-    expect(missingSteps(steps({ w9: false, holdHarmless: false })).map((s) => s.key)).toEqual(["holdHarmless", "w9"]);
+    expect(missingSteps(steps({ w9: false, holdHarmless: false })).map((s) => s.key)).toEqual(["w9", "holdHarmless"]);
     expect(missingSteps(steps({ block2: false }))).toEqual([]);
     expect(accountRollup([steps({ block2: false })]).status).toBe("ready");
     expect(evaluateGoldenTicket({ goldenTicketIssued: false, liquidityVerified: true, liquidityStatus: "verified", members: [steps({ block2: false })] }).eligible).toBe(true);

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { JOURNEY_KEYS, journeyDone, journeyMember, nextJourneyPath, nextOnboardingStep, type ChecklistItem } from "@/lib/account-members";
+import { JOURNEY_KEYS, journeyDone, journeyMember, lastStepsOpen, nextJourneyPath, nextOnboardingStep, type ChecklistItem } from "@/lib/account-members";
 import { BUYER_ENROLLMENT_CENTS, enrollmentFeeCents } from "@/lib/buyer-fee";
 
 const checklist = (doneKeys: readonly string[]): ChecklistItem[] =>
@@ -8,7 +8,22 @@ const checklist = (doneKeys: readonly string[]): ChecklistItem[] =>
 const member = (role: "primary" | "member", doneKeys: readonly string[]) => ({ id: role, role, checklist: checklist(doneKeys) });
 const ALL = [...JOURNEY_KEYS];
 
+const BEFORE_BANK = ALL.filter((k) => k !== "bank_check" && k !== "hold_harmless");
+
 describe("two members go one at a time", () => {
+  it("both finish the steps before the bank check, then the bank check once, then each signs the Hold Harmless", () => {
+    const at = (a: readonly string[], b: readonly string[]) => [member("primary", a), member("member", b)];
+    // The holder can't sign yet: that must not keep the second member from their turn.
+    expect(journeyMember(at(BEFORE_BANK, []))?.role).toBe("member");
+    const both = at(BEFORE_BANK, BEFORE_BANK);
+    expect(lastStepsOpen(both)).toBe(true);
+    expect(journeyMember(both)?.role).toBe("primary");
+    expect(nextJourneyPath(both[0]!)).toBe("/buyer/onboarding/liquidity");
+    const checked = [...BEFORE_BANK, "bank_check"];
+    expect(nextJourneyPath(at(checked, checked)[0]!)).toBe("/buyer/onboarding/hold-harmless");
+    expect(journeyMember(at(ALL, checked))?.role).toBe("member");
+  });
+
   it("the account holder is first; the second member only starts once the holder has finished every step", () => {
     expect(journeyMember([member("member", []), member("primary", [])])?.role).toBe("primary");
     expect(journeyMember([member("primary", ["identity", "liveness"]), member("member", [])])?.role).toBe("primary");
@@ -31,8 +46,8 @@ describe("two members go one at a time", () => {
     expect(nextJourneyPath(member("member", ["identity", "liveness"]))).toBe("/buyer/onboarding/eligibility");
     expect(nextJourneyPath(member("member", ["identity", "liveness", "standard"]))).toBe("/buyer/onboarding/payment");
     expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra"]))).toBe("/buyer/onboarding/vetting");
-    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "hold_harmless", "declaration"]))).toBe("/buyer/onboarding/w9");
-    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "hold_harmless", "declaration", "w9"]))).toBe("/buyer/onboarding/liquidity");
+    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "declaration"]))).toBe("/buyer/onboarding/w9");
+    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "declaration", "w9"]))).toBe("/buyer/onboarding/liquidity");
     expect(nextJourneyPath(member("member", ALL))).toBeNull();
   });
 });
@@ -61,7 +76,7 @@ describe("one enrollment fee per account", () => {
 describe("the onboarding screens follow the order", () => {
   it("every onboarding screen uses the one-person-at-a-time gate", () => {
     expect(readFileSync("src/components/EligibilityStandardPage.tsx", "utf8")).toContain("journey={next !== ");
-    for (const f of ["identity", "liveness", "pra-review", "payment", "vetting", "liquidity"]) {
+    for (const f of ["identity", "liveness", "pra-review", "payment", "vetting", "liquidity", "hold-harmless"]) {
       expect(readFileSync(`src/routes/buyer.onboarding.${f}.tsx`, "utf8"), f).toMatch(/<ActingMemberGate[^>]* journey>/);
     }
   });
@@ -78,7 +93,7 @@ describe("the onboarding screens follow the order", () => {
 });
 
 describe("what the dashboard says is still to do", () => {
-  const ALL_KEYS = ["identity", "liveness", "standard", "independent_advice", "pra", "declaration", "hold_harmless", "w9", "block1", "block2"];
+  const ALL_KEYS = ["identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9", "block1", "block2", "bank_check", "hold_harmless"];
   const done = (...keys: string[]) => ({ checklist: ALL_KEYS.map((key) => ({ key, label: key, done: keys.includes(key) })) });
 
   it("is the W-9 for a buyer who has done everything else, and its button goes to the W-9 page", () => {
@@ -92,7 +107,9 @@ describe("what the dashboard says is still to do", () => {
     expect(nextOnboardingStep(done("identity", "liveness"))).toMatchObject({ key: "standard", path: "/buyer/onboarding/eligibility" });
     expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice"))).toMatchObject({ key: "pra", path: "/buyer/onboarding/payment" });
     expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra"))).toMatchObject({ key: "declaration", path: "/buyer/onboarding/vetting" });
-    expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra", "declaration", "hold_harmless", "w9"))).toMatchObject({ key: "block1", path: "/buyer/onboarding/liquidity" });
+    expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9"))).toMatchObject({ key: "block1", path: "/buyer/onboarding/liquidity" });
+    expect(nextOnboardingStep(done(...ALL_KEYS.filter((k) => k !== "bank_check" && k !== "hold_harmless")))).toMatchObject({ key: "bank_check", path: "/buyer/onboarding/liquidity" });
+    expect(nextOnboardingStep(done(...ALL_KEYS.filter((k) => k !== "hold_harmless")))).toMatchObject({ key: "hold_harmless", path: "/buyer/onboarding/hold-harmless" });
   });
 
   it("is nothing once every step is done", () => {
@@ -102,7 +119,7 @@ describe("what the dashboard says is still to do", () => {
 
 describe("the onboarding screens", () => {
   it("W-9 is a numbered step between Vetting and Liquidity, and vetting leads to it", () => {
-    expect(readFileSync("src/components/BuyerOnboardingStepper.tsx", "utf8")).toContain('["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity"]');
+    expect(readFileSync("src/components/BuyerOnboardingStepper.tsx", "utf8")).toContain('["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity", "Hold Harmless"]');
     expect(readFileSync("src/routes/buyer.onboarding.vetting.tsx", "utf8")).toContain('navigate({ to: "/buyer/onboarding/w9" })');
     const w9 = readFileSync("src/routes/buyer.onboarding.w9.tsx", "utf8");
     expect(w9).toContain("<BuyerOnboardingStepper current={5} />");

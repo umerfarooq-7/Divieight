@@ -5,6 +5,7 @@
  * the Founder Dashboard's own calculation. What this file adds is only what the Founder Dashboard does not hold: users, the onboarding funnel, statements,
  * held accounts, verification requests and the compliance sources. It never selects a name, an email, a phone number, an address or a tax identifier.
  */
+import { bankCheckComplete } from "@/lib/liquidity";
 import { createHash } from "node:crypto";
 import { complianceReport, computeAnalytics, podActivityReport, reportCsv, revenueReport, type AnalyticsFacts, type AnalyticsFilters, type BuyerAcct, type ReportKind } from "@/lib/analytics";
 import { loadFounderFacts } from "@/lib/founder.server";
@@ -38,7 +39,8 @@ async function readAll<T>(db: Db, table: string, cols: string, key = "id"): Prom
 
 /** Everything the analytics need beyond the founder facts. Columns are chosen so that no personal information is ever read. */
 export async function loadAnalyticsFacts(db: Db, now: Date = new Date()): Promise<AnalyticsFacts> {
-  const buyers = (await readAll<Record<string, any>>(db, "buyer_accounts", "id, created_at, onboarding_status, priority_rank_timestamp, golden_ticket_issued, golden_ticket_issued_at, primary_target_market, last_activity_at, stall_warning_sent_at")).map(
+  const accountRows = await readAll<Record<string, any>>(db, "buyer_accounts", "id, created_at, onboarding_status, priority_rank_timestamp, golden_ticket_issued, golden_ticket_issued_at, primary_target_market, last_activity_at, stall_warning_sent_at, liquidity_verified, liquidity_status");
+  const buyers = accountRows.map(
     (b): BuyerAcct => ({ id: b.id, created_at: b.created_at, onboarding_status: b.onboarding_status ?? null, priority_rank_timestamp: b.priority_rank_timestamp ?? null, golden_ticket_issued: b.golden_ticket_issued ?? null, golden_ticket_issued_at: b.golden_ticket_issued_at ?? null, market: b.primary_target_market ?? null, last_activity_at: b.last_activity_at ?? null, stall_warning_sent_at: b.stall_warning_sent_at ?? null }),
   );
   const [sellers, agents, brokers, taxForms, cpas, capTable] = await Promise.all([
@@ -50,15 +52,23 @@ export async function loadAnalyticsFacts(db: Db, now: Date = new Date()): Promis
     readAll<{ buyer_account_id: string | null }>(db, "cap_table_entries", "id, buyer_account_id"),
   ]);
   const { data: admins } = await db.from("user_roles").select("user_id").eq("role", "admin");
-  const [acks, decls, statements, reservations, approvals, inquiries, memberVerification] = await Promise.all([
+  const [acks, decls, statements, reservations, approvals, inquiries, memberVerification, signatures] = await Promise.all([
     readAll<{ buyer_account_id: string }>(db, "eligibility_page_acknowledgements", "id, buyer_account_id"),
     readAll<{ buyer_account_id: string; status: string }>(db, "eligibility_declarations", "id, buyer_account_id, status"),
     readAll<AnalyticsFacts["statements"][number]>(db, "monthly_statements", "id, property_id, member_key, period, version, status, issued_at"),
     readAll<{ property_id: string; buyer_account_id: string; status: string }>(db, "pod_reservations", "id, property_id, buyer_account_id, status"),
     readAll<{ id: string; property_id: string; stalled_at: string | null }>(db, "listing_content_items", "id, property_id, stalled_at"),
     readAll<AnalyticsFacts["inquiries"][number]>(db, "coowner_inquiries", "id, property_id, status, created_at"),
-    readAll<{ id: string; buyer_account_id: string; vetting_status: string | null }>(db, "account_members", "id, buyer_account_id, vetting_status"),
+    readAll<{ id: string; buyer_account_id: string; vetting_status: string | null; status: string; role: string }>(db, "account_members", "id, buyer_account_id, vetting_status, status, role"),
+    readAll<{ buyer_account_id: string | null; account_member_id: string | null; document_type: string }>(db, "signed_documents", "id, buyer_account_id, account_member_id, document_type"),
   ]);
+  const bankChecked = accountRows.filter((a) => bankCheckComplete(a)).map((a) => a.id as string);
+  const holdHarmless = signatures.filter((s) => s.document_type === "HOLD_HARMLESS");
+  // A signature from before members were named on them is the account holder's.
+  const allSigned = (accountId: string) => {
+    const people = memberVerification.filter((m) => m.buyer_account_id === accountId && m.status === "active");
+    return people.length > 0 && people.every((m) => holdHarmless.some((s) => s.buyer_account_id === accountId && (s.account_member_id === m.id || (!s.account_member_id && m.role === "primary"))));
+  };
   const held = await heldMembers(db as never).catch(() => []);
   const heldByAccount = new Map<string, number>();
   for (const h of held) heldByAccount.set(h.accountId, Math.max(heldByAccount.get(h.accountId) ?? 0, Math.floor((now.getTime() - h.heldSince) / DAY)));
@@ -75,6 +85,8 @@ export async function loadAnalyticsFacts(db: Db, now: Date = new Date()): Promis
     coOwnerAccounts: new Set(capTable.map((c) => c.buyer_account_id).filter(Boolean)).size,
     eligibilityRead: [...new Set(acks.map((a) => a.buyer_account_id))],
     declarationComplete: [...new Set(decls.filter((d) => d.status === "complete").map((d) => d.buyer_account_id))],
+    bankCheckComplete: bankChecked,
+    holdHarmlessSigned: bankChecked.filter(allSigned),
     statements,
     held: [...heldByAccount].map(([accountId, daysHeld]) => ({ accountId, daysHeld })),
     verificationOpen: [...verifying].map((accountId) => ({ accountId, sinceDays: since.has(accountId) ? Math.floor((now.getTime() - new Date(since.get(accountId)!).getTime()) / DAY) : null })),

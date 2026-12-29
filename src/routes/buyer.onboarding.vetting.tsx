@@ -1,19 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { finishVettingStepFn } from "@/lib/buyer-status.functions";
 import { touchBuyerActivity } from "@/lib/enrollment-maintenance";
@@ -23,10 +12,8 @@ import { ActingMemberGate, actingAuditMeta } from "@/components/ActingMemberGate
 import { EligibilityDeclaration, type DeclarationSubmit, type DeclarationSummary } from "@/components/EligibilityDeclaration";
 import { getDeclarationState, submitEligibilityDeclaration } from "@/lib/eligibility-declaration.functions";
 import { HELD_BUYER_TEXT, RESULT_LABELS, RESULT_TONES } from "@/lib/eligibility-engine";
-import { getSignatureState, signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { loadAccountForPage } from "@/lib/buyer";
 import { eligibilityCheckScreen } from "@/constants/eligibilityCheckCopy";
-import { HOLD_HARMLESS_VERSION, holdHarmlessDocumentText } from "@/lib/hold-harmless";
 
 export const Route = createFileRoute("/buyer/onboarding/vetting")({
   head: () => ({
@@ -35,7 +22,7 @@ export const Route = createFileRoute("/buyer/onboarding/vetting")({
       {
         name: "description",
         content:
-          "The Eligibility Check: each Account Member makes their Eligibility Declaration and Authorization and signs the Hold Harmless.",
+          "The Eligibility Check: each Account Member makes their Eligibility Declaration and Authorization.",
       },
       { property: "og:title", content: "The Eligibility Check — divieight" },
       {
@@ -92,11 +79,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   const [declaration, setDeclaration] = useState<DeclarationView | null>(null);
   const [held, setHeld] = useState(false);
 
-  const [hhChecked, setHhChecked] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [signedName, setSignedName] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [signed, setSigned] = useState(false);
 
   const loadDeclaration = useCallback(async (memberId: string): Promise<DeclarationView | null> => {
     try {
@@ -135,19 +118,11 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         .eq("id", actingMemberId)
         .eq("status", "active")
         .maybeSingle();
-      // This member's own hold harmless, if already signed.
-      // This member's own record, read by the server.
-      const hh = m ? (await getSignatureState({ data: { actingMemberId: m.id, documentType: "HOLD_HARMLESS" } }).catch(() => ({ signed: false }))).signed ? [1] : [] : [];
       const state = m ? await loadDeclaration(m.id) : null;
       if (cancelled) return;
       setBuyer(b as BuyerRow);
       setMember((m as MemberRow) ?? null);
       setDeclaration(state);
-      setSignedName(m?.full_name ?? "");
-      if ((hh ?? []).length) {
-        setSigned(true);
-        setHhChecked(true);
-      }
       setReady(true);
     })();
     return () => {
@@ -157,10 +132,6 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
 
   const declared = declaration?.current?.status === "complete";
   const reportingChange = Route.useSearch().change === 1 && declared;
-  const holdHarmlessHash = useMemo(
-    () => hashDocument(`${HOLD_HARMLESS_VERSION}::${holdHarmlessDocumentText}`),
-    [],
-  );
 
   async function submitDeclaration(input: DeclarationSubmit) {
     if (!member) return;
@@ -172,40 +143,15 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     setDeclaration(await loadDeclaration(member.id));
   }
 
-  async function handleSign() {
-    if (!user || !buyer || !member) return;
-    const typed = signedName.trim();
-    if (typed.length < 2) {
-      toast.error("Please type your full legal name.");
-      return;
-    }
-    setSubmitting(true);
-
-    // Checked on the server against this member's own name; recorded against this member only.
-    try {
-      await signMemberDocumentFn({ data: { actingMemberId: member.id, documentType: "HOLD_HARMLESS", documentVersion: HOLD_HARMLESS_VERSION, documentHash: holdHarmlessHash, typedName: typed } });
-    } catch (e) {
-      setSubmitting(false);
-      toast.error(e instanceof Error ? e.message : "The acknowledgment wasn't signed.");
-      return;
-    }
-
-    setSubmitting(false);
-    setModalOpen(false);
-    setSigned(true);
-    toast.success("Acknowledgment signed.");
-  }
-
   async function continueFromDeclaration() {
     if (!buyer) return;
-    // One person at a time: this member moves on as soon as their own declaration and hold harmless are in (read by the server, for this member only).
-    // The other member does theirs in their own turn.
-    const [decl, hh] = await Promise.all([
-      loadDeclaration(actingMemberId),
-      getSignatureState({ data: { actingMemberId, documentType: "HOLD_HARMLESS" } }).catch(() => ({ signed: false })),
-    ]);
-    if (decl?.current?.status !== "complete" || !hh.signed) {
-      toast.error("Complete your declaration and sign the acknowledgment first.");
+    // This member moves on as soon as their own declaration is in (read by the server, for this member only). The Hold Harmless comes after the bank check.
+    setSubmitting(true);
+    const decl = await loadDeclaration(actingMemberId);
+    setSubmitting(false);
+    if (!decl) return;
+    if (decl.current?.status !== "complete") {
+      toast.error("Complete your declaration first.");
       return;
     }
     // A "No" to any statement is held for divieight's review; this member waits here until then.
@@ -216,7 +162,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     }
     // Cleared buyers now pass through the Plaid liquidity gate before the Golden Ticket can be issued. The second person's own login leaves the account's progress alone.
     if (!coBuyerLogin) {
-      // The server checks this member's declaration, signature and result again before it moves the account on.
+      // The server checks this member's declaration and result again before it moves the account on.
       try {
         await finishVettingStepFn({ data: { actingMemberId } });
       } catch (e) {
@@ -284,81 +230,11 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         </div>
       ) : null}
 
-      <>
-          {/* Hold harmless: the client's recital and the Part Three co-owner paragraph, signed by each member */}
-          {declared ? (
-            <section className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm">
-              <h2 className="font-display text-lg font-semibold text-foreground">
-                Hold Harmless
-              </h2>
-              <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-                {holdHarmlessDocumentText}
-              </p>
-              <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-4">
-                <Checkbox
-                  checked={hhChecked}
-                  onCheckedChange={(v) => setHhChecked(v === true)}
-                  disabled={signed}
-                  className="mt-0.5"
-                />
-                <span className="text-sm text-foreground">
-                  I have read and agree to the Hold Harmless.
-                </span>
-              </label>
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <Button
-                  variant={signed ? "outline" : "default"}
-                  onClick={() => setModalOpen(true)}
-                  disabled={!hhChecked || signed}
-                >
-                  {signed ? "Signed" : "Sign the Hold Harmless"}
-                </Button>
-                <Button onClick={continueFromDeclaration} disabled={!signed}>
-                  Continue
-                </Button>
-              </div>
-            </section>
-          ) : null}
-      </>
-
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Sign the acknowledgment</DialogTitle>
-            <DialogDescription>
-              Type {member?.full_name ? `${member.full_name}'s` : "your"} full legal name. We record the name, IP address, and a timestamp.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="hh-name">Full legal name</Label>
-            <Input
-              id="hh-name"
-              value={signedName}
-              onChange={(e) => setSignedName(e.target.value)}
-              placeholder="Jane A. Doe"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSign} disabled={submitting}>
-              {submitting ? "Signing…" : "Sign"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {declared ? (
+        <Button className="mt-6" onClick={() => void continueFromDeclaration()} disabled={submitting}>
+          Continue
+        </Button>
+      ) : null}
     </div>
   );
-}
-
-function hashDocument(text: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
 }

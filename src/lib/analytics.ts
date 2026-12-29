@@ -54,6 +54,9 @@ export interface AnalyticsFacts {
   coOwnerAccounts: number;
   eligibilityRead: string[];
   declarationComplete: string[];
+  /** Accounts whose bank check is complete, and those where every active member has signed the Hold Harmless too. */
+  bankCheckComplete: string[];
+  holdHarmlessSigned: string[];
   statements: StatementFact[];
   held: Array<{ accountId: string; daysHeld: number }>;
   verificationOpen: Array<{ accountId: string; sinceDays: number | null }>;
@@ -132,6 +135,8 @@ export function computeAnalytics(facts: AnalyticsFacts, founderFacts: FounderFac
     { key: "eligibility_read", label: "Eligibility page read", count: read.size },
     { key: "declaration_complete", label: "Declaration complete", count: declared.size },
     { key: "fee_paid", label: "Platform Enrollment Fee paid", count: paid.length },
+    { key: "bank_check", label: "Bank check complete", count: facts.bankCheckComplete.filter((id) => ids.has(id)).length },
+    { key: "hold_harmless", label: "Hold Harmless signed by everyone", count: facts.holdHarmlessSigned.filter((id) => ids.has(id)).length },
     { key: "golden_ticket", label: "Golden Ticket issued", count: golden.length },
   ];
   const funnel = steps.map((s, i) => ({ ...s, pctOfRegistered: pct(s.count, accounts.length), pctOfPrevious: i === 0 ? null : pct(s.count, steps[i - 1]!.count) }));

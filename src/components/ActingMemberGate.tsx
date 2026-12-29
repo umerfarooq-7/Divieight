@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { SecondaryVerification } from "@/components/SecondaryVerification";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
-import { ACTING_MEMBER_IDLE_MS, journeyMember, memberDisplayName, type AccountMemberView } from "@/lib/account-members";
+import { ACTING_MEMBER_IDLE_MS, journeyMember, lastStepsOpen, memberDisplayName, type AccountMemberView } from "@/lib/account-members";
 import { confirmActingMember, getMyAccountMembers } from "@/lib/account-members.functions";
 
 /**
@@ -15,8 +15,8 @@ import { confirmActingMember, getMyAccountMembers } from "@/lib/account-members.
  * people, so each step says which of them is at the keyboard. The choice lasts for
  * this browser tab and clears after 15 minutes without activity.
  *
- * On the onboarding screens (`journey`), a two-member account goes one person at a time: the account holder completes every step
- * first, then a message hands over to the second member, who completes theirs. Nobody is asked to switch between steps.
+ * On the onboarding screens (`journey`), a two-member account goes one person at a time: the account holder completes the steps up to the
+ * bank check first, then the second member completes theirs. After the bank check each of them signs the Hold Harmless. Nobody is asked to switch between steps.
  */
 
 interface ActingContext {
@@ -185,9 +185,11 @@ export function ActingMemberGate({
         <h1 className="mt-2 font-display text-2xl font-semibold text-foreground">{turn?.role === "member" ? `Now it is ${name}’s turn` : "Who is completing this step?"}</h1>
         {turn ? (
           <p className="mt-2 rounded-lg border border-accent/40 bg-accent/10 p-3 text-sm text-foreground">
-            {turn.role === "member"
-              ? `${memberDisplayName(data.members.find((m) => m.role === "primary") ?? turn)} has finished all of their steps. ${name} now completes their own, from the start. Confirm it is you below.`
-              : `With two members, ${name} completes every step first. ${memberDisplayName(data.members.find((m) => m.role === "member") ?? turn)} then completes theirs.`}
+            {lastStepsOpen(data.members)
+              ? `Both of you have finished the earlier steps. ${name} is next, for what is left: the bank check, if it isn't done yet, and their own Hold Harmless. Confirm it is you below.`
+              : turn.role === "member"
+              ? `${memberDisplayName(data.members.find((m) => m.role === "primary") ?? turn)} has finished their first steps. ${name} now completes their own, from the start. Confirm it is you below.`
+              : `With two members, ${name} goes first. ${memberDisplayName(data.members.find((m) => m.role === "member") ?? turn)} then completes theirs. The bank check and the Hold Harmless come last.`}
           </p>
         ) : null}
         {allowed.length === 0 ? (

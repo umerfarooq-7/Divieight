@@ -10,7 +10,7 @@ import { legalNamesMatch } from "@/lib/eligibility-declaration";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { recordAuthorityUse, resolveAuthority } from "@/lib/member-authority.server";
 import { rejectAuthorityAttempt } from "@/lib/member-authority";
-import { PLAID_SANDBOX, meetsLiquidityThreshold, sandboxBalanceFor, totalAvailableBalance, type PlaidAccountBalance } from "@/lib/liquidity";
+import { BANK_CHECK_FIRST_MESSAGE, PLAID_SANDBOX, bankCheckComplete, meetsLiquidityThreshold, sandboxBalanceFor, totalAvailableBalance, type PlaidAccountBalance } from "@/lib/liquidity";
 
 type Db = { from: (t: string) => any };
 
@@ -120,7 +120,7 @@ export async function recordPlaidLink(db: Db, params: { userId: string; actingMe
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
   const waiting = await waitingOnBlock(db, account.id, "block1");
   if (waiting.length) throw new Error(`Every member must consent to account linking first. Waiting on: ${waiting.join(" and ")}.`);
-  const { data: acct } = await db.from("buyer_accounts").select("id, target_budget").eq("id", account.id).maybeSingle();
+  const { data: acct } = await db.from("buyer_accounts").select("id, target_budget, golden_ticket_issued").eq("id", account.id).maybeSingle();
   const budget = (acct as { target_budget: number | null } | null)?.target_budget ?? null;
   const balances = sandboxBalanceFor(budget);
   const { error } = await db.from("account_liquidity_links").insert({ buyer_account_id: account.id, linked_by_member_id: member.id, institution: PLAID_SANDBOX.institution, balances, linked_at: new Date().toISOString() });
@@ -137,7 +137,8 @@ export async function recordPlaidLink(db: Db, params: { userId: string; actingMe
       liquidity_institution: PLAID_SANDBOX.institution,
       last_activity_at: now,
       stall_warning_sent_at: null,
-      onboarding_status: passed ? "golden_ticket_pending" : "liquidity_pending",
+      // An account that already has its Golden Ticket is never sent back.
+      ...((acct as { golden_ticket_issued?: boolean } | null)?.golden_ticket_issued ? {} : { onboarding_status: passed ? await statusAfterBankCheck(db, account.id) : "liquidity_pending" }),
     })
     .eq("id", account.id);
   // Binary outcome only: no balance, total or threshold figure in the audit trail.
@@ -182,6 +183,16 @@ export async function signMemberDocument(
   const signerId = use ? use.onBehalfOfMemberId : member.id;
   const { data: existing } = await db.from("signed_documents").select("id").eq("buyer_account_id", account.id).eq("document_type", params.documentType).eq("account_member_id", signerId).limit(1);
   let id = ((existing ?? []) as Array<{ id: string }>)[0]?.id ?? null;
+  // Signed before members were named on signatures: that one is the account holder's, and it stays valid.
+  if (!id && params.documentType === "HOLD_HARMLESS" && (await holdHarmlessSigners(db, account.id)).has(member.id)) {
+    const { data: older } = await db.from("signed_documents").select("id").eq("buyer_account_id", account.id).eq("document_type", "HOLD_HARMLESS").is("account_member_id", null).limit(1);
+    id = ((older ?? []) as Array<{ id: string }>)[0]?.id ?? null;
+  }
+  // The Hold Harmless comes after the bank check, whichever page or call asks for it.
+  if (!id && params.documentType === "HOLD_HARMLESS") {
+    const { data: acct } = await db.from("buyer_accounts").select("golden_ticket_issued, liquidity_verified, liquidity_status").eq("id", account.id).maybeSingle();
+    if (!bankCheckComplete(acct ?? {})) throw new Error(BANK_CHECK_FIRST_MESSAGE);
+  }
   if (!id) {
     const { data, error } = await db
       .from("signed_documents")
@@ -219,11 +230,36 @@ export async function signMemberDocument(
     // The PRA is executed once every member has signed: the account moves on to vetting.
     await db.from("buyer_accounts").update({ onboarding_status: "vetting_pending", last_activity_at: new Date().toISOString(), stall_warning_sent_at: null }).eq("id", account.id).eq("onboarding_status", "payment_pending");
   }
-  return { id, waitingOn };
+  if (params.documentType === "HOLD_HARMLESS") await moveOnWhenAllSigned(db, account.id);
+  return { id: id!, waitingOn };
+}
+
+/** The active members who have signed the Hold Harmless. A signature from before members were named on them belongs to the account holder. */
+async function holdHarmlessSigners(db: Db, accountId: string): Promise<Set<string>> {
+  const holder = (await activeMembers(db, accountId)).find((m) => m.role === "primary")?.id;
+  const { data } = await db.from("signed_documents").select("account_member_id").eq("buyer_account_id", accountId).eq("document_type", "HOLD_HARMLESS");
+  return new Set(((data ?? []) as Array<{ account_member_id: string | null }>).map((r) => r.account_member_id ?? holder ?? ""));
+}
+
+/** Where an account goes once its bank check passes: to the Hold Harmless, or straight to the Golden Ticket when everyone had signed it already. */
+export async function statusAfterBankCheck(db: Db, accountId: string): Promise<"hold_harmless_pending" | "golden_ticket_pending"> {
+  return (await waitingOnSignature(db, accountId, "HOLD_HARMLESS")).length ? "hold_harmless_pending" : "golden_ticket_pending";
+}
+
+/** Moves the account to the Golden Ticket step once the bank check is done and every active member has signed. Changes nothing otherwise. */
+export async function moveOnWhenAllSigned(db: Db, accountId: string): Promise<void> {
+  const { data } = await db.from("buyer_accounts").select("onboarding_status, golden_ticket_issued, liquidity_verified, liquidity_status").eq("id", accountId).maybeSingle();
+  if (!data || data.golden_ticket_issued || !bankCheckComplete(data) || !["liquidity_pending", "hold_harmless_pending"].includes(data.onboarding_status)) return;
+  const next = await statusAfterBankCheck(db, accountId);
+  if (next !== data.onboarding_status) await db.from("buyer_accounts").update({ onboarding_status: next, last_activity_at: new Date().toISOString(), stall_warning_sent_at: null }).eq("id", accountId).eq("onboarding_status", data.onboarding_status);
 }
 
 export async function waitingOnSignature(db: Db, accountId: string, documentType: MemberDocument): Promise<string[]> {
   const members = await activeMembers(db, accountId);
+  if (documentType === "HOLD_HARMLESS") {
+    const signers = await holdHarmlessSigners(db, accountId);
+    return members.filter((m) => !signers.has(m.id)).map(nameOf);
+  }
   const { data } = await db.from("signed_documents").select("account_member_id").eq("buyer_account_id", accountId).eq("document_type", documentType);
   const signed = new Set(((data ?? []) as Array<{ account_member_id: string | null }>).map((r) => r.account_member_id));
   return members.filter((m) => !signed.has(m.id)).map(nameOf);
@@ -232,5 +268,6 @@ export async function waitingOnSignature(db: Db, accountId: string, documentType
 export async function signatureState(db: Db, params: { userId: string; actingMemberId: string; documentType: MemberDocument }) {
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
   const { data } = await db.from("signed_documents").select("id").eq("buyer_account_id", account.id).eq("document_type", params.documentType).eq("account_member_id", member.id).limit(1);
-  return { signed: ((data ?? []) as unknown[]).length > 0, memberName: member.full_name ?? "", waitingOn: await waitingOnSignature(db, account.id, params.documentType) };
+  const signed = ((data ?? []) as unknown[]).length > 0 || (params.documentType === "HOLD_HARMLESS" && (await holdHarmlessSigners(db, account.id)).has(member.id));
+  return { signed, memberName: member.full_name ?? "", waitingOn: await waitingOnSignature(db, account.id, params.documentType) };
 }

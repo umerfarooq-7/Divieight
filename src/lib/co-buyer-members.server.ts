@@ -200,6 +200,7 @@ export async function removeCoBuyer(db: Db, params: { userId: string }): Promise
   if (!member) throw new Error(CO_BUYER_MESSAGES.notFound);
   if ((member.auth_user_id || !signsInSeparately(member)) && (await membersLocked(db, account))) throw new Error(LOCKED_MESSAGE);
   await db.from("account_members").update({ status: "removed", removed_at: new Date().toISOString(), invite_token_hash: null }).eq("id", member.id);
+  await (await import("@/lib/member-steps.server")).moveOnWhenAllSigned(db, account.id);
   await audit(db, params.userId, account.id, "buyer.member_removed", { member_id: member.id });
   if (member.auth_user_id) await tell(db, member.auth_user_id, member.email, "You were removed from a Buyer Account", "The account holder removed you from their Buyer Account on divieight. You no longer have access to it.", null, "OK");
 }

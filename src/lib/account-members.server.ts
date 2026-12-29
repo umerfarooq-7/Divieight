@@ -22,6 +22,7 @@ import {
   type AccountMemberView,
   type MemberEligibility,
 } from "@/lib/account-members";
+import { bankCheckComplete } from "@/lib/liquidity";
 import { accountRollup, loadMemberSteps, missingSteps, type AccountStatus } from "@/lib/account-rollup";
 
 type Db = { from: (t: string) => any };
@@ -57,6 +58,8 @@ interface AccountRow {
   golden_ticket_issued: boolean;
   /** Stamped when the enrollment fee is paid. */
   priority_rank_timestamp?: string | null;
+  liquidity_verified?: boolean | null;
+  liquidity_status?: string | null;
   /** Set when this is the second person's own login: the only member they can act as is this one. */
   viaMemberId?: string | null;
 }
@@ -66,11 +69,11 @@ interface AccountRow {
  * Everything member-level goes through this, so each login only ever reaches its own steps.
  */
 export async function accountFor(db: Db, userId: string): Promise<AccountRow> {
-  const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp").eq("auth_user_id", userId).maybeSingle();
+  const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp, liquidity_verified, liquidity_status").eq("auth_user_id", userId).maybeSingle();
   if (data) return data as AccountRow;
   const { data: member } = await db.from("account_members").select("id, buyer_account_id").eq("auth_user_id", userId).eq("status", "active").maybeSingle();
   if (!member) throw new Error("No buyer account");
-  const { data: account } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp").eq("id", (member as { buyer_account_id: string }).buyer_account_id).maybeSingle();
+  const { data: account } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp, liquidity_verified, liquidity_status").eq("id", (member as { buyer_account_id: string }).buyer_account_id).maybeSingle();
   if (!account) throw new Error("No buyer account");
   return { ...(account as AccountRow), viaMemberId: (member as { id: string }).id };
 }
@@ -168,13 +171,15 @@ export async function myAccountMembers(db: Db, userId: string): Promise<{ accoun
         { key: "identity", label: "Identity", done: identityComplete(m) },
         { key: "liveness", label: "Liveness check", done: liveness[m.id] === "passed" },
         { key: "standard", label: "Read the Eligibility Standard", done: Boolean(stepsOf(m.id)?.standardRead) },
+        { key: "independent_advice", label: "Independent advice notice", done: signedBy("block_5_independent_advice", m) },
+        { key: "pra", label: "Priority Reservation Agreement", done: Boolean(stepsOf(m.id)?.pra) },
         { key: "declaration", label: "Eligibility declaration", done: declared.has(m.id) },
+        { key: "w9", label: "W-9", done: Boolean(stepsOf(m.id)?.w9) },
         { key: "block1", label: "Account linking consent", done: Boolean(stepsOf(m.id)?.block1) },
         { key: "block2", label: "Entity formation authorization", done: Boolean(stepsOf(m.id)?.block2) },
-        { key: "pra", label: "Priority Reservation Agreement", done: Boolean(stepsOf(m.id)?.pra) },
-        { key: "hold_harmless", label: "Hold harmless", done: signedBy("HOLD_HARMLESS", m) },
-        { key: "w9", label: "W-9", done: Boolean(stepsOf(m.id)?.w9) },
-        { key: "independent_advice", label: "Independent advice notice", done: signedBy("block_5_independent_advice", m) },
+        // Done once for the account, so it reads the same for both people.
+        { key: "bank_check", label: "Bank check (once for the account)", done: bankCheckComplete(account) },
+        { key: "hold_harmless", label: "Hold Harmless", done: signedBy("HOLD_HARMLESS", m) },
       ],
   });
   // Never the other person's result or contact details beyond what the account holder typed: only how far they are.
@@ -273,6 +278,11 @@ export async function remindSecondMember(db: Db, params: { userId: string; actin
   return { emailed };
 }
 
+/** The person who left may have been the only one still to sign the Hold Harmless. */
+async function afterMemberRemoved(db: Db, accountId: string) {
+  await (await import("@/lib/member-steps.server")).moveOnWhenAllSigned(db, accountId);
+}
+
 /** Soft remove: the row and everything it signed stay. */
 export async function removeSecondMember(db: Db, params: { userId: string; actingMemberId: string; memberId: string; request: RequestContext }) {
   const { account, member: acting } = await requireActingMember(db, params.userId, params.actingMemberId, { primary: true });
@@ -289,6 +299,7 @@ export async function removeSecondMember(db: Db, params: { userId: string; actin
     .maybeSingle();
   if (error) throw new Error(friendly(error));
   if (!data) throw new Error("This member was just changed. Reload and try again.");
+  await afterMemberRemoved(db, account.id);
   // The removed member has no login, so email is how they hear. Their records stay; the account holder's screen still
   // says the fee stays the same.
   let emailed = false;
@@ -365,6 +376,7 @@ export async function adminChangeMember(
   }
   const { error } = await db.from("account_members").update(patch).eq("id", member.id).eq("status", "active");
   if (error) throw new Error(friendly(error));
+  if (params.remove) await afterMemberRemoved(db, member.buyer_account_id);
   await db.from("audit_log").insert({
     actor_id: params.adminId,
     actor_type: "admin",

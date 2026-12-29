@@ -64,8 +64,6 @@ describe("from registration to the Golden Ticket", () => {
     expect(status()).toBe("vetting_pending");
     paid();
     await declare();
-    await expect(finishVettingStepFn({ data: { actingMemberId: holder().id } })).rejects.toThrow("sign the acknowledgment first");
-    await sign("HOLD_HARMLESS");
     expect(await finishVettingStepFn({ data: { actingMemberId: holder().id } })).toEqual({ advanced: true });
     expect(status()).toBe("liquidity_pending");
     await submitW9Fn({ data: { actingMemberId: holder().id, legalName: NAME, taxClassification: "individual", address: "1 Main St", tinKind: "ssn", tin: "123-45-6789", signedName: NAME } });
@@ -75,6 +73,9 @@ describe("from registration to the Golden Ticket", () => {
     expect(account().golden_ticket_issued).toBe(false);
     await acceptAuthorizationFn({ data: { actingMemberId: holder().id, block: "block1" } });
     expect(await recordPlaidLinkFn({ data: { actingMemberId: holder().id } })).toEqual({ passed: true });
+    expect(status()).toBe("hold_harmless_pending");
+    expect((await issueGoldenTicketFn()).missing).toEqual(["Every Account Member must sign the Hold Harmless"]);
+    await sign("HOLD_HARMLESS");
     expect(status()).toBe("golden_ticket_pending");
 
     expect(await issueGoldenTicketFn()).toMatchObject({ issued: true, issuedNow: true, missing: [] });
@@ -91,12 +92,13 @@ describe("from registration to the Golden Ticket", () => {
     await selfie();
     await survey();
     await acknowledgeEligibilityStandard({ data: { actingMemberId: holder().id } });
-    for (const d of ["PRA", "HOLD_HARMLESS"]) await sign(d);
+    await sign("PRA");
     paid();
     await declare();
     await submitW9Fn({ data: { actingMemberId: holder().id, legalName: NAME, taxClassification: "individual", address: "1 Main St", tinKind: "ssn", tin: "123-45-6789", signedName: NAME } });
     await acceptAuthorizationFn({ data: { actingMemberId: holder().id, block: "block1" } });
     await recordPlaidLinkFn({ data: { actingMemberId: holder().id } });
+    await sign("HOLD_HARMLESS");
     const both = await Promise.all([issueGoldenTicketFn(), issueGoldenTicketFn()]);
     expect(both.every((r) => r.issued)).toBe(true);
     expect(both.filter((r) => r.issuedNow)).toHaveLength(1);
@@ -133,7 +135,6 @@ describe("a step that wasn't done can't be skipped", () => {
     await expect(finishVettingStepFn({ data: { actingMemberId: IDS.b1m1 } })).rejects.toThrow("isn't on your account");
     await expect(finishVettingStepFn({ data: { actingMemberId: holder().id } })).rejects.toThrow("Complete your declaration");
     await identity();
-    await sign("HOLD_HARMLESS");
     await submitEligibilityDeclaration({ data: { actingMemberId: holder().id, answers: { ...yes, q3: "no" }, attestedPersonally: true, signedName: NAME, supersedesId: null } });
     await expect(finishVettingStepFn({ data: { actingMemberId: holder().id } })).rejects.toThrow("review isn't finished");
     holder().vetting_status = "cleared";

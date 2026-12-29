@@ -9,6 +9,11 @@
 
 export const LIQUIDITY_MULTIPLIER = 1.2;
 
+/** The account's bank check is done: verified through the bank link, or its documents were approved. The Hold Harmless opens after it. */
+export const bankCheckComplete = (a: { liquidity_verified?: boolean | null; liquidity_status?: string | null; golden_ticket_issued?: boolean | null }): boolean =>
+  Boolean(a.golden_ticket_issued || a.liquidity_verified || a.liquidity_status === "manually_approved");
+export const BANK_CHECK_FIRST_MESSAGE = "The Hold Harmless opens once your account's bank check is complete.";
+
 export const PLAID_SANDBOX = {
   username: "user_good",
   password: "pass_good",

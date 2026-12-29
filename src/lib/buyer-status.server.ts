@@ -2,6 +2,8 @@
  * Changes to a buyer's onboarding status that the onboarding pages used to write from the browser. Each one finds the account from the signed-in login and
  * checks that the step was really done. A status only ever moves forward here: going back to an earlier page never undoes a later step.
  */
+import { bankCheckComplete } from "@/lib/liquidity";
+import { statusAfterBankCheck } from "@/lib/member-steps.server";
 import { requireActingMember } from "@/lib/account-members.server";
 import { identityComplete, signsInSeparately } from "@/lib/account-members";
 import { loadMemberSteps } from "@/lib/account-rollup";
@@ -96,29 +98,28 @@ export async function saveLifestyle(db: Db, params: { userId: string; locations:
   return { accountId: account.id };
 }
 
-/** Step 4 is done for this member: their declaration is complete, their Hold Harmless is signed, and they are eligible. */
+/** Step 4 is done for this member: their declaration is complete and they are eligible. The Hold Harmless comes after the bank check. */
 export async function finishVettingStep(db: Db, params: { userId: string; actingMemberId: string }) {
   const { member } = await requireActingMember(db, params.userId, params.actingMemberId);
   // The account's own progress follows the account holder. The second person's steps are counted for the Golden Ticket.
   if (signsInSeparately(member)) return { advanced: false };
   const account = await ownAccount(db, params.userId);
   const steps = (await loadMemberSteps(db, account.id)).find((s) => s.memberId === member.id);
-  if (!steps?.declaration || !steps.holdHarmless) throw new Error("Complete your declaration and sign the acknowledgment first.");
+  if (!steps?.declaration) throw new Error("Complete your declaration first.");
   if (member.vetting_status !== "cleared") throw new Error("Your eligibility review isn't finished yet.");
   if (!account.priority_rank_timestamp) throw new Error("Pay the enrollment fee first.");
   const from = account.onboarding_status;
   // payment_pending stays on an account until every member has signed the PRA; this member may go on once their own is signed.
   const advanced = ["vetting_pending", "verification_pending"].includes(from) || (from === "payment_pending" && steps.pra);
-  await change(db, account.id, advanced ? { onboarding_status: "liquidity_pending" } : {});
+  // The bank check may already be done, for example after a review sent the account back to this step.
+  await change(db, account.id, advanced ? { onboarding_status: bankCheckComplete(account) ? await statusAfterBankCheck(db, account.id) : "liquidity_pending" } : {});
   return { advanced };
 }
-
-const liquidityDone = (a: Account) => a.golden_ticket_issued || a.liquidity_verified || a.liquidity_status === "manually_approved";
 
 /** The bank link didn't connect. Never replaces a finished check or documents already waiting for review. */
 export async function recordFailedLink(db: Db, params: { userId: string }) {
   const account = await ownAccount(db, params.userId);
-  if (liquidityDone(account) || account.liquidity_status === "manual_review_pending") return { liquidityStatus: account.liquidity_status };
+  if (bankCheckComplete(account) || account.liquidity_status === "manual_review_pending") return { liquidityStatus: account.liquidity_status };
   await change(db, account.id, { liquidity_status: "link_failed" });
   return { liquidityStatus: "link_failed" };
 }
@@ -127,12 +128,12 @@ export async function recordFailedLink(db: Db, params: { userId: string }) {
 export async function submitLiquidityDocuments(db: Db, params: { userId: string; documents: Array<{ path: string; name: string }> }) {
   const account = await ownAccount(db, params.userId);
   if (!account.priority_rank_timestamp) throw new Error("Pay the enrollment fee first.");
-  if (liquidityDone(account)) throw new Error("Your liquidity is already verified.");
+  if (bankCheckComplete(account)) throw new Error("Your liquidity is already verified.");
   const documents = addDocuments(account.liquidity_documents, params.documents, params.userId);
   await change(db, account.id, {
     liquidity_documents: documents,
     liquidity_status: "manual_review_pending",
-    ...(account.onboarding_status === "golden_ticket_pending" ? { onboarding_status: "liquidity_pending" } : {}),
+    ...(["golden_ticket_pending", "hold_harmless_pending"].includes(account.onboarding_status) ? { onboarding_status: "liquidity_pending" } : {}),
   });
   return { documents };
 }

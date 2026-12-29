@@ -114,7 +114,7 @@ describe("the Hold Harmless", () => {
 
   it("is a new version; the old sentence is gone from the screen", () => {
     expect(HOLD_HARMLESS_VERSION).toBe("hh-v2");
-    const page = readFileSync("src/routes/buyer.onboarding.vetting.tsx", "utf8");
+    const page = readFileSync("src/routes/buyer.onboarding.hold-harmless.tsx", "utf8");
     expect(page).toContain("{holdHarmlessDocumentText}");
     expect(page).toContain("`${HOLD_HARMLESS_VERSION}::${holdHarmlessDocumentText}`");
     expect(page).not.toContain("I acknowledge that while the platform");
@@ -131,7 +131,8 @@ describe("the Hold Harmless", () => {
   });
 
   it("each member signs it individually, with the typed name checked on the server (as before)", () => {
-    expect(readFileSync("src/routes/buyer.onboarding.vetting.tsx", "utf8")).toContain('documentType: "HOLD_HARMLESS"');
+    expect(readFileSync("src/routes/buyer.onboarding.hold-harmless.tsx", "utf8")).toContain('documentType: "HOLD_HARMLESS"');
+    expect(readFileSync("src/routes/buyer.onboarding.vetting.tsx", "utf8")).not.toMatch(/HOLD_HARMLESS/);
     expect(readFileSync("src/lib/member-steps.server.ts", "utf8")).toContain("legalNamesMatch(typed, member.full_name");
   });
 });
