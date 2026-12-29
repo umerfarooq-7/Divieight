@@ -12,7 +12,7 @@ import { BASELINE, NOT_APPLICABLE, PGLITE_AVAILABLE, buildFreshDb, type Built } 
 
 /** The base objects that exist in production but not in the repository. Every failure must trace to one of them. */
 const MISSING_BASE = [
-  "agents", "brokers", "pods", "platform_settings", "authorization_requests", "authorization_responses", "pending_referral_agreements", "listing_content_items",
+  "agents", "brokers", "pods", "platform_settings", "authorization_requests", "authorization_responses", "authorization_commission_items", "pending_referral_agreements", "listing_content_items",
   "buyer_attribution", "agent_attribution_tokens", "disbursement_checks", "capital_account_ledger", "deed_recorded_at", "published_at",
 ];
 

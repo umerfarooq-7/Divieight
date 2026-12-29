@@ -4,7 +4,10 @@
  * handlers end-to-end against the in-memory database.
  */
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { commissionStatement } from "@/lib/commission-item";
+import { closingFundsInstruction } from "@/lib/closing-funds";
 import { grantAuthorityFn } from "@/lib/member-authority.functions";
 import { seedPod, IDS, USERS } from "./fixtures";
 import {
@@ -187,7 +190,7 @@ describe("Prompt 4 — itemized commission authorization", () => {
     const firstHash = item(id).instrument_hash;
     as(USERS.b1);
     await respondToCommissionItem(member(id, IDS.b1m1, "declined"));
-    await propose(id, 2.0, "member_at_closing");
+    await propose(id, 2.0);
     expect(item(id).status).toBe("proposed");
     expect(item(id).instrument_hash).not.toBe(firstHash);
     expect(item(id).per_share_amount_cents).toBe(625_000);
@@ -240,6 +243,55 @@ describe("Prompt 4 — itemized commission authorization", () => {
     const { runAuthorizationEscalationSweep } = await import("@/lib/authorization.server");
     await runAuthorizationEscalationSweep();
     expect(status(id)).toBe("pending");
+  });
+});
+
+describe("the 3% maximum", () => {
+  const send = (requestId: string, ratePercent: unknown, fundingSource = "proceeds_at_closing") => (as(USERS.hla), proposeCommissionItem({ data: { requestId, ratePercent, fundingSource, provisionText: "" } as never }));
+
+  it("3 is accepted; anything above, below zero or not a number is refused by the server", async () => {
+    seedPod(db());
+    const id = await queueOffer();
+    for (const rate of [3.001, 3.01, 4, 100]) await expect(send(id, rate)).rejects.toThrow("The buyer-side commission can't be more than 3%.");
+    for (const rate of [-1, NaN, Infinity, "2.5", "abc", "", null, undefined]) await expect(send(id, rate)).rejects.toThrow("Enter the buyer-side commission rate");
+    await expect(send(id, 2, "member_at_closing")).rejects.toThrow("seller's proceeds");
+    expect(db().table("authorization_commission_items")).toHaveLength(0);
+    await send(id, 3);
+    expect(item(id)).toMatchObject({ rate_percent: 3, funding_source: "proceeds_at_closing", per_share_amount_cents: 937_500 });
+  });
+
+  it.each([
+    ["above 3%", { rate_percent: 5 }],
+    ["funded by the buyer", { funding_source: "member_at_closing" }],
+  ])("an unapproved provision %s can't be authorized, waits for a new proposal, and can still be declined", async (_label, old) => {
+    seedPod(db());
+    const id = await queueOffer();
+    await propose(id);
+    Object.assign(item(id), old);
+    as(USERS.b1);
+    for (const m of [IDS.b1m1, IDS.b1m2]) await respondToAuthorization(member(id, m, "confirmed"));
+    await expect(respondToCommissionItem(member(id, IDS.b1m1, "confirmed"))).rejects.toThrow("must propose it again");
+    expect(db().table("authorization_commission_responses")).toHaveLength(0);
+    expect((await listBuyerAuthorizations()).rows.find((r) => r.id === id)!.pendingStage).toBe("hla_proposal");
+    expect((await respondToCommissionItem(member(id, IDS.b1m1, "declined"))).itemStatus).toBe("declined");
+    await propose(id, 3);
+    expect(item(id)).toMatchObject({ status: "proposed", rate_percent: 3, funding_source: "proceeds_at_closing" });
+  });
+
+  it("the buyer is told the seller pays, and never that they do", async () => {
+    seedPod(db());
+    const id = await queueOffer();
+    await propose(id);
+    const text = commissionStatement(item(id) as never);
+    expect(text).toContain("paid from the seller's proceeds at closing. You do not fund it, and it is not part of your Closing Funds Notice");
+    const shown = ["src/lib/commission-item.ts", "src/routes/buyer.authorizations.$id.tsx", "src/routes/buyer.commission-review.$id.tsx", "src/routes/agent.authorizations.$id.commission.tsx"].map((f) => readFileSync(f, "utf8")).join("\n");
+    expect(shown).not.toMatch(/remains your obligation|you fund this amount|non-contingent|Funded by the Preferred Member/i);
+  });
+
+  it("the Closing Funds Notice leaves the commission out", () => {
+    const text = closingFundsInstruction({ shares: 1, amount: 100, funding_deadline: "2026-12-30T00:00:00Z", status: "pending" } as never, { total_amount: 800, escrow_company: "Escrow Co" } as never);
+    expect(text).toContain("does not include the buyer-side commission");
+    expect(text).toContain("$100");
   });
 });
 

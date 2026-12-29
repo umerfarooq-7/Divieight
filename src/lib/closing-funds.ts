@@ -35,6 +35,9 @@ export const ENROLLMENT_FEE_DOES_NOT_FUND = [
 
 export const ENROLLMENT_FEE_SCOPE_NOTICE = `Your Platform Enrollment Fee funds only: ${ENROLLMENT_FEE_FUNDS.join(", ").toLowerCase()}. It does NOT fund ${ENROLLMENT_FEE_DOES_NOT_FUND.join(", ").toLowerCase()} — those are your Buyer Account's own closing-table costs, covered by the amount in this notice.`;
 
+/** PRA 7.5 and 9.4: the commission comes out of the seller's proceeds, never out of the buyers' closing funds. */
+export const CLOSING_EXCLUDES_COMMISSION_NOTICE = "This amount does not include the buyer-side commission, which is paid from the seller's proceeds.";
+
 export const CLOSING_DIRECT_TO_ESCROW_NOTICE =
   "Wire these funds directly to the title/escrow company named below. divieight never receives, holds, or distributes closing funds.";
 
@@ -58,6 +61,7 @@ export function closingFundsInstruction(o: ClosingObligation, t: ClosingTerms): 
     `Closing Funds Notice: your Buyer Account is acquiring ${o.shares} of eight shares, so your pro-rata closing-table funding obligation is exactly ${money(o.amount)} of the ${money(t.total_amount)} total.`,
     `Wire it to ${t.escrow_company}${t.escrow_reference ? ` (reference ${t.escrow_reference})` : ""} by ${formatDeadline(o.funding_deadline)}.`,
     `Accepted methods: ${methods}.`,
+    CLOSING_EXCLUDES_COMMISSION_NOTICE,
     CLOSING_DIRECT_TO_ESCROW_NOTICE,
     ENROLLMENT_FEE_SCOPE_NOTICE,
   ].join(" ");

@@ -12,18 +12,30 @@
  * it never originates, negotiates, prices, or advises upon it.
  */
 
+/** The highest buyer-side commission an agent may propose (PRA 7.5 and 9.4, Listing Agreement 8.3). The database holds the same number: commission-cap.sql. */
+export const MAX_BUYER_SIDE_COMMISSION_PERCENT = 3;
+export const COMMISSION_CAP_MESSAGE = `The buyer-side commission can't be more than ${MAX_BUYER_SIDE_COMMISSION_PERCENT}%.`;
+
+/** The rate as proposed: a number from 0 to the maximum. Anything else is refused, with the reason. */
+export function checkCommissionRate(rate: unknown): number {
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0) throw new Error("Enter the buyer-side commission rate as a percentage, 0 or more.");
+  if (rate > MAX_BUYER_SIDE_COMMISSION_PERCENT) throw new Error(COMMISSION_CAP_MESSAGE);
+  return rate;
+}
+
+/** member_at_closing is no longer offered: it only labels rows from before the rule. */
 export const COMMISSION_FUNDING_SOURCES = [
   {
     value: "proceeds_at_closing",
     label: "Paid from sale proceeds at closing",
     memberSentence:
-      "This provision contemplates payment from the sale proceeds at closing.",
+      "It is paid from the seller's proceeds at closing.",
   },
   {
     value: "member_at_closing",
-    label: "Funded by the Preferred Member at the closing table",
+    label: "Earlier funding choice, no longer used",
     memberSentence:
-      "This provision contemplates that you fund this amount yourself at the closing table.",
+      "This provision used an earlier funding choice that is no longer allowed. The Heavy Lifting Agent must propose it again.",
   },
 ] as const;
 
@@ -40,9 +52,14 @@ export function fundingSourceSentence(value: CommissionFundingSource | string): 
   );
 }
 
-/** PRA Section 7.5 — the obligation stands on its own. */
-export const NON_CONTINGENT_TEXT =
-  "This obligation is non-contingent under Section 7.5 of your Priority Reservation Agreement. It is neither created nor discharged by whatever the seller allows from the sale proceeds. If the seller contributes less than the amount shown, the balance remains your obligation; if the seller contributes it in full, the obligation is satisfied from those proceeds.";
+/** PRA Sections 7.5 and 9.4. */
+export const COMMISSION_PAID_BY_SELLER_TEXT =
+  "The buyer-side commission is paid from the seller's proceeds at closing. You do not fund it, and it is not part of your Closing Funds Notice (Section 7.5 of your Priority Reservation Agreement).";
+
+/** A provision nobody may authorize any more: above the maximum, or not paid from the seller's proceeds. The Heavy Lifting Agent proposes it again. */
+export const needsNewProposal = (item: { status: string; rate_percent: number; funding_source: string }): boolean =>
+  item.status !== "authorized" && (Number(item.rate_percent) > MAX_BUYER_SIDE_COMMISSION_PERCENT || item.funding_source !== "proceeds_at_closing");
+export const PROPOSE_AGAIN_TEXT = `This commission provision can't be authorized as it stands. The maximum is ${MAX_BUYER_SIDE_COMMISSION_PERCENT}%, paid from the seller's proceeds. The Heavy Lifting Agent must propose it again.`;
 
 export const COMMISSION_CONFIRMATION_TEXT =
   "I expressly authorize this buyer-side commission provision, as a separate act from my authorization of the instrument itself.";
@@ -115,8 +132,8 @@ export function commissionStatement(item: {
 }): string {
   return [
     `Buyer-side commission attributable to your 1/8th share: ${formatRate(item.rate_percent)} of your share price, which is ${formatCents(item.per_share_amount_cents)}.`,
-    fundingSourceSentence(item.funding_source),
-    NON_CONTINGENT_TEXT,
+    item.funding_source === "proceeds_at_closing" ? "" : fundingSourceSentence(item.funding_source),
+    COMMISSION_PAID_BY_SELLER_TEXT,
     item.provision_text?.trim() ? `Provision as proposed: ${item.provision_text.trim()}` : "",
   ]
     .filter(Boolean)

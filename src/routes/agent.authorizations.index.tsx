@@ -17,7 +17,7 @@ import {
   submitAgentRecommendation,
   type AgentAuthorizationRow,
 } from "@/lib/authorization.functions";
-import { formatCents, formatRate, fundingSourceLabel } from "@/lib/commission-item";
+import { formatCents, formatRate, fundingSourceLabel, needsNewProposal, PROPOSE_AGAIN_TEXT } from "@/lib/commission-item";
 
 export const Route = createFileRoute("/agent/authorizations/")({
   component: AgentAuthorizations,
@@ -155,6 +155,7 @@ function AgentAuthorizations() {
                         {formatCents(row.commissionItem.per_share_amount_cents)} per Preferred
                         Member. {fundingSourceLabel(row.commissionItem.funding_source)}.
                       </p>
+                      {row.status === "pending" && needsNewProposal(row.commissionItem) ? <p className="mt-1 text-sm text-destructive">{PROPOSE_AGAIN_TEXT}</p> : null}
                       <p className="mt-1 text-xs text-muted-foreground">
                         Proposed by the Heavy Lifting Agent. Member authorizations:{" "}
                         {row.commissionConfirmed} authorized · {row.commissionDeclined} declined ·{" "}

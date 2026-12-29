@@ -187,7 +187,7 @@ function AdminClosingFunds() {
           </label>
           <label className="text-sm">
             <span className="mb-1 block text-xs text-muted-foreground">
-              Total closing-table funds (USD)
+              Total closing-table funds (USD), without the buyer-side commission
             </span>
             <input
               value={total}

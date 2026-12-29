@@ -8,13 +8,15 @@ import {
   type AgentAuthorizationRow,
 } from "@/lib/authorization.functions";
 import {
-  COMMISSION_FUNDING_SOURCES,
+  COMMISSION_CAP_MESSAGE,
+  COMMISSION_PAID_BY_SELLER_TEXT,
   COMMISSION_PROPOSER_NOTE,
-  NON_CONTINGENT_TEXT,
+  MAX_BUYER_SIDE_COMMISSION_PERCENT,
+  needsNewProposal,
+  PROPOSE_AGAIN_TEXT,
   commissionStatement,
   formatCents,
   perShareCommissionCents,
-  type CommissionFundingSource,
 } from "@/lib/commission-item";
 import { AUTHORIZATION_ACTION_LABELS } from "@/lib/authorization";
 
@@ -30,8 +32,7 @@ function ProposeCommission() {
 
   const [row, setRow] = useState<AgentAuthorizationRow | null>(null);
   const [loading, setLoading] = useState(true);
-  const [rate, setRate] = useState("3");
-  const [funding, setFunding] = useState<CommissionFundingSource>("proceeds_at_closing");
+  const [rate, setRate] = useState(String(MAX_BUYER_SIDE_COMMISSION_PERCENT));
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -41,7 +42,6 @@ function ProposeCommission() {
     setRow(hit);
     if (hit?.commissionItem) {
       setRate(String(hit.commissionItem.rate_percent));
-      setFunding(hit.commissionItem.funding_source);
       setText(hit.commissionItem.provision_text ?? "");
     }
     setLoading(false);
@@ -71,7 +71,8 @@ function ProposeCommission() {
   }
 
   const rateNumber = Number(rate);
-  const validRate = Number.isFinite(rateNumber) && rateNumber >= 0 && rateNumber <= 100;
+  const tooHigh = rateNumber > MAX_BUYER_SIDE_COMMISSION_PERCENT;
+  const validRate = rate.trim() !== "" && Number.isFinite(rateNumber) && rateNumber >= 0 && !tooHigh;
   const shareBasis = row.commissionItem?.share_price_cents ?? 0;
   const perShare = validRate
     ? row.commissionItem
@@ -81,7 +82,7 @@ function ProposeCommission() {
 
   async function save() {
     if (!validRate) {
-      toast.error("Enter the commission rate as a percentage");
+      toast.error(tooHigh ? COMMISSION_CAP_MESSAGE : "Enter the commission rate as a percentage");
       return;
     }
     setSaving(true);
@@ -90,7 +91,7 @@ function ProposeCommission() {
         data: {
           requestId: id,
           ratePercent: rateNumber,
-          fundingSource: funding,
+          fundingSource: "proceeds_at_closing",
           provisionText: text,
         },
       });
@@ -120,6 +121,8 @@ function ProposeCommission() {
         instrument itself.
       </p>
 
+      {row.commissionItem && needsNewProposal(row.commissionItem) ? <p className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground">{PROPOSE_AGAIN_TEXT}</p> : null}
+
       <div className="mt-6 space-y-4">
         <label className="block">
           <span className="text-sm font-medium text-foreground">
@@ -128,26 +131,22 @@ function ProposeCommission() {
           <input
             value={rate}
             onChange={(e) => setRate(e.target.value)}
+            type="number"
             inputMode="decimal"
+            min={0}
+            max={MAX_BUYER_SIDE_COMMISSION_PERCENT}
+            step="any"
             placeholder="2.5"
+            aria-invalid={!validRate}
+            aria-describedby="rate-help"
             className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
           />
+          <span id="rate-help" role={tooHigh ? "alert" : undefined} className={`mt-1 block text-xs ${tooHigh ? "text-destructive" : "text-muted-foreground"}`}>
+            {tooHigh ? COMMISSION_CAP_MESSAGE : `Maximum ${MAX_BUYER_SIDE_COMMISSION_PERCENT}%`}
+          </span>
         </label>
 
-        <label className="block">
-          <span className="text-sm font-medium text-foreground">Funding source</span>
-          <select
-            value={funding}
-            onChange={(e) => setFunding(e.target.value as CommissionFundingSource)}
-            className="mt-1 block w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
-          >
-            {COMMISSION_FUNDING_SOURCES.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <p className="text-sm text-muted-foreground">Paid from the seller's proceeds at closing. The buyer never funds it.</p>
 
         <label className="block">
           <span className="text-sm font-medium text-foreground">
@@ -173,18 +172,18 @@ function ProposeCommission() {
             {row.commissionItem && validRate
               ? commissionStatement({
                   rate_percent: rateNumber,
-                  funding_source: funding,
+                  funding_source: "proceeds_at_closing",
                   per_share_amount_cents: perShare,
                   provision_text: text,
                 })
-              : NON_CONTINGENT_TEXT}
+              : COMMISSION_PAID_BY_SELLER_TEXT}
           </p>
           <p className="mt-2">{COMMISSION_PROPOSER_NOTE}</p>
         </div>
 
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || !validRate}
           onClick={save}
           className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
         >

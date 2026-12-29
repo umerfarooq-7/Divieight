@@ -8,6 +8,7 @@
  * API, or records a payout. It compiles, renders, stores and transmits an
  * instruction to title/escrow, who pays Brokers of Record from sale proceeds.
  */
+import { MAX_BUYER_SIDE_COMMISSION_PERCENT } from "@/lib/commission-item";
 import { createHash, randomUUID } from "node:crypto";
 import { computeShareCascade, formatUsdCents, type CascadeRole } from "@/lib/commission-cascade";
 import { renderTextPdf } from "@/lib/simple-pdf";
@@ -39,7 +40,7 @@ export interface SettlementBlocker {
     | "no_title_order"
     | "commission_not_authorized"
     | "agent_without_broker"
-    | "buyer_without_resident_agent" | "acknowledgments_missing";
+    | "buyer_without_resident_agent" | "acknowledgments_missing" | "commission_above_maximum";
   message: string;
 }
 
@@ -60,6 +61,8 @@ interface Participants {
   agents: Map<string, AgentRow>;
   brokers: Map<string, { id: string; brokerage_name: string; license_number: string | null }>;
   commissionCentsByBuyer: Map<string, number | null>;
+  /** Buyer Accounts whose authorized provision is above the maximum (from before the rule). */
+  commissionOverCap: Set<string>;
   titleOrder: { provider: string; external_order_id: string } | null;
   closingHold: boolean;
 }
@@ -67,6 +70,7 @@ interface Participants {
 /** Latest authorized per-share commission for each Buyer Account (Prompt 4). */
 async function perShareCommission(db: Db, propertyId: string, buyerIds: string[]) {
   const out = new Map<string, number | null>();
+  const overCap = new Set<string>();
   for (const buyerId of buyerIds) {
     const { data: reqs } = await db
       .from("authorization_requests")
@@ -79,11 +83,12 @@ async function perShareCommission(db: Db, propertyId: string, buyerIds: string[]
     for (const r of (reqs ?? []) as Array<{ id: string; action_type: string; commission_expected?: boolean }>) {
       const { data: item } = await db
         .from("authorization_commission_items")
-        .select("per_share_amount_cents, status")
+        .select("per_share_amount_cents, rate_percent, status")
         .eq("request_id", r.id)
         .maybeSingle();
       if (item?.status === "authorized") {
         cents = Number(item.per_share_amount_cents);
+        if (Number(item.rate_percent) > MAX_BUYER_SIDE_COMMISSION_PERCENT) overCap.add(buyerId);
         break;
       }
       // An accepted final instrument explicitly carrying no commission provision.
@@ -94,7 +99,7 @@ async function perShareCommission(db: Db, propertyId: string, buyerIds: string[]
     }
     out.set(buyerId, cents);
   }
-  return out;
+  return { cents: out, overCap };
 }
 
 async function loadParticipants(db: Db, propertyId: string): Promise<Participants> {
@@ -188,6 +193,7 @@ async function loadParticipants(db: Db, propertyId: string): Promise<Participant
     .eq("property_id", propertyId)
     .maybeSingle();
 
+  const commission = await perShareCommission(db, propertyId, buyerIds);
   return {
     propertyId,
     property: { address: p.address, city: p.city, state: p.state, zip: p.zip },
@@ -197,7 +203,8 @@ async function loadParticipants(db: Db, propertyId: string): Promise<Participant
     hlaId,
     agents,
     brokers,
-    commissionCentsByBuyer: await perShareCommission(db, propertyId, buyerIds),
+    commissionCentsByBuyer: commission.cents,
+    commissionOverCap: commission.overCap,
     titleOrder: order ?? null,
     closingHold: Boolean(pod?.closing_hold_active),
   };
@@ -275,6 +282,8 @@ export async function settlementPreconditions(db: Db, propertyId: string, parts?
         message: `Buyer Account ${buyerId.slice(0, 8)} has no authorized buyer-side commission provision.`,
       });
   }
+  for (const buyerId of x.commissionOverCap)
+    blockers.push({ code: "commission_above_maximum", message: `Buyer Account ${buyerId.slice(0, 8)}: the authorized commission is above ${MAX_BUYER_SIDE_COMMISSION_PERCENT}%. Queue a new authorization request so the Heavy Lifting Agent can propose it again.` });
   return blockers;
 }
 

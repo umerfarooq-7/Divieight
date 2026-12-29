@@ -22,11 +22,14 @@ import {
   type RecommendationKind,
 } from "@/lib/authorization";
 import {
+  checkCommissionRate,
   commissionItemState,
   commissionStatement,
   instrumentHash,
   perShareBasisCents,
+  needsNewProposal,
   perShareCommissionCents,
+  PROPOSE_AGAIN_TEXT,
   type CommissionFundingSource,
   type CommissionItemRow,
   type CommissionResponseRow,
@@ -1046,6 +1049,7 @@ async function pendingStage(
   if (!state.complete || state.anyDeclined) return "members";
   const item = await loadCommissionItem(db, row.id);
   if (!item) return row.commission_expected ? "hla_proposal" : "members";
+  if (needsNewProposal(item)) return "hla_proposal";
   return item.status === "proposed" ? "commission_members" : "members";
 }
 
@@ -1107,14 +1111,8 @@ export const proposeCommissionItem = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: ProposeCommissionInput) => {
     if (!input?.requestId) throw new Error("Missing request");
-    const rate = Number(input.ratePercent);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100)
-      throw new Error("Enter the buyer-side commission rate as a percentage");
-    if (
-      input.fundingSource !== "proceeds_at_closing" &&
-      input.fundingSource !== "member_at_closing"
-    )
-      throw new Error("Choose how the provision is funded");
+    const rate = checkCommissionRate(input.ratePercent);
+    if (input.fundingSource !== "proceeds_at_closing") throw new Error("The buyer-side commission is always paid from the seller's proceeds at closing.");
     return { ...input, ratePercent: rate };
   })
   .handler(async ({ data, context }) => {
@@ -1294,6 +1292,9 @@ export const respondToCommissionItem = createServerFn({ method: "POST" })
     if (!members.some((m) => m.id === data.accountMemberId))
       throw new Error("Unknown Account Member");
     await (await import("@/lib/property-members.server")).assertMayActAs(db, userId, data.accountMemberId);
+
+    // From before the maximum, or with a funding choice that is gone: it can be declined, never authorized.
+    if (data.decision === "confirmed" && needsNewProposal(item)) throw new Error(PROPOSE_AGAIN_TEXT);
 
     const presented = commissionStatement(item);
 

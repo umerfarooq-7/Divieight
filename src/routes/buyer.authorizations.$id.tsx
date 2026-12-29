@@ -30,12 +30,13 @@ import {
   COMMISSION_DECLINE_NOT_DEFAULT,
   COMMISSION_DECLINE_TEXT,
   COMMISSION_PROPOSER_NOTE,
-  NON_CONTINGENT_TEXT,
+  COMMISSION_PAID_BY_SELLER_TEXT,
+  needsNewProposal,
+  PROPOSE_AGAIN_TEXT,
   commissionItemState,
   commissionStatement,
   formatCents,
   formatRate,
-  fundingSourceSentence,
 } from "@/lib/commission-item";
 
 export const Route = createFileRoute("/buyer/authorizations/$id")({
@@ -543,17 +544,9 @@ function BuyerAuthorizationDetail() {
               </div>
               <div className="grid gap-1 px-4 py-3 sm:grid-cols-[220px_1fr]">
                 <dt className="text-xs uppercase tracking-wide text-muted-foreground">
-                  How it is funded
+                  Who pays it
                 </dt>
-                <dd className="text-sm text-foreground">
-                  {fundingSourceSentence(item.funding_source)}
-                </dd>
-              </div>
-              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[220px_1fr]">
-                <dt className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Non-contingent obligation
-                </dt>
-                <dd className="text-sm text-foreground">{NON_CONTINGENT_TEXT}</dd>
+                <dd className="text-sm text-foreground">{COMMISSION_PAID_BY_SELLER_TEXT}</dd>
               </div>
               {item.provision_text ? (
                 <div className="grid gap-1 px-4 py-3 sm:grid-cols-[220px_1fr]">
@@ -589,6 +582,8 @@ function BuyerAuthorizationDetail() {
                 your Resident Agent and the Heavy Lifting Agent for resolution.{" "}
                 {COMMISSION_DECLINE_NOT_DEFAULT}
               </p>
+            ) : needsNewProposal(item) ? (
+              <p className="mt-4 rounded-lg border border-border bg-muted/40 p-3 text-sm text-foreground">{PROPOSE_AGAIN_TEXT}</p>
             ) : open && actable.length > 0 ? (
               <div className="mt-5 space-y-4 rounded-lg border border-border bg-background p-4">
                 {actable.length > 1 ? (

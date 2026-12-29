@@ -76,6 +76,7 @@ describe("pre-closing gates — any failure blocks generation", () => {
     ["not Closing-Ready", () => (db().table("entity_genesis")[0].cap_table_locked_at = null), "not_closing_ready"],
     ["no title order", () => db().tables.set("title_escrow_orders", []), "no_title_order"],
     ["commission not authorized", () => (db().table("authorization_commission_items")[1].status = "proposed"), "commission_not_authorized"],
+    ["commission above 3%", () => (db().table("authorization_commission_items")[0].rate_percent = 4), "commission_above_maximum"],
   ];
   for (const [name, breakIt, code] of cases)
     it(`${name} blocks with a clear reason and writes nothing`, async () => {

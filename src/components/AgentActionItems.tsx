@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { needsNewProposal } from "@/lib/commission-item";
 import { useServerFn } from "@tanstack/react-start";
 import { BellRing } from "lucide-react";
 import { toast } from "sonner";
@@ -76,7 +77,7 @@ export function AgentActionItems() {
     const todos: AuthTodo[] = [];
     for (const r of au?.rows ?? []) {
       if (r.status !== "pending") continue;
-      if (r.isHla && r.commission_expected && !r.commissionItem) todos.push({ id: r.id, propertyLabel: r.propertyLabel, headline: r.headline, kind: "commission" });
+      if (r.isHla && (r.commissionItem ? needsNewProposal(r.commissionItem) : r.commission_expected)) todos.push({ id: r.id, propertyLabel: r.propertyLabel, headline: r.headline, kind: "commission" });
       else if (!r.recommendation_kind && !r.isHla) todos.push({ id: r.id, propertyLabel: r.propertyLabel, headline: r.headline, kind: "recommend" });
     }
     setAuthTodos(todos);
