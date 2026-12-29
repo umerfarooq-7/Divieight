@@ -102,18 +102,110 @@ export async function buildClosingBundle(db: Db, propertyId: string, sourceReque
   };
 }
 
-/** Open the order with title once the offer is accepted (Prompt 3). */
+/** An order opened only for the title commitment, whose Closing Bundle has not been sent yet. */
+export function closingBundlePending(order: { preliminary_ordered_at?: string | null; closing_sent_at?: string | null } | null | undefined) {
+  return Boolean(order?.preliminary_ordered_at) && !order?.closing_sent_at;
+}
+
+const RUN_SQL = "Database is missing the preliminary title order columns — run offer-documents-gate.sql in Supabase.";
+
+/**
+ * Order the preliminary title commitment, before any offer, once all eight shares are reserved. The row is claimed first, so two admins pressing at the
+ * same moment never open two orders with the title company; the closing later continues this same order.
+ */
+export async function orderPreliminaryTitle(db: Db, actorId: string, propertyId: string, opts: { provider?: string } = {}) {
+  const { podShares } = await import("@/lib/pod-shares.server");
+  const shares = await podShares(db, propertyId);
+  if (!shares.full) throw new Error(`The title commitment can be ordered once all eight shares are reserved (${shares.filled} of 8 now).`);
+
+  const bundle = { ...(await buildClosingBundle(db, propertyId, null)), preliminary: true };
+  const adapter = getTitleAdapter(opts.provider ?? DEFAULT_TITLE_PROVIDER);
+  const { data: claim, error } = await db
+    .from("title_escrow_orders")
+    .insert({
+      property_id: propertyId,
+      provider: adapter.provider,
+      external_order_id: `PENDING-${propertyId}`,
+      simulated: true,
+      bundle_payload: bundle,
+      status: "bundle_sent",
+      preliminary_ordered_at: new Date().toISOString(),
+      created_by: actorId,
+    })
+    .select("id")
+    .maybeSingle();
+  if (error || !claim) {
+    if (/preliminary_ordered_at|closing_sent_at/.test(error?.message ?? "")) throw new Error(RUN_SQL);
+    if (/duplicate|unique/i.test(error?.message ?? "")) throw new Error("A title order is already open for this property.");
+    throw new Error(error?.message ?? "Could not open the title order.");
+  }
+  let result;
+  try {
+    result = await adapter.openOrder(bundle);
+  } catch (e) {
+    await db.from("title_escrow_orders").delete().eq("id", claim.id); // nothing was opened, so it can be tried again
+    throw e;
+  }
+  const { error: saveError } = await db
+    .from("title_escrow_orders")
+    .update({ external_order_id: result.externalOrderId, simulated: result.simulated, updated_at: new Date().toISOString() })
+    .eq("id", claim.id);
+  if (saveError) throw new Error(`The title company opened order ${result.externalOrderId}, but it could not be saved: ${saveError.message}`);
+  await audit(db, actorId, "preliminary_ordered", propertyId, {
+    provider: adapter.provider,
+    external_order_id: result.externalOrderId,
+    simulated: result.simulated,
+    request: result.request,
+  });
+  return { externalOrderId: result.externalOrderId, simulated: result.simulated };
+}
+
+/** The offer was accepted: send the Closing Bundle to the order opened earlier for the title commitment. */
+async function continueOrder(db: Db, actorId: string, propertyId: string, order: any, acceptance: string | null, manualReason: string | null) {
+  if (String(order.external_order_id).startsWith("PENDING-")) throw new Error("The title order is still being opened. Try again in a minute.");
+  const bundle = await buildClosingBundle(db, propertyId, acceptance);
+  if (bundle.buyers.length === 0) throw new Error("No active reservations to put in the Closing Bundle.");
+  const { data: claimed } = await db
+    .from("title_escrow_orders")
+    .update({ closing_sent_at: new Date().toISOString() })
+    .eq("id", order.id)
+    .is("closing_sent_at", null)
+    .select("id");
+  if (!((claimed ?? []) as unknown[]).length) throw new Error("A title order is already open for this property.");
+  let sent;
+  try {
+    sent = await getTitleAdapter(order.provider).updateOrder(order.external_order_id, bundle);
+  } catch (e) {
+    await db.from("title_escrow_orders").update({ closing_sent_at: null }).eq("id", order.id);
+    throw e;
+  }
+  const now = new Date().toISOString();
+  await db.from("title_escrow_orders").update({ bundle_payload: bundle, bundle_sent_at: now, source_request_id: acceptance, updated_at: now }).eq("id", order.id);
+  await audit(db, actorId, "closing_bundle_sent", propertyId, {
+    provider: order.provider,
+    external_order_id: order.external_order_id,
+    simulated: sent.simulated,
+    continued_preliminary_order: true,
+    trigger: acceptance ? "offer_acceptance_authorized" : "manual_override",
+    manual_override_reason: acceptance ? null : manualReason,
+    request: sent.request,
+  });
+  return { externalOrderId: order.external_order_id as string, simulated: sent.simulated };
+}
+
+/** Open the order with title once the offer is accepted (Prompt 3), or continue the one opened for the title commitment. */
 export async function sendClosingBundle(
   db: Db,
   actorId: string,
   propertyId: string,
   opts: { manualOverrideReason?: string | null; provider?: string } = {},
 ) {
-  const { data: existing } = await db.from("title_escrow_orders").select("id").eq("property_id", propertyId).maybeSingle();
-  if (existing) throw new Error("A title order is already open for this property.");
+  const { data: existing } = await db.from("title_escrow_orders").select("*").eq("property_id", propertyId).maybeSingle();
+  if (existing && !closingBundlePending(existing)) throw new Error("A title order is already open for this property.");
   const acceptance = await sellerAcceptanceAuthorized(db, propertyId);
   if (!acceptance && !opts.manualOverrideReason?.trim())
     throw new Error("The offer hasn't been accepted through Buyer-Authorization yet — give a reason to open title manually.");
+  if (existing) return continueOrder(db, actorId, propertyId, existing, acceptance, opts.manualOverrideReason ?? null);
 
   const bundle = await buildClosingBundle(db, propertyId, acceptance);
   if (bundle.buyers.length === 0) throw new Error("No active reservations to put in the Closing Bundle.");
@@ -256,7 +348,10 @@ export async function simulateMilestone(
   opts: SimulationOptions,
 ) {
   const { data: order } = await db.from("title_escrow_orders").select("*").eq("property_id", propertyId).maybeSingle();
-  if (!order) throw new Error("Send the Closing Bundle first — there is no title order to update.");
+  if (!order) throw new Error("Order the title commitment first — there is no title order to update.");
+  // Before the offer is accepted the order exists only for the title commitment.
+  if (closingBundlePending(order) && !["order_opened", "title_report_ready"].includes(milestone))
+    throw new Error("Send the Closing Bundle first — this order is only for the title commitment so far.");
   const adapter = getTitleAdapter(order.provider);
   const body = adapter.simulateWebhook(order.external_order_id, milestone, opts);
   const headers = new Headers(await adapter.signForSimulation(body));

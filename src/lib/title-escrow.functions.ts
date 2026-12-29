@@ -32,6 +32,10 @@ export interface AdminTitleRow {
   label: string;
   acceptanceAuthorized: boolean;
   order: { provider: string; external_order_id: string; simulated: boolean; status: string; bundle_sent_at: string } | null;
+  /** Shares taken, out of eight: the title commitment can be ordered once all eight are reserved. */
+  sharesFilled: number;
+  /** The order was opened for the title commitment; the Closing Bundle is still to be sent. */
+  closingBundlePending: boolean;
   status: TitleStatus;
   next: TitleMilestone | null;
   earnest: Array<{ buyerAccountId: string; amount: number; status: string }>;
@@ -96,7 +100,10 @@ export const listTitleEscrowAdmin = createServerFn({ method: "GET" })
       const status = await s.titleStatus(db, id);
       const { data: earnest } = await db.from("earnest_money_obligations").select("buyer_account_id, amount, status").eq("property_id", id);
       const next = nextMilestone(status.milestones.filter((m) => m.receivedAt).map((m) => m.milestone));
+      const { podShares } = await import("@/lib/pod-shares.server");
       rows.push({
+        sharesFilled: (await podShares(db, id)).filled,
+        closingBundlePending: s.closingBundlePending(((orders ?? []) as any[]).find((o) => o.property_id === id)),
         fundingBlockers: next === "funded_and_recorded" ? await fundingSimulationBlockers(db, id).catch((e: Error) => [e.message]) : [],
         propertyId: id,
         label: label.get(id) ?? "Property",
@@ -125,6 +132,19 @@ export const listTitleEscrowAdmin = createServerFn({ method: "GET" })
       discrepancies: ((disc ?? []) as AdminDiscrepancy[]).map((d) => ({ ...d, label: label.get(d.property_id) ?? "Property" })),
       webhookConfigured: Boolean(process.env.QUALIA_WEBHOOK_SECRET),
     };
+  });
+
+/** Order the title commitment before any offer. */
+export const orderTitleCommitment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { propertyId: string }) => {
+    if (!input?.propertyId) throw new Error("Missing property");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const userId = context.claims?.sub as string;
+    await requireAdmin(userId);
+    return (await server()).orderPreliminaryTitle(await adminDb(), userId, data.propertyId);
   });
 
 export const sendTitleClosingBundle = createServerFn({ method: "POST" })

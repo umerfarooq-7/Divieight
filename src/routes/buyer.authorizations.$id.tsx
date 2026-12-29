@@ -12,6 +12,8 @@ import { deviceFingerprint } from "@/lib/due-diligence";
 import {
   AUTHORIZATION_ACTION_LABELS,
   CONFIRMATION_TEXT,
+  FULL_PRICE_OFFER_TEXT,
+  OFFER_PRICE_ACTIONS,
   DECLINE_TEXT,
   authorizationState,
   authorizationStatusLabel,
@@ -104,6 +106,12 @@ function BuyerAuthorizationDetail() {
     const requestedId = id;
     const result = await load({ data: { id: requestedId } });
     if (currentId.current !== requestedId) return;
+    // A document an offer waits for is not on file yet: say so, plainly.
+    if (result.notReady) {
+      setPayload(result);
+      setLoading(false);
+      return;
+    }
     // Precondition: the Due Diligence Acknowledgment Gate must be current.
     if (
       result.gateBlockedPropertyId &&
@@ -249,6 +257,33 @@ function BuyerAuthorizationDetail() {
     return <p className="px-6 py-16 text-center text-sm text-muted-foreground">Loading…</p>;
   }
 
+  if (payload?.notReady) {
+    const reading = payload.gateBlocker === "buyer" || payload.gateBlocker === "both";
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+        <Link to="/buyer/authorizations" className="text-xs text-muted-foreground hover:underline">
+          ← All authorization requests
+        </Link>
+        <div className="mt-6 flex items-start gap-3 rounded-xl border border-border bg-card p-5 text-sm">
+          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+          <div>
+            <h1 className="font-medium text-foreground">{payload.notReady}</h1>
+            <p className="mt-1 text-muted-foreground">You will be told as soon as it is here. You can answer this request then.</p>
+            {reading && payload.gateBlockedPropertyId ? (
+              <Link
+                to="/buyer/due-diligence/$id"
+                params={{ id: payload.gateBlockedPropertyId }}
+                className="mt-2 inline-block font-medium text-primary hover:underline"
+              >
+                Review the documents already here
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (payload?.gateBlocker === "agent") {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
@@ -292,6 +327,12 @@ function BuyerAuthorizationDetail() {
           : ""}
       </p>
       <p className="mt-3 text-sm text-foreground">{request.headline}</p>
+      {OFFER_PRICE_ACTIONS.includes(request.action_type) ? (
+        <p className="mt-3 rounded-lg border border-border bg-muted/40 p-3 text-sm text-foreground">
+          {payload?.askingPrice ? `Asking price: $${payload.askingPrice.toLocaleString("en-US")}. ` : ""}
+          {FULL_PRICE_OFFER_TEXT}
+        </p>
+      ) : null}
 
       <div className="mt-5 flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-sm">
         {request.status === "authorized" ? (

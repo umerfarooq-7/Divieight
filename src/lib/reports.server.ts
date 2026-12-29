@@ -68,10 +68,12 @@ export async function deliverReport(db: Db, actorId: string, input: DeliverRepor
 
   const { data: property } = await db
     .from("properties")
-    .select("id, address, city, state")
+    .select("id, address, city, state, listing_price")
     .eq("id", input.propertyId)
     .maybeSingle();
   if (!property) throw new Error("Property not found");
+  // Offers are made at the full asking price, so an appraisal is always compared with a price, typed or not.
+  const contractPrice = input.contractPrice ?? (input.reportType === "appraisal" && property.listing_price != null ? Number(property.listing_price) : null);
   // A revision may only replace a report of the same property.
   if (input.supersedesReportId) {
     const { data: prior } = await db
@@ -172,7 +174,7 @@ export async function deliverReport(db: Db, actorId: string, input: DeliverRepor
   // 3. Material-Adverse-Finding filter (non-substantive).
   const flags: ReportFlag[] = detectReportFlags({
     reportType: input.reportType,
-    contractPrice: input.contractPrice ?? null,
+    contractPrice,
     appraisedValue: input.appraisedValue ?? null,
     reportText: input.reportText ?? null,
     shortfallThresholdPercent: await shortfallThreshold(db),
@@ -190,7 +192,7 @@ export async function deliverReport(db: Db, actorId: string, input: DeliverRepor
       content_hash: input.contentHash,
       data_room_document_id: vdr.id,
       diligence_document_id: dd.id,
-      contract_price: input.contractPrice ?? null,
+      contract_price: contractPrice,
       appraised_value: input.appraisedValue ?? null,
       report_text: input.reportText ?? null,
       flags,

@@ -3,7 +3,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS } from "./fixtures";
+import { seedPod, IDS, USERS, seedOfferDocuments } from "./fixtures";
 import { detectReportFlags, appraisalShortfallPercent } from "@/lib/reports";
 import {
   deliverPropertyReport,
@@ -154,6 +154,7 @@ describe("Prompt 6 — delivery", () => {
 
   it("the new Required document blocks Buyer-Authorization until acknowledged (Prompt 2 link)", async () => {
     seedPod(db());
+    seedOfferDocuments(db());
     as(USERS.admin);
     const { id } = await createAuthorizationRequest({
       data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "contingency_waiver", headline: "Waive", terms: {} },

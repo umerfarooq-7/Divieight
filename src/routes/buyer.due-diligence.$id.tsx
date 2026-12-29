@@ -117,18 +117,21 @@ function BuyerDueDiligencePage() {
 
       <div
         className={`mt-5 flex items-start gap-3 rounded-xl border p-4 text-sm ${
-          payload.gateClear
+          payload.gateClear && !payload.notReady
             ? "border-primary/40 bg-primary/5 text-foreground"
             : "border-border bg-card text-foreground"
         }`}
       >
-        {payload.gateClear ? (
+        {payload.gateClear && !payload.notReady ? (
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         ) : (
           <Lock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
         )}
         <span>
-          {payload.gateClear
+          {payload.notReady ? `${payload.notReady} An offer can be authorized only when it is here. ` : ""}
+          {payload.gateClear && payload.notReady
+            ? null
+            : payload.gateClear
             ? "All required acknowledgments are on file at the current document versions."
             : `${gating.filter((s) => !s.clear).length} of ${gating.length} required documents still need acknowledgment.`}
         </span>

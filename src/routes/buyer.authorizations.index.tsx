@@ -42,6 +42,7 @@ type Row = AuthorizationRequestRow & {
   propertyLabel: string;
   gateClear: boolean;
   gateBlocker: DiligenceGateBlocker;
+  notReady: string | null;
   pendingStage: PendingStage | null;
 };
 
@@ -120,7 +121,7 @@ function BuyerAuthorizations() {
                   {blocked ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-1 text-xs font-medium text-accent">
                       <FileWarning className="h-3.5 w-3.5" />
-                      {bothPending ? "Review required (both)" : buyerPending ? "Document review required" : "Resident Agent review pending"}
+                      {row.notReady ? "Not ready yet" : bothPending ? "Review required (both)" : buyerPending ? "Document review required" : "Resident Agent review pending"}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground">
@@ -132,7 +133,9 @@ function BuyerAuthorizations() {
                 {blocked ? (
                   <>
                     <p className="mt-4 text-xs text-muted-foreground">
-                      {bothPending
+                      {row.notReady
+                        ? row.notReady
+                        : bothPending
                         ? "Both you and your Resident Agent have unread documents — review yours first."
                         : buyerPending
                         ? "You have an unread required document — review it before you can act on this request."

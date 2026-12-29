@@ -64,10 +64,13 @@ export async function closingReadiness(db: Db, propertyId: string): Promise<Read
   // 1. Due Diligence Acknowledgment Gate (Prompt 2)
   {
     const { diligenceGateStatus } = await import("@/lib/authorization.functions");
-    const details: string[] = [];
+    const { notReadyText } = await import("@/lib/due-diligence");
+    const { offerDocumentsMissing } = await import("@/lib/offer-documents.server");
+    const waiting = notReadyText(await offerDocumentsMissing(db, propertyId));
+    const details: string[] = waiting ? [waiting] : [];
     for (const b of buyers) {
       const g = await diligenceGateStatus(db as never, propertyId, b.id);
-      if (!g.clear)
+      if (g.blocker)
         details.push(
           `${who(b.id)} — ${g.blocker === "both" ? "the buyer and their Resident Agent" : g.blocker === "agent" ? "their Resident Agent" : "the buyer"} still owe acknowledgments`,
         );
@@ -76,7 +79,7 @@ export async function closingReadiness(db: Db, propertyId: string): Promise<Read
       key: "due_diligence",
       label: "Due Diligence Acknowledgment Gate",
       ok: details.length === 0,
-      summary: details.length ? `${details.length} Buyer Account(s) outstanding` : "All Required documents acknowledged by members and agents",
+      summary: details.length ? `${details.length} item(s) outstanding` : "All Required documents acknowledged by members and agents",
       details,
       link: `/admin/properties/${propertyId}/due-diligence`,
     });

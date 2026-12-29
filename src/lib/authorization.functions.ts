@@ -3,7 +3,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { parsePropertyScope, type PropertyScopeInput } from "@/lib/property-scope";
 import { agentPropertyPairs, withPropertyAgents } from "@/lib/property-agent.server";
 import { supabase } from "@/integrations/supabase/client";
-import { buildGateState, gateClear, gatingDocuments } from "@/lib/due-diligence";
+import { buildGateState, gateClear, gatingDocuments, missingOfferDocuments, notReadyText, type DdCategory } from "@/lib/due-diligence";
+import { offerDocumentsMissing } from "@/lib/offer-documents.server";
 import { adminRecipients, deliver } from "@/lib/authorization.notify.server";
 import { auditIp } from "@/lib/request-ip.server";
 import {
@@ -47,8 +48,12 @@ type Db = { from: (t: string) => any };
 export type DiligenceGateBlocker = "buyer" | "agent" | "both" | null;
 
 interface DiligenceGateStatus {
+  /** Both conditions: the documents exist, and everyone acknowledged the current versions. */
   clear: boolean;
+  /** Who still owes an acknowledgment of a document that is on file. */
   blocker: DiligenceGateBlocker;
+  /** The title commitment, inspection or appraisal, when not on file yet. */
+  missing: DdCategory[];
 }
 
 async function adminDb(): Promise<Db> {
@@ -77,18 +82,20 @@ export async function audit(
   });
 }
 
-/** Required-document acknowledgment status for one buyer account + property. */
+/** Offer-document and acknowledgment status for one buyer account + property. */
 export async function diligenceGateStatus(
   db: Db,
   propertyId: string,
   buyerAccountId: string,
 ): Promise<DiligenceGateStatus> {
-  const { data: docs } = await db
+  const { data: docs, error: docsError } = await db
     .from("due_diligence_inventory")
     .select("*")
     .eq("property_id", propertyId);
+  if (docsError) throw new Error("Could not check the documents for this home. Please try again.");
   const documents = (docs ?? []) as any[];
-  if (documents.length === 0) return { clear: true, blocker: null };
+  const missing = missingOfferDocuments(documents);
+  if (documents.length === 0) return { clear: false, blocker: null, missing };
   const { data: acks } = await db
     .from("due_diligence_acknowledgments")
     .select(
@@ -112,17 +119,17 @@ export async function diligenceGateStatus(
   const agentPending = required.some((state) => !state.agentAcked);
 
   return {
-    clear: gateClear(states),
+    clear: missing.length === 0 && gateClear(states),
+    missing,
     blocker: buyerPending ? (agentPending ? "both" : "buyer") : agentPending ? "agent" : null,
   };
 }
 
-export async function diligenceGateClear(
-  db: Db,
-  propertyId: string,
-  buyerAccountId: string,
-): Promise<boolean> {
-  return (await diligenceGateStatus(db, propertyId, buyerAccountId)).clear;
+/** Server check before a member responds: the three documents exist, and every acknowledgment is current. */
+async function assertOfferReady(db: Db, propertyId: string, buyerAccountId: string) {
+  const gate = await diligenceGateStatus(db, propertyId, buyerAccountId);
+  if (gate.missing.length > 0) throw new Error(notReadyText(gate.missing));
+  if (!gate.clear) throw new Error("Outstanding due-diligence acknowledgments must be completed first");
 }
 
 async function buyerFor(db: Db, authUserId: string) {
@@ -212,6 +219,9 @@ export const createAuthorizationRequest = createServerFn({ method: "POST" })
     const userId = context.claims?.sub as string;
     if (!(await isAdmin(userId))) throw new Error("Not authorized");
     const db = await adminDb();
+
+    const missingDocs = await offerDocumentsMissing(db, data.propertyId);
+    if (missingDocs.length > 0) throw new Error(`${notReadyText(missingDocs)} Add what is missing before sending this request.`);
 
     const { DEFAULT_AUTHORIZATION_SETTINGS, AUTHORIZATION_SETTINGS_KEY, COMMISSION_BEARING_ACTIONS } =
       await import("@/lib/authorization");
@@ -365,6 +375,8 @@ export interface BuyerAuthorizationPayload {
   /** Set when the Due Diligence Gate must be cleared before this screen shows. */
   gateBlockedPropertyId: string | null;
   gateBlocker: DiligenceGateBlocker;
+  /** "Not ready yet: waiting for the appraisal." while a document an offer waits for is not on file. */
+  notReady: string | null;
   buyerAccountId: string | null;
   request: AuthorizationRequestRow | null;
   responses: AuthorizationResponseRow[];
@@ -372,6 +384,8 @@ export interface BuyerAuthorizationPayload {
   /** The members this login may respond as: someone with their own login only themselves. */
   actableMemberIds: string[];
   property: { id: string; address: string; city: string; state: string } | null;
+  /** The seller's asking price for the home. */
+  askingPrice: number | null;
   agentName: string | null;
   /** Discrete commission provision proposed by the Heavy Lifting Agent. */
   commissionItem: CommissionItemRow | null;
@@ -391,12 +405,14 @@ export const getBuyerAuthorization = createServerFn({ method: "GET" })
       allowed: false,
       gateBlockedPropertyId: null,
       gateBlocker: null,
+      notReady: null,
       buyerAccountId: buyer?.id ?? null,
       request: null,
       responses: [],
       members: [],
       actableMemberIds: [],
       property: null,
+      askingPrice: null,
       agentName: null,
       commissionItem: null,
       commissionResponses: [],
@@ -412,7 +428,9 @@ export const getBuyerAuthorization = createServerFn({ method: "GET" })
 
     // Precondition: Required document acknowledgments must be current.
     const gate = await diligenceGateStatus(db, row.property_id, buyer.id);
-    if (!gate.clear) {
+    // A request that is already answered stays readable when only a document is missing.
+    const waiting = row.status === "pending" && gate.missing.length > 0;
+    if (waiting || gate.blocker) {
       await audit(db, {
         actorId: context.claims?.sub as string,
         actorType: "buyer",
@@ -420,8 +438,9 @@ export const getBuyerAuthorization = createServerFn({ method: "GET" })
         entityId: row.id,
         metadata: {
           property_id: row.property_id,
-          reason: "diligence_acknowledgments_outstanding",
+          reason: waiting ? "offer_documents_missing" : "diligence_acknowledgments_outstanding",
           blocker: gate.blocker,
+          missing_documents: gate.missing,
         },
       });
       return {
@@ -429,6 +448,7 @@ export const getBuyerAuthorization = createServerFn({ method: "GET" })
         allowed: false,
         gateBlockedPropertyId: row.property_id,
         gateBlocker: gate.blocker,
+        notReady: waiting ? notReadyText(gate.missing) : null,
       };
     }
 
@@ -443,18 +463,21 @@ export const getBuyerAuthorization = createServerFn({ method: "GET" })
     }
 
     const commissionItem = await loadCommissionItem(db, row.id);
+    const { data: priced } = await db.from("properties").select("listing_price").eq("id", row.property_id).maybeSingle();
     const members = await loadMembers(db, buyer.id, row.property_id);
     const { actableMemberIds } = await import("@/lib/property-members.server");
     return {
       allowed: true,
       gateBlockedPropertyId: null,
       gateBlocker: null,
+      notReady: null,
       buyerAccountId: buyer.id,
       request: row as AuthorizationRequestRow,
       responses: await loadResponses(db, row.id),
       members,
       actableMemberIds: await actableMemberIds(db, context.claims?.sub as string, buyer.id, members.map((m) => m.id)),
       property: await propertyFor(db, row.property_id),
+      askingPrice: priced?.listing_price == null ? null : Number(priced.listing_price),
       agentName,
       commissionItem,
       commissionResponses: commissionItem
@@ -476,6 +499,7 @@ export const listBuyerAuthorizations = createServerFn({ method: "GET" })
             propertyLabel: string;
             gateClear: boolean;
             gateBlocker: DiligenceGateBlocker;
+            notReady: string | null;
             pendingStage: PendingStage | null;
           }
         >,
@@ -503,6 +527,7 @@ export const listBuyerAuthorizations = createServerFn({ method: "GET" })
         propertyLabel: labels.get(r.property_id) ?? "",
         gateClear: gates.get(r.property_id)?.clear ?? true,
         gateBlocker: gates.get(r.property_id)?.blocker ?? null,
+        notReady: notReadyText(gates.get(r.property_id)?.missing ?? []) || null,
         pendingStage: stages.get(r.id) ?? null,
       })),
     };
@@ -556,8 +581,7 @@ export const respondToAuthorization = createServerFn({ method: "POST" })
     if (!row || row.buyer_account_id !== buyer.id) throw new Error("Not authorized");
     if (row.status !== "pending") throw new Error("This request is already resolved");
 
-    if (!(await diligenceGateClear(db, row.property_id, buyer.id)))
-      throw new Error("Outstanding due-diligence acknowledgments must be completed first");
+    await assertOfferReady(db, row.property_id, buyer.id);
 
     const members = await loadMembers(db, buyer.id, row.property_id);
     const acting = members.find((m) => m.id === data.accountMemberId);
@@ -982,6 +1006,8 @@ export const listAuthorizationTargets = createServerFn({ method: "GET" })
       buyerEmail: string | null;
       propertyLabel: string;
       gateClear: boolean;
+      /** The title commitment, inspection or appraisal still missing: no request can be sent. */
+      missingDocuments: DdCategory[];
       /** Figures to pre-fill in the terms when this target is picked. */
       suggested: import("@/lib/price-suggestions.server").PriceSuggestion | null;
     }> = [];
@@ -997,12 +1023,14 @@ export const listAuthorizationTargets = createServerFn({ method: "GET" })
         .select("email")
         .eq("id", r.buyer_account_id)
         .maybeSingle();
+      const gate = await diligenceGateStatus(db, r.property_id, r.buyer_account_id);
       targets.push({
         buyerAccountId: r.buyer_account_id,
         propertyId: r.property_id,
         buyerEmail: buyer?.email ?? null,
         propertyLabel: propertyLabel(await propertyFor(db, r.property_id)),
-        gateClear: await diligenceGateClear(db, r.property_id, r.buyer_account_id),
+        gateClear: gate.clear,
+        missingDocuments: gate.missing,
         suggested: suggestions.get(r.property_id) ?? null,
       });
     }
@@ -1282,8 +1310,7 @@ export const respondToCommissionItem = createServerFn({ method: "POST" })
     if (!row || row.buyer_account_id !== buyer.id) throw new Error("Not authorized");
     if (row.status !== "pending") throw new Error("This request is already resolved");
 
-    if (!(await diligenceGateClear(db, row.property_id, buyer.id)))
-      throw new Error("Outstanding due-diligence acknowledgments must be completed first");
+    await assertOfferReady(db, row.property_id, buyer.id);
 
     const item = await loadCommissionItem(db, row.id);
     if (!item) throw new Error("No commission provision is attached to this request");

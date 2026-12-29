@@ -34,6 +34,16 @@ const CREATE_ORDER_MUTATION = /* GraphQL */ `
   }
 `;
 
+/** TODO(qualia-schema): confirm the order-update mutation with Qualia. */
+const UPDATE_ORDER_MUTATION = /* GraphQL */ `
+  mutation UpdateOrder($orderId: ID!, $input: CreateOrderInput!) {
+    updateOrder(orderId: $orderId, input: $input) {
+      order { id status }
+      errors { field message }
+    }
+  }
+`;
+
 /** Qualia milestone codes → platform milestones. TODO(qualia-schema): verify codes. */
 /** TODO(qualia-schema): confirm the disbursement-instruction mutation with Qualia. */
 const ATTACH_DISBURSEMENT_MUTATION = /* GraphQL */ `
@@ -92,33 +102,48 @@ export class QualiaAdapter implements TitleEscrowAdapter {
     return process.env.QUALIA_WEBHOOK_SECRET ?? null;
   }
 
-  async openOrder(bundle: ClosingBundle): Promise<OpenOrderResult> {
-    const request = {
-      query: CREATE_ORDER_MUTATION,
-      variables: {
-        input: {
-          externalReference: bundle.propertyId,
-          transactionType: "PURCHASE",
-          property: {
-            street: bundle.property.address,
-            city: bundle.property.city,
-            state: bundle.property.state,
-            zip: bundle.property.zip,
-          },
-          purchasePrice: bundle.property.purchasePrice,
-          estimatedClosingDate: bundle.closingTimeline.anticipatedClosingDate,
-          buyers: bundle.buyers.map((b) => ({
-            externalReference: b.buyerAccountId,
-            ownershipShares: b.shares,
-            names: b.memberNames,
-          })),
-          sellers: bundle.seller.sellerId
-            ? [{ externalReference: bundle.seller.sellerId, retainedShares: bundle.seller.retainedShares }]
-            : [],
-          notes: `divieight fractional purchase: ${bundle.buyers.reduce((s, b) => s + b.shares, 0)}/8 shares to buyers, ${bundle.seller.retainedShares}/8 retained by seller.`,
-        },
+  private orderInput(bundle: ClosingBundle) {
+    return {
+      externalReference: bundle.propertyId,
+      transactionType: "PURCHASE",
+      property: {
+        street: bundle.property.address,
+        city: bundle.property.city,
+        state: bundle.property.state,
+        zip: bundle.property.zip,
       },
+      purchasePrice: bundle.property.purchasePrice,
+      estimatedClosingDate: bundle.closingTimeline.anticipatedClosingDate,
+      buyers: bundle.buyers.map((b) => ({
+        externalReference: b.buyerAccountId,
+        ownershipShares: b.shares,
+        names: b.memberNames,
+      })),
+      sellers: bundle.seller.sellerId
+        ? [{ externalReference: bundle.seller.sellerId, retainedShares: bundle.seller.retainedShares }]
+        : [],
+      notes: `${bundle.preliminary ? "Preliminary order: title commitment only, no offer has been made yet. " : ""}divieight fractional purchase: ${bundle.buyers.reduce((s, b) => s + b.shares, 0)}/8 shares to buyers, ${bundle.seller.retainedShares}/8 retained by seller.`,
     };
+  }
+
+  async updateOrder(externalOrderId: string, bundle: ClosingBundle) {
+    const request = { query: UPDATE_ORDER_MUTATION, variables: { orderId: externalOrderId, input: this.orderInput(bundle) } };
+    if (!this.apiUrl || !this.apiToken) return { simulated: true, request };
+    const res = await fetch(this.apiUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${this.apiToken}` },
+      body: JSON.stringify(request),
+    });
+    const json = (await res.json()) as { data?: { updateOrder?: { order?: { id: string }; errors?: Array<{ message: string }> } } };
+    if (!res.ok || !json.data?.updateOrder?.order) {
+      const why = json.data?.updateOrder?.errors?.map((e) => e.message).join("; ") ?? `HTTP ${res.status}`;
+      throw new Error(`Qualia rejected the Closing Bundle: ${why}`);
+    }
+    return { simulated: false, request };
+  }
+
+  async openOrder(bundle: ClosingBundle): Promise<OpenOrderResult> {
+    const request = { query: CREATE_ORDER_MUTATION, variables: { input: this.orderInput(bundle) } };
 
     if (!this.apiUrl || !this.apiToken) {
       // SIMULATED: no credentials yet — log the exact request instead of sending it.

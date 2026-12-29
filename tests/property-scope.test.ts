@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS } from "./fixtures";
+import { seedPod, IDS, USERS, seedOfferDocuments } from "./fixtures";
 import {
   acknowledgeAsMember,
   getAgentDiligenceTasks,
@@ -100,6 +100,7 @@ describe("property scoping — one buyer, two properties", () => {
   it("(3) an authorization queued for A is not listed under B, and B's action list stays empty", async () => {
     seedTwoProperties();
     as(USERS.admin);
+    seedOfferDocuments(db(), A);
     await createAuthorizationRequest({
       data: { propertyId: A, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer A", terms: {}, commissionExpected: false },
     });
@@ -116,6 +117,7 @@ describe("property scoping — one buyer, two properties", () => {
     await placeDoc(B, "hoa-B");
     await deliver(A, "inspection-A");
     as(USERS.admin);
+    seedOfferDocuments(db(), A);
     await createAuthorizationRequest({
       data: { propertyId: A, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer A", terms: {}, commissionExpected: false },
     });
@@ -182,6 +184,7 @@ describe("property scoping — one buyer, two properties", () => {
   it("a re-tethered buyer's requests leave the previous agent's list", async () => {
     seedTwoProperties();
     as(USERS.admin);
+    seedOfferDocuments(db(), A);
     await createAuthorizationRequest({
       data: { propertyId: A, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer A", terms: {}, commissionExpected: false },
     });

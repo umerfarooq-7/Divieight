@@ -9,7 +9,7 @@ import { harness } from "./setup";
 import { commissionStatement } from "@/lib/commission-item";
 import { closingFundsInstruction } from "@/lib/closing-funds";
 import { grantAuthorityFn } from "@/lib/member-authority.functions";
-import { seedPod, IDS, USERS } from "./fixtures";
+import { seedPod, IDS, USERS, seedOfferDocuments } from "./fixtures";
 import {
   createAuthorizationRequest,
   proposeCommissionItem,
@@ -24,6 +24,7 @@ const as = (user: string) => (harness.userId = user);
 const db = () => harness.db;
 
 async function queueOffer(buyerAccountId = IDS.b1, commissionExpected?: boolean) {
+  seedOfferDocuments(db());
   as(USERS.admin);
   const { id } = await createAuthorizationRequest({
     data: {
@@ -325,6 +326,7 @@ describe("Commission-bearing instruments can't tender before the HLA's provision
   it("admin can mark an instrument as having no commission provision (e.g. contingency waiver)", async () => {
     seedPod(db());
     as(USERS.admin);
+    seedOfferDocuments(db());
     const { id } = await createAuthorizationRequest({
       data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "contingency_waiver", headline: "Waive inspection", terms: {} },
     });
@@ -358,6 +360,7 @@ describe("What a pending request is waiting on (buyer label, admin warning)", ()
     seedPod(db());
     db().table("pods")[0]!.hla_status = "invited";
     as(USERS.admin);
+    seedOfferDocuments(db());
     const { hlaMissing } = await createAuthorizationRequest({
       data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: {} },
     });
@@ -433,11 +436,12 @@ describe("Prompt 2 gate as Prompt 3/4 precondition", () => {
     ack("account_member", IDS.b1m1);
     ack("account_member", IDS.b1m2);
     ack("resident_agent", IDS.ra);
-    db().table("due_diligence_inventory")[0].content_hash = "hash-v2";
+    const before = db().table("due_diligence_acknowledgments").length;
+    db().table("due_diligence_inventory").find((d) => d.id === "doc-1")!.content_hash = "hash-v2";
     as(USERS.b1);
     const view = await getBuyerAuthorization({ data: { id } });
     expect(view.allowed).toBe(false);
-    expect(db().table("due_diligence_acknowledgments")).toHaveLength(3); // preserved
+    expect(db().table("due_diligence_acknowledgments")).toHaveLength(before); // preserved
   });
 
   it("after re-tethering, the previous agent's acknowledgment no longer counts", async () => {

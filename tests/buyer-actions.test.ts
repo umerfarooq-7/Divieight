@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS, hoursFromNow } from "./fixtures";
+import { seedPod, IDS, USERS, hoursFromNow, seedOfferDocuments } from "./fixtures";
 import { createAuthorizationRequest, respondToAuthorization } from "@/lib/authorization.functions";
 import { getBuyerActionItems } from "@/lib/buyer-actions.functions";
 
@@ -13,6 +13,7 @@ const as = (user: string) => (harness.userId = user);
 const db = () => harness.db;
 
 async function queueOffer(commissionExpected = false) {
+  seedOfferDocuments(db());
   as(USERS.admin);
   const { id } = await createAuthorizationRequest({
     data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: {}, commissionExpected },
@@ -136,6 +137,7 @@ describe("buyer dashboard — needs your action", () => {
   it("another buyer's items never appear", async () => {
     seedPod(db());
     as(USERS.admin);
+    seedOfferDocuments(db());
     await createAuthorizationRequest({
       data: { propertyId: IDS.property, buyerAccountId: IDS.b2, actionType: "offer_tender", headline: "Offer", terms: {}, commissionExpected: false },
     });

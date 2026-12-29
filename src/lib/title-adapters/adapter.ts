@@ -20,6 +20,8 @@ export interface ClosingBundle {
   };
   escrow: { company: string | null; reference: string | null };
   sourceRequestId: string | null;
+  /** Ordered before any offer, only for the title commitment. */
+  preliminary?: boolean;
 }
 
 export interface OpenOrderResult {
@@ -58,6 +60,8 @@ export interface TitleEscrowAdapter {
   readonly provider: TitleProvider;
   /** Open the order with the provider by pushing the Closing Bundle. */
   openOrder(bundle: ClosingBundle): Promise<OpenOrderResult>;
+  /** Send the full Closing Bundle to an order that is already open (it began as a preliminary title order). */
+  updateOrder(externalOrderId: string, bundle: ClosingBundle): Promise<{ simulated: boolean; request: unknown }>;
   /** Authenticate an inbound webhook (signature over the raw body). */
   verifyWebhook(rawBody: string, headers: Headers): Promise<boolean>;
   /** Map the provider's webhook body to a platform event (null = ignore). */

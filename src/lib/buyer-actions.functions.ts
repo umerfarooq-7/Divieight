@@ -143,7 +143,7 @@ export async function buyerActionItems(db: Db, buyerAccountId: string): Promise<
       });
 
     // Authorizations waiting on this account — the DD item comes first while it blocks them.
-    if (!buyerDdPending)
+    if (!buyerDdPending && gate.missing.length === 0)
       for (const a of awaiting.filter((x) => x.property_id === pid)) {
         actions.push({
           kind: "authorization",

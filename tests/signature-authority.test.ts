@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS, acceptBlock2ForAll } from "./fixtures";
+import { seedPod, IDS, USERS, acceptBlock2ForAll, seedOfferDocuments } from "./fixtures";
 
 // Record every email the platform would send, instead of sending it.
 const sent: Array<{ email: string | null; subject: string; message: string }> = [];
@@ -77,6 +77,7 @@ describe("the typed signature is verified on the server", () => {
   });
 
   it("authorizations: a wrong typed name is rejected, and the right one is recorded with a full signing record", async () => {
+    seedOfferDocuments(db());
     as(USERS.admin);
     const { id } = await createAuthorizationRequest({ data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: { Price: "$1" } } });
     as(USERS.b1);
@@ -237,6 +238,7 @@ describe("granting authority", () => {
 
 describe("acting under authority", () => {
   async function request() {
+    seedOfferDocuments(db());
     as(USERS.admin);
     return (await createAuthorizationRequest({ data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: { Price: "$1" } } })).id;
   }
@@ -395,6 +397,7 @@ describe("revoking authority", () => {
   });
 
   it("after revocation no new action can use it, and past records stay intact", async () => {
+    seedOfferDocuments(db());
     as(USERS.admin);
     const { id: first } = await createAuthorizationRequest({ data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer 1", terms: {} } });
     const { id: second } = await createAuthorizationRequest({ data: { propertyId: IDS.property, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer 2", terms: {} } });

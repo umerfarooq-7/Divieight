@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { CheckCircle2, Circle } from "lucide-react";
+import { DD_CATEGORY_LABELS, OFFER_REQUIRED_DOCUMENTS, notReadyText, type DdCategory } from "@/lib/due-diligence";
 import { formatCents, formatRate, fundingSourceLabel } from "@/lib/commission-item";
 import {
   AUTHORIZATION_ACTIONS,
   COMMISSION_BEARING_ACTIONS,
   AUTHORIZATION_ACTION_LABELS,
+  FULL_PRICE_OFFER_TEXT,
+  OFFER_PRICE_ACTIONS,
   authorizationStatusLabel,
   formatDeadline,
   type AuthorizationAction,
@@ -76,6 +80,7 @@ type Target = {
   buyerEmail: string | null;
   propertyLabel: string;
   gateClear: boolean;
+  missingDocuments: DdCategory[];
   suggested: { purchasePrice: number | null; earnestMoney: number | null } | null;
 };
 
@@ -139,6 +144,9 @@ function AdminAuthorizations() {
     }
     return out;
   }
+
+  const picked = targets.find((t) => `${t.buyerAccountId}:${t.propertyId}` === target) ?? null;
+  const missing = picked?.missingDocuments ?? [];
 
   async function queue() {
     const selected = targets.find((t) => `${t.buyerAccountId}:${t.propertyId}` === target);
@@ -224,10 +232,42 @@ function AdminAuthorizations() {
           {targets.map((t) => (
             <option key={`${t.buyerAccountId}:${t.propertyId}`} value={`${t.buyerAccountId}:${t.propertyId}`}>
               {t.buyerEmail ?? t.buyerAccountId} — {t.propertyLabel}
-              {t.gateClear ? "" : " (due-diligence gate outstanding)"}
+              {t.missingDocuments.length > 0 ? " (documents missing)" : t.gateClear ? "" : " (acknowledgments outstanding)"}
             </option>
           ))}
         </select>
+        {picked ? (
+          <div className="rounded-lg border border-border bg-background p-3 text-sm">
+            <p className="font-medium text-foreground">Needed before this request can be sent</p>
+            <ul className="mt-2 space-y-1.5">
+              {OFFER_REQUIRED_DOCUMENTS.map((c) => {
+                const have = !missing.includes(c);
+                return (
+                  <li key={c} className="flex flex-wrap items-center gap-2 text-foreground">
+                    {have ? <CheckCircle2 className="h-4 w-4 text-primary" /> : <Circle className="h-4 w-4 text-muted-foreground" />}
+                    {DD_CATEGORY_LABELS[c]}
+                    {have ? null : c === "title_commitment" ? (
+                      <Link to="/admin/title-escrow" className="text-xs font-medium text-primary underline">
+                        Order it
+                      </Link>
+                    ) : (
+                      <Link to="/admin/properties/$id/reports" params={{ id: picked.propertyId }} className="text-xs font-medium text-primary underline">
+                        Add it
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {missing.length > 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">{notReadyText(missing)}</p>
+            ) : picked.gateClear ? null : (
+              <p className="mt-2 text-xs text-muted-foreground">
+                The buyer can answer once every member and their agent have acknowledged the current documents.
+              </p>
+            )}
+          </div>
+        ) : null}
         <select
           value={action}
           onChange={(e) => {
@@ -255,6 +295,7 @@ function AdminAuthorizations() {
           rows={5}
           className="block w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs"
         />
+        {OFFER_PRICE_ACTIONS.includes(action) ? <p className="text-xs text-foreground">{FULL_PRICE_OFFER_TEXT}</p> : null}
         <p className="text-xs text-muted-foreground">
           One term per line as <code>Label: value</code>. Link a prior request below to show the
           buyer a diff.
@@ -302,7 +343,7 @@ function AdminAuthorizations() {
         </div>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || missing.length > 0}
           onClick={queue}
           className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, FileText, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ADMIN_DD_CATEGORIES,
+  OFFER_REQUIRED_DOCUMENTS,
   AUTO_GOVERNING_CATEGORIES,
   DD_CATEGORY_LABELS,
   formatDate,
@@ -42,9 +44,9 @@ export function DiligenceUploader({
   const [busy, setBusy] = useState(false);
 
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState<DdCategory>("inspection");
+  const [category, setCategory] = useState<DdCategory>("title_commitment");
   const [required, setRequired] = useState(true);
-  const [governing, setGoverning] = useState(false);
+  const [governing, setGoverning] = useState(true);
   const [governingTouched, setGoverningTouched] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<PropertyDdDocument | null>(null);
@@ -84,7 +86,7 @@ export function DiligenceUploader({
     setTitle("");
     setFile(null);
     setRequired(true);
-    setGoverning(false);
+    setGoverning(AUTO_GOVERNING_CATEGORIES.includes(category));
     setGoverningTouched(false);
     setReplaceTarget(null);
     setConfirming(null);
@@ -235,12 +237,19 @@ export function DiligenceUploader({
                 onChange={(e) => pickCategory(e.target.value as DdCategory)}
                 className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
               >
-                {ADMIN_DD_CATEGORIES.map((c) => (
+                {ADMIN_DD_CATEGORIES.filter((c) => c !== "inspection" && c !== "appraisal").map((c) => (
                   <option key={c} value={c}>
                     {DD_CATEGORY_LABELS[c]}
                   </option>
                 ))}
               </select>
+              <span className="mt-1.5 block text-xs text-muted-foreground">
+                Add the inspection and the appraisal on the{" "}
+                <Link to="/admin/properties/$id/reports" params={{ id: propertyId }} className="font-medium text-primary underline">
+                  Reports page
+                </Link>
+                , so large findings are shown to buyers straight away.
+              </span>
             </label>
           ) : (
             <div>
@@ -271,7 +280,8 @@ export function DiligenceUploader({
               <label className="flex items-center gap-2 text-sm text-foreground">
                 <input
                   type="checkbox"
-                  checked={required}
+                  checked={required || (OFFER_REQUIRED_DOCUMENTS as readonly string[]).includes(category)}
+                  disabled={(OFFER_REQUIRED_DOCUMENTS as readonly string[]).includes(category)}
                   onChange={(e) => setRequired(e.target.checked)}
                   className="h-4 w-4"
                 />

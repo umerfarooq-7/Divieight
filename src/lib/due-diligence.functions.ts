@@ -9,8 +9,11 @@ import {
   INDEPENDENT_REVIEW_NOTICE,
   MEMBER_ACK_TEXT,
   buildGateState,
+  OFFER_REQUIRED_DOCUMENTS,
   gateClear,
   gatingDocuments,
+  missingOfferDocuments,
+  notReadyText,
   type DdAcknowledgment,
   type DdCategory,
   type DdDocument,
@@ -155,6 +158,8 @@ export interface BuyerDiligencePayload {
   members: DdMember[];
   states: DdDocumentState[];
   gateClear: boolean;
+  /** "Not ready yet: waiting for the appraisal." while a document an offer waits for is not on file. */
+  notReady: string | null;
   agent: { id: string; name: string | null } | null;
   noticeText: string;
   memberAckText: string;
@@ -175,6 +180,7 @@ export const getBuyerDiligence = createServerFn({ method: "GET" })
       members: [],
       states: [],
       gateClear: false,
+      notReady: null,
       agent: null,
       noticeText: INDEPENDENT_REVIEW_NOTICE,
       memberAckText: MEMBER_ACK_TEXT,
@@ -227,6 +233,7 @@ export const getBuyerDiligence = createServerFn({ method: "GET" })
       members,
       states,
       gateClear: gateClear(states),
+      notReady: notReadyText(missingOfferDocuments(documents)) || null,
       agent,
       noticeText: INDEPENDENT_REVIEW_NOTICE,
       memberAckText: MEMBER_ACK_TEXT,
@@ -711,6 +718,8 @@ export const placeDiligenceDocument = createServerFn({ method: "POST" })
     if (scope) return { ok: false, error: scope };
     const governing =
       data.isGoverningInstrument ?? GOVERNING_CATEGORIES.includes(data.category);
+    // The documents an offer waits for are always Required.
+    const required = data.required || (OFFER_REQUIRED_DOCUMENTS as readonly string[]).includes(data.category);
 
     const { data: inserted, error } = await db
       .from("due_diligence_inventory")
@@ -720,7 +729,7 @@ export const placeDiligenceDocument = createServerFn({ method: "POST" })
         category: data.category,
         file_url: data.fileUrl,
         content_hash: data.contentHash,
-        required: data.required,
+        required,
         is_governing_instrument: governing,
       })
       .select("id")
@@ -760,13 +769,13 @@ export const placeDiligenceDocument = createServerFn({ method: "POST" })
       metadata: {
         property_id: data.propertyId,
         category: data.category,
-        required: data.required,
+        required,
         is_governing_instrument: governing,
         content_hash: data.contentHash,
       },
     });
 
-    if (data.required) {
+    if (required) {
       // The gate has re-closed by itself (it is worked out from the documents). Record when, and who owed the new item; then tell everyone who does.
       const { recordRetrigger } = await import("@/lib/ack-gate.server");
       await recordRetrigger(db, { documentId: inserted.id, propertyId: data.propertyId, priorDocumentId: data.supersedesId, actorId: userId });

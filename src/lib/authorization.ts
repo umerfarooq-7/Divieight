@@ -55,6 +55,13 @@ export const CONSEQUENCE_TEXT: Record<AuthorizationAction, string> = {
     "If you do not confirm by the deadline, the contingency remains in force and is not waived. No one can waive it on your behalf.",
 };
 
+/** Shown with an offer (PRA 9.8). */
+export const FULL_PRICE_OFFER_TEXT =
+  "Offers are made at the seller's full asking price, subject to appraisal and inspection. You are not required to authorize any offer.";
+
+/** The actions that put an offer to the seller. */
+export const OFFER_PRICE_ACTIONS: AuthorizationAction[] = ["offer_tender", "offer_revision"];
+
 export const DEFAULT_AUTHORIZATION_SETTINGS = {
   /** Response window when the request does not carry its own market deadline. */
   default_response_hours: 48,

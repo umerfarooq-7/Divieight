@@ -36,6 +36,30 @@ export const GOVERNING_CATEGORIES: DdCategory[] = [
   "title_commitment",
 ];
 
+/**
+ * What must be on file before any offer step: a first or changed offer, accepting a counter-offer, the final purchase agreement, waiving a contingency.
+ * This is separate from the acknowledgments: the documents must exist, AND everyone must have acknowledged the current versions.
+ */
+export const OFFER_REQUIRED_DOCUMENTS = ["title_commitment", "inspection", "appraisal"] as const satisfies readonly DdCategory[];
+
+const OFFER_DOCUMENT_NAMES: Record<string, string> = {
+  title_commitment: "the title commitment",
+  inspection: "the inspection",
+  appraisal: "the appraisal",
+};
+
+/** Which of them have no current, Required document yet. A replaced version does not count. */
+export function missingOfferDocuments(documents: Array<Pick<DdDocument, "category" | "required" | "superseded_by">>): DdCategory[] {
+  return OFFER_REQUIRED_DOCUMENTS.filter((c) => !documents.some((d) => d.category === c && d.required && !d.superseded_by));
+}
+
+/** "Not ready yet: waiting for the inspection and the appraisal." */
+export function notReadyText(missing: DdCategory[]): string {
+  const names = missing.map((m) => OFFER_DOCUMENT_NAMES[m] ?? DD_CATEGORY_LABELS[m]);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+  return list ? `Not ready yet: waiting for ${list}.` : "";
+}
+
 /** Independent-Review Notice (Rev 43) — shown above the acknowledgment control. */
 export const INDEPENDENT_REVIEW_NOTICE =
   "This is a legal document with consequences personal to you. Neither divieight nor your real estate agent provides legal or tax advice. You have been advised to have your own attorney review this document before you acknowledge it.";

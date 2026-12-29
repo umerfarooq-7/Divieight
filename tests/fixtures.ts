@@ -136,3 +136,36 @@ export function steps(overrides: Partial<MemberSteps> = {}): MemberSteps {
     ...overrides,
   };
 }
+
+/**
+ * The title commitment, inspection and appraisal an offer waits for, already acknowledged by every member and agent on the property
+ * (or not, with acked: false). Safe to call twice.
+ */
+export function seedOfferDocuments(db: FakeDb, propertyId: string = IDS.property, { acked = true, only }: { acked?: boolean; only?: string[] } = {}) {
+  const categories = only ?? ["title_commitment", "inspection", "appraisal"];
+  for (const category of categories) {
+    const id = `offer-${category}-${propertyId}`;
+    if (db.table("due_diligence_inventory").some((d) => d.id === id)) continue;
+    db.seed("due_diligence_inventory", [
+      { id, property_id: propertyId, document_title: category, category, file_url: `${category}.pdf`, content_hash: `h-${id}`, required: true, is_governing_instrument: false, superseded_by: null, placed_at: "2026-09-03T00:00:00.000Z" },
+    ]);
+  }
+  if (acked) acknowledgeOfferDocuments(db, propertyId);
+}
+
+/** Every member and agent on the property acknowledges the current version of the offer documents. */
+export function acknowledgeOfferDocuments(db: FakeDb, propertyId: string = IDS.property) {
+  const docs = db.table("due_diligence_inventory").filter((d) => d.property_id === propertyId && String(d.id).startsWith("offer-") && !d.superseded_by);
+  const buyers = new Set(db.table("pod_reservations").filter((r) => r.property_id === propertyId && r.status === "reserved").map((r) => r.buyer_account_id));
+  for (const d of docs)
+    for (const b of buyers) {
+      const has = (role: string, who: string) =>
+        db.table("due_diligence_acknowledgments").some((a) => a.document_id === d.id && a.buyer_account_id === b && a.content_hash === d.content_hash && a.actor_role === role && (a.account_member_id === who || a.agent_id === who));
+      const base = { document_id: d.id, property_id: propertyId, buyer_account_id: b, content_hash: d.content_hash, signed_name: "x", acknowledged_at: "2026-09-04T00:00:00.000Z" };
+      for (const m of db.table("account_members").filter((x) => x.buyer_account_id === b))
+        if (!has("account_member", m.id)) db.seed("due_diligence_acknowledgments", [{ ...base, actor_role: "account_member", account_member_id: m.id, agent_id: null }]);
+      const override = db.table("property_agent_overrides").find((o) => o.buyer_account_id === b && o.property_id === propertyId);
+      const agent = override?.resident_agent_id ?? db.table("buyer_accounts").find((x) => x.id === b)?.tethered_resident_agent_id;
+      if (agent && !has("resident_agent", agent)) db.seed("due_diligence_acknowledgments", [{ ...base, actor_role: "resident_agent", account_member_id: null, agent_id: agent }]);
+    }
+}

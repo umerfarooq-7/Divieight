@@ -70,6 +70,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   // ---- Authorizations, earnest money, closing funds -----------------------------------------------
   E("Authorizations", "Authorization requested", "covered", { actions: ["authorization.requested"], files: ["src/lib/authorization.functions.ts"], tables: ["authorization_requests"] }),
   E("Authorizations", "Member confirms or declines", "covered", { actions: ["authorization.member_confirmed", "authorization.member_declined"], files: ["src/lib/authorization.functions.ts"], tables: ["authorization_responses"] }),
+  E("Authorizations", "Title commitment ordered before the offer", "covered", { actions: ["title.preliminary_ordered"], files: ["src/lib/title-escrow.server.ts"] }),
   E("Authorizations", "Authorization granted", "covered", { actions: ["authorization.granted"], files: ["src/lib/authorization.functions.ts"] }),
   E("Authorizations", "Commission provision proposed and authorized", "covered", { actions: ["authorization.commission_proposed", "authorization.commission_authorized"], files: ["src/lib/authorization.functions.ts"] }),
   E("Earnest money", "Obligation issued, funded, late, defaulted", "covered", { actions: ["earnest.obligation_issued", "earnest.funded", "earnest.late", "earnest.default_declared"], files: ["src/lib/funding-obligations.server.ts", "src/lib/audit.ts"], tables: ["earnest_money_obligations"] }),

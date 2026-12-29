@@ -8,7 +8,7 @@ import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
 import { addAccountMember } from "./helpers/shared-member";
-import { seedPod, IDS, USERS, hoursFromNow, acceptBlock2ForAll } from "./fixtures";
+import { seedPod, IDS, USERS, hoursFromNow, acceptBlock2ForAll, seedOfferDocuments } from "./fixtures";
 import { ensureBuyerAccount } from "@/lib/buyer";
 import { saveMemberIdentityFn } from "@/lib/account-members.functions";
 import { acknowledgeAsAgent, acknowledgeAsMember, getAuthorizationGateStatus, placeDiligenceDocument } from "@/lib/due-diligence.functions";
@@ -182,6 +182,7 @@ describe("1. the Due Diligence gate opens only when every member (or authority) 
 
 describe("2. an authorization is tendered only when every member has confirmed", () => {
   async function request(commissionExpected = false) {
+    seedOfferDocuments(db(), P);
     as(USERS.admin);
     return (await createAuthorizationRequest({ data: { propertyId: P, buyerAccountId: ACCOUNT, actionType: "offer_tender", headline: "Offer", terms: { Price: "$1" }, commissionExpected } })).id;
   }
@@ -220,6 +221,7 @@ describe("2. an authorization is tendered only when every member has confirmed",
   });
 
   it("the itemized commission needs both members too, and the instrument is tendered only when everything is authorized", async () => {
+    seedOfferDocuments(db(), P);
     as(USERS.admin);
     const { id } = await createAuthorizationRequest({ data: { propertyId: P, buyerAccountId: ACCOUNT, actionType: "final_repa_acceptance", headline: "Final REPA", terms: { Price: "$2.5M" } } });
     as(USERS.hla);

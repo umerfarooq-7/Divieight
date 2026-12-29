@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS, hoursFromNow } from "./fixtures";
+import { seedPod, IDS, USERS, hoursFromNow, seedOfferDocuments } from "./fixtures";
 import { QualiaAdapter } from "@/lib/title-adapters/qualia";
 import { getTitleAdapter } from "@/lib/title-adapters";
 import { ingestTitleWebhook, simulateMilestone, buildClosingBundle } from "@/lib/title-escrow.server";

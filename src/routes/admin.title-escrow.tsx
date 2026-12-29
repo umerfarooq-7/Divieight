@@ -3,9 +3,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, FlaskConical, Send } from "lucide-react";
+import { AlertTriangle, FileText, FlaskConical, Send } from "lucide-react";
 import {
   listTitleEscrowAdmin,
+  orderTitleCommitment,
   resolveTitleDiscrepancy,
   sendTitleClosingBundle,
   simulateTitleMilestone,
@@ -110,6 +111,7 @@ function AdminTitleEscrow() {
 function PropertyPanel({ row, onChange }: { row: AdminTitleRow; onChange: () => void }) {
   const send = useServerFn(sendTitleClosingBundle);
   const simulate = useServerFn(simulateTitleMilestone);
+  const orderTitle = useServerFn(orderTitleCommitment);
   const [override, setOverride] = useState("");
   const [scenario, setScenario] = useState<DepositScenario>("match_platform");
   const [closingDate, setClosingDate] = useState("");
@@ -124,6 +126,16 @@ function PropertyPanel({ row, onChange }: { row: AdminTitleRow; onChange: () => 
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const orderMut = useMutation({
+    mutationFn: () => orderTitle({ data: { propertyId: row.propertyId } }),
+    onSuccess: (r) => {
+      toast.success(`Title commitment ordered${r.simulated ? " (simulated)" : ""} — order ${r.externalOrderId}.`);
+      onChange();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  // An order opened only for the title commitment stops there until the offer is accepted and the Closing Bundle is sent.
+  const nextStep = row.closingBundlePending && row.next !== "order_opened" && row.next !== "title_report_ready" ? null : row.next;
   const simMut = useMutation({
     mutationFn: () =>
       simulate({
@@ -154,7 +166,9 @@ function PropertyPanel({ row, onChange }: { row: AdminTitleRow; onChange: () => 
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-display text-base font-semibold text-foreground">{row.label}</h3>
         <p className="text-xs text-muted-foreground">
-          {row.order
+          {row.order && row.closingBundlePending
+            ? `${row.order.provider} order ${row.order.external_order_id}${row.order.simulated ? " (simulated)" : ""} · title commitment only`
+            : row.order
             ? `${row.order.provider} order ${row.order.external_order_id}${row.order.simulated ? " (simulated)" : ""} · ${row.order.status}`
             : row.acceptanceAuthorized
               ? "Offer accepted — ready to open title"
@@ -163,6 +177,22 @@ function PropertyPanel({ row, onChange }: { row: AdminTitleRow; onChange: () => 
       </div>
 
       {!row.order ? (
+        <div className="mt-3">
+          <button
+            onClick={() => orderMut.mutate()}
+            disabled={orderMut.isPending || row.sharesFilled < 8}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          >
+            <FileText className="h-4 w-4" /> Order the title commitment
+          </button>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {row.sharesFilled < 8
+              ? `Available once all eight shares are reserved (${row.sharesFilled} of 8 now).`
+              : "Buyers need it before they can authorize an offer. The closing later uses this same order."}
+          </p>
+        </div>
+      ) : null}
+      {!row.order || row.closingBundlePending ? (
         <div className="mt-3 flex flex-wrap items-end gap-2">
           {!row.acceptanceAuthorized ? (
             <label className="text-xs text-muted-foreground">
@@ -182,15 +212,16 @@ function PropertyPanel({ row, onChange }: { row: AdminTitleRow; onChange: () => 
             <Send className="h-4 w-4" /> Send Closing Bundle
           </button>
         </div>
-      ) : (
+      ) : null}
+      {row.order ? (
         <>
           <div className="mt-3">
             <TitleStatusTracker status={row.status} />
           </div>
-          {row.next ? (
+          {nextStep ? (
             <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-border p-3">
               <p className="w-full text-xs font-medium text-muted-foreground">
-                <FlaskConical className="mr-1 inline h-3.5 w-3.5" /> Simulate next webhook: {MILESTONE_LABELS[row.next]}
+                <FlaskConical className="mr-1 inline h-3.5 w-3.5" /> Simulate next webhook: {MILESTONE_LABELS[nextStep]}
               </p>
               {row.next === "earnest_money_deposited" ? (
                 <label className="text-xs text-muted-foreground">
@@ -256,11 +287,15 @@ function PropertyPanel({ row, onChange }: { row: AdminTitleRow; onChange: () => 
                 </p>
               ) : null}
             </div>
+          ) : row.next ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              The title commitment is in. Send the Closing Bundle once the offer is accepted.
+            </p>
           ) : (
             <p className="mt-3 text-xs text-emerald-700">All milestones received — funded and recorded.</p>
           )}
         </>
-      )}
+      ) : null}
     </section>
   );
 }

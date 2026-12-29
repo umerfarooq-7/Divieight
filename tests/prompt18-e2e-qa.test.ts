@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS, hoursFromNow, acceptBlock2ForAll } from "./fixtures";
+import { seedPod, IDS, USERS, hoursFromNow, acceptBlock2ForAll, seedOfferDocuments } from "./fixtures";
 import { ensureDigitalGenesis } from "@/lib/entity-genesis.server";
 import { placeDiligenceDocument, acknowledgeAsMember, acknowledgeAsAgent } from "@/lib/due-diligence.functions";
 import { INDEPENDENT_REVIEW_NOTICE } from "@/lib/due-diligence";
@@ -27,7 +27,7 @@ import { issueEarnestMoney, markEarnestFunded } from "@/lib/earnest-money.functi
 import { issueClosingFunds, markClosingFundsFunded } from "@/lib/closing-funds.functions";
 import { recordInsurancePolicy, bindInsurancePolicy } from "@/lib/insurance.functions";
 import { runStage2Action, signMyOperatingAgreement } from "@/lib/entity-genesis-stage2.functions";
-import { sendTitleClosingBundle, simulateTitleMilestone } from "@/lib/title-escrow.functions";
+import { orderTitleCommitment, sendTitleClosingBundle, simulateTitleMilestone } from "@/lib/title-escrow.functions";
 import { generateSourceOfTruth } from "@/lib/settlement.functions";
 import { listClosingReadiness } from "@/lib/closing-readiness.functions";
 import { getMyOwnership, listMyPropertyRecords } from "@/lib/ownership.functions";
@@ -117,6 +117,23 @@ describe("1. Full happy path, end to end", () => {
     await acknowledgeEverything(oa.id!);
     await acknowledgeEverything(insp.id!);
 
+    // Two of the three offer documents are missing: no offer step can be sent, and it says which.
+    as(USERS.admin);
+    await expect(
+      createAuthorizationRequest({ data: { propertyId: P, buyerAccountId: IDS.b1, actionType: "offer_tender", headline: "Offer", terms: {} } }),
+    ).rejects.toThrow("waiting for the title commitment and the appraisal");
+    const appraisal = await placeDiligenceDocument({ data: { propertyId: P, documentTitle: "Appraisal", category: "appraisal", fileUrl: "dd/app.pdf", contentHash: "h-app" } });
+    await acknowledgeEverything(appraisal.id!);
+
+    // The title commitment is ordered before the offer, and auto-lands in DD.
+    as(USERS.admin);
+    const preliminary = await orderTitleCommitment({ data: { propertyId: P } });
+    await simulateTitleMilestone({ data: { propertyId: P, milestone: "order_opened" } });
+    await simulateTitleMilestone({ data: { propertyId: P, milestone: "title_report_ready" } });
+    const commitment = db().table("due_diligence_inventory").find((d) => d.category === "title_commitment")!;
+    expect(commitment.is_governing_instrument).toBe(true);
+    await acknowledgeEverything(commitment.id);
+
     // Prompts 3 + 4 — accepted final REPA with itemized commission, both accounts.
     const reqB1 = await authorizeWithCommission(IDS.b1, [[IDS.b1m1, "Alice One"], [IDS.b1m2, "Bob One"]], USERS.b1);
     await authorizeWithCommission(IDS.b2, [[IDS.b2m1, "Carol Two"]], USERS.b2);
@@ -127,13 +144,10 @@ describe("1. Full happy path, end to end", () => {
     await issueEarnestMoney({ data: { propertyId: P, totalAmount: 9000, fundingDeadline: hoursFromNow(72), escrowCompany: "First American", escrowAccountDetails: "Wire 000123" } });
     for (const o of db().table("earnest_money_obligations")) await markEarnestFunded({ data: { obligationId: o.id, reference: "EM" } });
 
-    // Prompt 10 — title order and milestones; the Title Commitment auto-lands in DD.
-    await sendTitleClosingBundle({ data: { propertyId: P } });
-    await simulateTitleMilestone({ data: { propertyId: P, milestone: "order_opened" } });
-    await simulateTitleMilestone({ data: { propertyId: P, milestone: "title_report_ready" } });
-    const commitment = db().table("due_diligence_inventory").find((d) => d.category === "title_commitment")!;
-    expect(commitment.is_governing_instrument).toBe(true);
-    await acknowledgeEverything(commitment.id);
+    // Prompt 10 — the closing continues the same title order.
+    const closingOrder = await sendTitleClosingBundle({ data: { propertyId: P } });
+    expect(closingOrder.externalOrderId).toBe(preliminary.externalOrderId);
+    expect(db().table("title_escrow_orders")).toHaveLength(1);
     as(USERS.admin);
     const dep = await simulateTitleMilestone({ data: { propertyId: P, milestone: "earnest_money_deposited", depositScenario: "match_platform" } });
     expect(dep).toMatchObject({ status: "processed", discrepancies: 0 });

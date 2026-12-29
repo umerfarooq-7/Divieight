@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { harness } from "./setup";
-import { seedPod, IDS, USERS, hoursFromNow } from "./fixtures";
+import { seedPod, IDS, USERS, hoursFromNow, seedOfferDocuments } from "./fixtures";
 import {
   issueEarnestObligations,
   markObligationFunded,
@@ -104,6 +104,7 @@ describe("Prompt 5 — issuing funding instructions", () => {
 
   it("seller acceptance via the authorization flow flags the property for issue", async () => {
     seedPod(db());
+    seedOfferDocuments(db());
     as(USERS.admin);
     const { id } = await createAuthorizationRequest({
       data: {

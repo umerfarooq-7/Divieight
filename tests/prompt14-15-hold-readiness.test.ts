@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { harness } from "./setup";
-import { IDS, USERS, hoursFromNow } from "./fixtures";
+import { IDS, USERS, hoursFromNow, seedOfferDocuments } from "./fixtures";
 import { seedClosing } from "./closing-fixture";
 import { generateAndTransmit, latestSourceOfTruth } from "@/lib/settlement.server";
 import { simulateMilestone } from "@/lib/title-escrow.server";
@@ -112,6 +112,7 @@ describe("Prompt 14 — checkpoint 2: the Closing Ping Saga", () => {
 describe("Prompt 15 — Closing Readiness", () => {
   async function fullyReady() {
     await seedClosing();
+    seedOfferDocuments(db());
     for (const [terms, obligations] of [
       ["earnest_money_terms", "earnest_money_obligations"],
       ["closing_funds_terms", "closing_funds_obligations"],
