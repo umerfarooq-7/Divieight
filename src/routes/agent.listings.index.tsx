@@ -259,7 +259,7 @@ function ListingAgentDashboard() {
               params={{ id: p.id }}
               className="font-medium text-accent underline-offset-4 hover:underline"
             >
-              Listing agreement &amp; documents
+              Listing Agreement &amp; documents
             </Link>
           </div>
 

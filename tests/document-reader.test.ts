@@ -15,7 +15,7 @@ import {
   downloadFileName,
 } from "@/lib/document-reader";
 import { TERMS_EFFECTIVE, TERMS_TEXT, TERMS_VERSION } from "@/lib/terms";
-import { buildListingAgreement, buildPRA, hashDocument, LISTING_VERSION, PRA_VERSION } from "@/lib/legal-documents";
+import { buildListingAgreementV2, buildPRA, hashDocument, LISTING_VERSION_V2, PRA_VERSION } from "@/lib/legal-documents";
 import { renderTextPdf } from "@/lib/simple-pdf";
 
 const src = (f: string) => readFileSync(f, "utf8");
@@ -32,7 +32,7 @@ describe("the table of contents", () => {
   it("the PRA and the Listing Agreement have their sections too", () => {
     const pra = tableOfContents(parseBlocks(buildPRA("Alice One", { intent: "personal_use", primary_target_market: "Lusk, WY" })));
     expect(pra.filter((t) => /^section-\d+$/.test(t.id))).toHaveLength(12);
-    const listing = tableOfContents(parseBlocks(buildListingAgreement({ full_name: "Sam Seller", exit_type: "full_exit", retained_shares: 0 }, null)));
+    const listing = tableOfContents(parseBlocks(buildListingAgreementV2({ full_name: "Sam Seller", exit_type: "full_exit", retained_shares: 0 }, null)));
     expect(listing.filter((t) => /^section-\d+$/.test(t.id))).toHaveLength(12);
   });
   it("a sentence that merely starts with a number is not a heading", () => {
@@ -122,7 +122,7 @@ describe("the documents themselves", () => {
     expect(hashDocument(buildPRA("Alice One", buyer))).toBe(hashDocument(buildPRA("Alice One", buyer)));
     expect(hashDocument(buildPRA("Bob One", buyer))).not.toBe(hashDocument(buildPRA("Alice One", buyer)));
     expect(buildPRA("Alice One", buyer)).toContain(`Document Version: ${PRA_VERSION}`);
-    expect(buildListingAgreement(null, null)).toContain(`Document Version: ${LISTING_VERSION}`);
+    expect(buildListingAgreementV2(null, null)).toContain(`Document Version: ${LISTING_VERSION_V2}`);
   });
   it("the Terms carry a version and an effective date", () => {
     expect(TERMS_TEXT).toContain(`Document Version: ${TERMS_VERSION}`);
@@ -178,7 +178,7 @@ describe("where the screens and links are", () => {
   });
   it("each signing screen shows the exact text in the reader with the full stored hash, and links back to the review", () => {
     expect(src("src/routes/buyer.onboarding.payment.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{documentHash\}/);
-    expect(src("src/routes/onboarding.agreement.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{documentHash\}/);
+    expect(src("src/routes/onboarding.agreement.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{state\.hash\}/);
     expect(src("src/routes/buyer.operating-agreement.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{a\.documentHash\}/);
     expect(src("src/routes/agent.documents.$id.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{doc\.hash\}/);
     expect(src("src/routes/buyer.authorizations.$id.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{item\.instrument_hash\}/);

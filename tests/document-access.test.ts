@@ -7,7 +7,7 @@ import { signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { createBuyerEnrollmentCheckout } from "@/utils/payments.functions";
 import { saveExecutedSnapshot } from "@/lib/document-access.server";
 import { PRE_PAYMENT_BLOCKED } from "@/lib/document-access";
-import { buildListingAgreement, buildPRA, hashDocument, PRA_VERSION, LISTING_VERSION } from "@/lib/legal-documents";
+import { buildListingAgreementV2, buildPRA, hashDocument, PRA_VERSION, LISTING_VERSION_V2 } from "@/lib/legal-documents";
 import { HOLD_HARMLESS_VERSION, HOLD_HARMLESS_VERSIONS } from "@/lib/hold-harmless";
 
 const db = () => harness.db;
@@ -197,12 +197,12 @@ describe("Member Documents", () => {
 
   it("a seller sees the Listing Agreement they signed, with its kept text", async () => {
     as("u-seller");
-    const text = buildListingAgreement({ full_name: "Sam Seller", exit_type: "full_exit", retained_shares: 0 }, null);
+    const text = buildListingAgreementV2({ full_name: "Sam Seller", exit_type: "full_exit", retained_shares: 0 }, null);
     const hash = hashDocument(text);
-    db().seed("signed_documents", [{ id: "la-1", seller_id: "u-seller", document_type: "listing_agreement", document_version: LISTING_VERSION, signed_name: "Sam Seller", document_hash: hash, created_at: "2026-10-01T00:00:00Z" }]);
-    await keepExecutedText({ data: { documentType: "listing_agreement", documentVersion: LISTING_VERSION, text } });
+    db().seed("signed_documents", [{ id: "la-1", seller_id: "u-seller", document_type: "listing_agreement", document_version: LISTING_VERSION_V2, signed_name: "Sam Seller", document_hash: hash, created_at: "2026-10-01T00:00:00Z" }]);
+    db().seed("executed_document_texts", [{ id: "et-1", document_hash: hash, document_type: "listing_agreement", document_version: LISTING_VERSION_V2, body: text }]);
     const d = (await listMyExecutedDocuments({ data: { role: "seller" } })).documents[0]!;
-    expect(d).toMatchObject({ kind: "listing_agreement", version: LISTING_VERSION, hash });
+    expect(d).toMatchObject({ kind: "listing_agreement", version: LISTING_VERSION_V2, hash });
     expect((await getMyExecutedCopy({ data: { role: "seller", id: d.id } })).text).toBe(text);
     // Another user's seller documents are not visible.
     as(USERS.b1);

@@ -8,6 +8,7 @@
  */
 import { adminRecipients, deliver } from "@/lib/authorization.notify.server";
 import { scanForTriggerPhrases, type TriggerPhraseHit } from "@/lib/compliance-phrases";
+import { SIGN_FIRST } from "@/lib/listing-agreement";
 import type { ListingChangeInput, ListingFacts, ListingMediaItem, ListingReviewRow } from "@/lib/listing-approval";
 
 export type Db = { from: (t: string) => any; auth?: { admin?: { getUserById?: (id: string) => PromiseLike<{ data?: { user?: { email?: string | null } | null } | null }> } }; rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: { code?: string; message?: string } | null }> };
@@ -170,7 +171,15 @@ export async function tryPublish(db: Db, versionId: string, actorId: string): Pr
     return { published: false, message: "Approved, but not published: the seller's eligibility isn't clear yet. Publish it from this page once it is." };
   }
 
-  await call(db, "publish_listing_version", { _version_id: v.id });
+  try {
+    await call(db, "publish_listing_version", { _version_id: v.id });
+  } catch (e) {
+    // The approvals stay. The seller signs, and the listing is published from the same page.
+    if (!(e instanceof Error) || !e.message.startsWith(SIGN_FIRST)) throw e;
+    await auditListing(db, actorId, "admin", "listing.publish_blocked_agreement", property.id, { version_id: v.id });
+    await tell(db, property.seller_id, `Please sign the Listing Agreement for ${property.address}. Open My Listings and choose Listing Agreement. Your listing is published after that.`, "listing");
+    return { published: false, message: "Approved, but not published: the seller hasn't signed the Listing Agreement yet. Publish it from this page once they have." };
+  }
   await auditListing(db, actorId, "admin", v.kind === "change" ? "listing.change_published" : "listing.published", property.id, { version_id: v.id, approvals: ["listing_agent", "divieight"] });
   const message = v.kind === "change" ? `The change to ${property.address} was approved and is now live.` : `${property.address} was approved by your Listing Agent and by divieight, and is now live on the marketplace.`;
   await tell(db, property.seller_id, message, "listing");

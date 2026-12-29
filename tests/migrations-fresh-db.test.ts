@@ -39,7 +39,14 @@ describe.skipIf(!PGLITE_AVAILABLE)("migrations on an empty database", () => {
     });
   } else {
     it("without a schema baseline, every script that fails fails only because a base object is missing from the repository", () => {
-      const unexplained = built.failed.filter((f) => !MISSING_BASE.some((b) => new RegExp(`(relation "public\\.${b}"|column "?(\\w+\\.)?${b}"?)`).test(f.error)));
+      const lacksBase = (error: string) => MISSING_BASE.some((b) => new RegExp(`(relation "public\\.${b}"|column "?(\\w+\\.)?${b}"?)`).test(error));
+      // A table made by a script that itself could not run for that reason is missing for the same reason.
+      const blocked = built.failed.filter((f) => lacksBase(f.error)).map((f) => readFileSync(f.file, "utf8"));
+      const lacksBlocked = (error: string) => {
+        const table = /relation "public\.(\w+)" does not exist/.exec(error)?.[1];
+        return !!table && blocked.some((sql) => sql.includes(`CREATE TABLE IF NOT EXISTS public.${table} (`));
+      };
+      const unexplained = built.failed.filter((f) => !lacksBase(f.error) && !lacksBlocked(f.error));
       expect(unexplained, "a failure that is NOT a missing base object is a real migration bug: fix the script").toEqual([]);
       // Say what is missing, loudly, so nobody mistakes this for "migrations are fine".
       console.warn(`[schema gap] ${built.failed.length} scripts cannot run on an empty database: the base schema was never checked in. Run \`supabase db dump --schema-only > ${BASELINE}\`.`);

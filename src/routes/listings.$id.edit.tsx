@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { getListingReviewState, submitListingForApproval } from "@/lib/listing-approval.functions";
 import { VERSION_STATUS_LABELS, type ListingMediaItem } from "@/lib/listing-approval";
+import { SIGN_FIRST } from "@/lib/listing-agreement";
 import { DEFAULT_AMENITIES } from "@/lib/amenities";
 import { formatDate } from "@/lib/format-date";
 
@@ -267,6 +268,7 @@ function EditPropertyScreen() {
       toast.success("Property details saved. Send the listing for approval when you are ready.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save your changes.");
+      if (e instanceof Error && e.message.startsWith(SIGN_FIRST)) navigate({ to: "/onboarding/agreement", search: { property: id } });
     } finally {
       setSaving(false);
     }

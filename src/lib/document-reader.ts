@@ -45,7 +45,7 @@ export interface TocEntry {
   number?: string;
 }
 
-const NUMBERED = /^(\d{1,2}(?:\.\d{1,2})?)\.?\s+([A-Z][^\n]{2,90})$/;
+const NUMBERED = /^(\d{1,2}(?:\.\d{1,2})?)\.?\s+((?:[A-Z]|divieight\b)[^\n]{2,90})$/;
 const ARTICLE = /^(ARTICLE|SECTION)\s+([IVXLC\d]+)\b[.:\-\s]*(.{0,80})$/;
 const ALL_CAPS = /^[A-Z][A-Z0-9 ,&'/()\-—]{5,80}:?$/;
 
@@ -75,7 +75,7 @@ export function parseBlocks(text: string): Block[] {
     const t = line.trim();
     const num = NUMBERED.exec(t);
     // A numbered heading has a capital title and is short and not a sentence (no trailing period): "11. ELECTRONIC SIGNATURE".
-    if (num && !/[a-z]{4,}.*\.$/.test(t) && t.length <= 96) {
+    if (num && !/[a-z]{4,}.*\.$/.test(t) && !/^\d+\.\d.*:$/.test(t) && t.length <= 96) {
       out.push({ kind: "heading", text: t, number: num[1], id: unique(`section-${num[1]!.replace(".", "-")}`) });
       continue;
     }

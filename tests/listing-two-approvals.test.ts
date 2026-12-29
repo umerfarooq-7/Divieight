@@ -4,7 +4,8 @@
  */
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PGLITE_AVAILABLE, SUPABASE_STUB, type Db } from "./helpers/fresh-db";
+import { PGLITE_AVAILABLE, type Db } from "./helpers/fresh-db";
+import { ADMIN, AGENT, AGENT_USER, BROKER, BROKER_USER, OTHER_AGENT, OTHER_USER, SELLER, U, openListingPg } from "./helpers/listing-pg";
 import { approveListing, decideItem, declineListing, returnListing, reviewQueue, submitListing } from "@/lib/listing-review.server";
 import { VERSION_STATUS_LABELS, exitText, type ListingChangeInput } from "@/lib/listing-approval";
 
@@ -12,69 +13,16 @@ vi.mock("@/lib/seller-w9.server", () => ({ assertSellerW9ForProperty: async () =
 vi.mock("@/lib/seller-eligibility.server", () => ({ sellerListingGate: async () => ({ blocked: gate.blocked, held: false, message: "Your eligibility isn't clear." }) }));
 const gate = { blocked: false };
 
-const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const SELLER = U(1);
-const AGENT_USER = U(2);
-const BROKER_USER = U(3);
-const ADMIN = U(4);
-const OTHER_USER = U(5);
-const AGENT = U(11);
-const OTHER_AGENT = U(12);
-const BROKER = U(21);
 let n = 100;
 let P = "";
 let pg: Db;
-
-const rows = async (sql: string, params?: unknown[]) => (await pg.query(sql, params)).rows;
-const one = async (sql: string, params?: unknown[]) => (await rows(sql, params))[0]!;
-const refused = (sql: string, params?: unknown[]) => pg.query(sql, params).then(() => "", (e: Error) => e.message);
-const as = async <T>(uid: string, role: string, fn: () => Promise<T>): Promise<T> => {
-  await pg.exec(`SELECT set_config('request.jwt.claim.sub', '${uid}', false); SELECT set_config('request.jwt.claim.role', '${role}', false); SET ROLE ${role};`);
-  try {
-    return await fn();
-  } finally {
-    await pg.exec("RESET ROLE; SELECT set_config('request.jwt.claim.sub', '', false); SELECT set_config('request.jwt.claim.role', '', false);");
-  }
-};
-const seller = <T>(fn: () => Promise<T>) => as(SELLER, "authenticated", fn);
-
-/** Just enough of the Supabase client for the server functions, on the same database, as the service role. */
-const J = (v: unknown) => (v !== null && typeof v === "object" && !(v instanceof Date) && !(Array.isArray(v) && v.every((x) => typeof x === "string")) ? JSON.stringify(v) : v);
-class Q {
-  private where: string[] = [];
-  private params: unknown[] = [];
-  private set: Record<string, unknown> | null = null;
-  private ins: Record<string, unknown> | null = null;
-  private tail = "";
-  private single = false;
-  constructor(private table: string) {}
-  select() { return this; }
-  insert(r: Record<string, unknown>) { this.ins = r; return this; }
-  update(r: Record<string, unknown>) { this.set = r; return this; }
-  private p(v: unknown) { this.params.push(J(v)); return `$${this.params.length}`; }
-  eq(c: string, v: unknown) { this.where.push(`${c} = ${this.p(v)}`); return this; }
-  in(c: string, v: unknown[]) { this.where.push(v.length ? `${c}::text IN (${v.map((x) => this.p(x)).join(",")})` : "false"); return this; }
-  order(c: string, o?: { ascending?: boolean }) { this.tail += `${this.tail ? "," : " ORDER BY"} ${c} ${o?.ascending === false ? "DESC" : "ASC"}`; return this; }
-  limit() { return this; }
-  maybeSingle() { this.single = true; return this; }
-  async run() {
-    const set = this.set ? Object.entries(this.set).map(([k, v]) => `${k} = ${this.p(v)}`).join(", ") : "";
-    const w = this.where.length ? ` WHERE ${this.where.join(" AND ")}` : "";
-    const sql = this.ins
-      ? `INSERT INTO public.${this.table} (${Object.keys(this.ins).join(",")}) VALUES (${Object.values(this.ins).map((v) => this.p(v)).join(",")})`
-      : this.set ? `UPDATE public.${this.table} SET ${set}${w}` : `SELECT * FROM public.${this.table}${w}${this.tail}`;
-    return query(sql, this.params, (r) => (this.single ? (r[0] ?? null) : r));
-  }
-  then(ok: (v: any) => unknown, bad?: (e: unknown) => unknown) { return this.run().then(ok, bad); }
-}
-const iso = (r: Record<string, any>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]));
-async function query(sql: string, params: unknown[], shape: (r: any[]) => any) {
-  return as("", "service_role", () => pg.query(sql, params)).then((r) => ({ data: shape(r.rows.map(iso)), error: null }), (e: any) => ({ data: null, error: { message: e.message, code: e.code } }));
-}
-const db = {
-  from: (t: string) => new Q(t),
-  rpc: (fn: string, a: Record<string, unknown>) => query(`SELECT public.${fn}(${Object.keys(a).map((k, i) => `${k} => $${i + 1}`).join(", ")}) AS r`, Object.values(a).map(J), (r) => r[0]?.r),
-} as any;
+let t: Awaited<ReturnType<typeof openListingPg>>;
+let db: any;
+const rows: typeof t.rows = (...a) => t.rows(...a);
+const one: typeof t.one = (...a) => t.one(...a);
+const refused: typeof t.refused = (...a) => t.refused(...a);
+const as: typeof t.as = (...a) => t.as(...a);
+const seller: typeof t.seller = (fn) => t.seller(fn);
 
 const property = () => one("SELECT * FROM properties WHERE id = $1", [P]);
 const version = () => one("SELECT * FROM listing_versions WHERE property_id = $1 ORDER BY submitted_at DESC LIMIT 1", [P]);
@@ -95,38 +43,8 @@ async function edited(o: Partial<ListingChangeInput["facts"]> = {}, media?: (m: 
 
 describe.skipIf(!PGLITE_AVAILABLE)("listing-two-approvals.sql and the review flow", () => {
   beforeAll(async () => {
-    const { PGlite } = (await import(/* @vite-ignore */ "@electric-sql/pglite" as string)) as { PGlite: new () => Db };
-    pg = new PGlite();
-    await pg.exec(SUPABASE_STUB);
-    await pg.exec(`
-      CREATE TYPE public.app_role AS ENUM ('admin', 'buyer', 'seller');
-      CREATE TYPE public.listing_status AS ENUM ('forming', 'system_lock', 'closing_ready', 'active');
-      CREATE TABLE public.user_roles (user_id uuid, role public.app_role);
-      CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
-      CREATE TABLE public.sellers (id uuid PRIMARY KEY, full_name text);
-      CREATE TABLE public.brokers (id uuid PRIMARY KEY, auth_user_id uuid);
-      CREATE TABLE public.agents (id uuid PRIMARY KEY, full_name text, auth_user_id uuid, broker_id uuid);
-      CREATE TABLE public.notifications (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), seller_id uuid, message text, type text, property_id uuid, dedupe_key text);
-      CREATE TABLE public.audit_log (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid, actor_type text, action_type text, entity_type text, entity_id text, metadata jsonb);
-      CREATE TABLE public.properties (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), seller_id uuid, address text, city text, state text, zip text, status text NOT NULL DEFAULT 'draft',
-        listing_status public.listing_status NOT NULL DEFAULT 'forming', property_type text, usage_tag text, bedrooms integer, bathrooms numeric, square_footage integer, amenities jsonb NOT NULL DEFAULT '[]',
-        listing_price numeric, description text, exit_type text, retained_shares smallint, created_at timestamptz NOT NULL DEFAULT now());
-      CREATE TABLE public.property_media (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), property_id uuid NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE, url text, caption text, display_order integer NOT NULL DEFAULT 0, media_type text NOT NULL DEFAULT 'photo', narrative text);
-      CREATE TABLE public.property_documents (id uuid PRIMARY KEY, property_id uuid);
-      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated, service_role;
-      GRANT SELECT ON public.properties, public.property_media TO anon;
-      GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated;
-      ALTER TABLE public.properties ENABLE ROW LEVEL SECURITY; ALTER TABLE public.property_media ENABLE ROW LEVEL SECURITY;
-      CREATE POLICY own ON public.properties FOR ALL TO authenticated USING (seller_id = auth.uid()) WITH CHECK (seller_id = auth.uid());
-      CREATE POLICY pub ON public.properties FOR SELECT TO anon USING (status = 'listed');
-      CREATE POLICY own ON public.property_media FOR ALL TO authenticated USING (EXISTS (SELECT 1 FROM public.properties p WHERE p.id = property_id AND p.seller_id = auth.uid()));
-      CREATE POLICY pub ON public.property_media FOR SELECT TO anon USING (EXISTS (SELECT 1 FROM public.properties p WHERE p.id = property_id AND p.status = 'listed'));
-      CREATE POLICY own ON storage.objects FOR ALL TO authenticated USING (true) WITH CHECK (true);
-      INSERT INTO public.user_roles VALUES ('${ADMIN}', 'admin');
-      INSERT INTO public.sellers VALUES ('${SELLER}', 'Sam Seller');
-      INSERT INTO public.brokers VALUES ('${BROKER}', '${BROKER_USER}');
-      INSERT INTO public.agents VALUES ('${AGENT}', 'Lee Lister', '${AGENT_USER}', '${BROKER}'), ('${OTHER_AGENT}', 'Olga Other', '${OTHER_USER}', NULL);
-    `);
+    t = await openListingPg();
+    ({ pg, db } = t);
     for (const f of ["listing-agent-approval.sql", "listing-agent-engagement.sql", "listing-approval-escalation.sql", "listing-lock.sql"]) await pg.exec(readFileSync(f, "utf8"));
     // What exists before the script: one live listing, one waiting under the earlier process, one only saved.
     await pg.exec(`INSERT INTO public.properties (id, seller_id, address, status, content_approval_status, listing_agent_id, listing_agent_engagement_status, published_at, listing_price) VALUES

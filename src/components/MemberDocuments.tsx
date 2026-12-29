@@ -32,6 +32,7 @@ export function MemberDocuments({ role }: { role: Role }) {
         `Document hash: ${c.doc.hash ?? ""}`,
         `Text SHA-256: ${c.textSha256}`,
         c.doc.auditRef ? `Audit Vault reference: ${auditRefLabel(c.doc.auditRef.id)} (${c.doc.auditRef.id})` : "Audit Vault reference: not found",
+        ...(c.doc.laterChanges ?? []).map((t) => `After signing: ${t}`),
         "EXECUTED COPY: this is the exact text that was signed. It is never edited or replaced.",
         "",
         "",
@@ -97,6 +98,9 @@ export function MemberDocuments({ role }: { role: Role }) {
                       <span>Audit Vault reference: none found for this execution.</span>
                     )}
                   </p>
+                  {(d.laterChanges ?? []).map((t) => (
+                    <p key={t} className="mt-1 text-foreground">After signing: {t}.</p>
+                  ))}
                   {d.copyNote ? <p className="mt-1 text-xs text-muted-foreground">{d.copyNote}</p> : null}
                 </div>
               </div>

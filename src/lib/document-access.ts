@@ -30,6 +30,8 @@ export interface ExecutedDoc {
   auditRef: { id: string; action: string; at: string } | null;
   copyAvailable: boolean;
   copyNote: string | null;
+  /** What was changed after signing, each on its own record. The signed text itself never changes. */
+  laterChanges?: string[];
 }
 
 export interface ExecutedCopy {

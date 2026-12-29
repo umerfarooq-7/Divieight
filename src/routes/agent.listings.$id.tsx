@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { SignedListingAgreement } from "@/components/SignedListingAgreement";
 import { getListingAgentPropertyDetail } from "@/lib/listing-approval.functions";
 import {
   APPROVAL_STATUS_LABELS,
@@ -142,8 +143,17 @@ function AgentListingDetail() {
 
       <section id="documents" className="rounded-xl border border-border bg-card p-6">
         <h2 className="font-display text-lg font-semibold text-foreground">
-          Listing agreement &amp; documents
+          Listing Agreement &amp; documents
         </h2>
+        <div className="mt-4">
+          <SignedListingAgreement
+            signed={detail.agreement.signed}
+            changes={detail.agreement.changes}
+            canConfirm={detail.agreement.canConfirm}
+            onDecided={async () => setDetail(await getListingAgentPropertyDetail({ data: { propertyId: id } }))}
+          />
+        </div>
+        <h3 className="mt-6 text-sm font-semibold text-foreground">Property documents</h3>
         {detail.documents.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">
             The seller has not uploaded any documents for this property yet.

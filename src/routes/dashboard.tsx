@@ -439,6 +439,15 @@ function Dashboard() {
                         Continue Editing
                       </Link>
                       )}
+                      {["listing_agent", "agreement"].includes(l.last_completed_step ?? "") || l.status !== "draft" ? (
+                        <Link
+                          to="/onboarding/agreement"
+                          search={{ property: l.id }}
+                          className="inline-flex h-9 items-center rounded-md border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
+                        >
+                          Listing Agreement
+                        </Link>
+                      ) : null}
                       <Link
                         to="/listings/$id"
                         params={{ id: l.id }}

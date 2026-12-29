@@ -13,7 +13,7 @@ const MAX_CHARS = 110;
 
 function escapePdf(s: string) {
   return s
-    .replace(/[^\x20-\x7E]/g, (c) => (c === "—" || c === "–" ? "-" : c === "·" ? "*" : "?"))
+    .replace(/[^\x20-\x7E]/g, (c) => (c === "—" || c === "–" ? "-" : c === "·" || c === "•" ? "*" : "?"))
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
     .replace(/\)/g, "\\)");

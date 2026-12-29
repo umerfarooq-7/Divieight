@@ -14,7 +14,6 @@ export type AuditAction =
   | "seller.identity_submitted"
   | "seller.property_created"
   | "seller.property_media_uploaded"
-  | "seller.listing_agreement_signed"
   | "seller.enrollment_fee_paid"
   | "buyer.registered"
   | "buyer.identity_submitted"

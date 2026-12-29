@@ -846,7 +846,11 @@ export const getListingAgentPropertyDetail = createServerFn({ method: "GET" })
       });
     }
 
+    const { signedAgreementOf } = await import("@/lib/listing-agreement.server");
+    const agreement = await signedAgreementOf(db as ReviewDb, { id: property.id });
+
     return {
+      agreement: { ...agreement, canConfirm: scope.kind === "agent" },
       property: {
         id: property.id,
         address: shown.address,

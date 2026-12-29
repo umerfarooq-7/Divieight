@@ -10,7 +10,8 @@
  */
 import { requireActingMember, type RequestContext } from "@/lib/account-members.server";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
-import { hashDocument, PRA_VERSION } from "@/lib/legal-documents";
+import { buildListingAgreementV2, hashDocument, LISTING_VERSION_V2, PRA_VERSION } from "@/lib/legal-documents";
+import { electionText } from "@/lib/listing-agreement";
 import { PRE_PAYMENT_BLOCKED, TITLES, type DocKind, type ExecutedDoc, type ExecutedCopy } from "@/lib/document-access";
 
 type Db = { from: (t: string) => any };
@@ -85,24 +86,46 @@ async function writeSnapshot(db: Db, p: { hash: string; type: string; version: s
  * Keep the exact text just executed. The text is accepted only if it hashes to the hash the signature carries, and only for a document the caller signed:
  * what is stored is what was signed, never a later rebuild.
  */
-export async function saveExecutedSnapshot(db: Db, p: { userId: string; documentType: "PRA" | "listing_agreement"; documentVersion: string; text: string }) {
+export async function saveExecutedSnapshot(db: Db, p: { userId: string; documentType: "PRA"; documentVersion: string; text: string }) {
   if (!p.text || p.text.length > 200_000) throw new Error("Missing document text");
   const hash = hashDocument(p.text);
   let found = false;
-  if (p.documentType === "PRA") {
-    const { buyerAccountByLogin } = await import("@/lib/property-members.server");
-    const acct = await buyerAccountByLogin<{ id: string }>(db, p.userId, "id");
-    if (acct) {
-      const { data } = await db.from("signed_documents").select("id").eq("buyer_account_id", (acct as { id: string }).id).eq("document_type", "PRA").eq("document_hash", hash).limit(1);
-      found = ((data ?? []) as unknown[]).length > 0;
-    }
-  } else {
-    const { data } = await db.from("signed_documents").select("id").eq("seller_id", p.userId).eq("document_type", "listing_agreement").eq("document_hash", hash).limit(1);
+  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
+  const acct = await buyerAccountByLogin<{ id: string }>(db, p.userId, "id");
+  if (acct) {
+    const { data } = await db.from("signed_documents").select("id").eq("buyer_account_id", (acct as { id: string }).id).eq("document_type", "PRA").eq("document_hash", hash).limit(1);
     found = ((data ?? []) as unknown[]).length > 0;
   }
   if (!found) throw new Error("No executed document of yours matches this text.");
   const saved = await writeSnapshot(db, { hash, type: p.documentType, version: p.documentVersion, body: p.text, userId: p.userId });
   return { hash, saved };
+}
+
+/** The Listing Agreement's text, kept before the signature is written: the server built it, so there is nothing to check. */
+export async function keepListingAgreementText(db: Db, p: { userId: string; version: string; text: string }) {
+  await writeSnapshot(db, { hash: sha256(p.text), type: "listing_agreement", version: p.version, body: p.text, userId: p.userId });
+}
+
+/**
+ * The text of one signed Listing Agreement. A v2 signature whose text was never kept is matched against the v2 template: the result counts only when it
+ * hashes to exactly what was signed, and it is then kept.
+ */
+export async function listingAgreementText(db: Db, row: { document_hash: string | null; document_version: string | null; seller_id?: string | null; property_id?: string | null; signed_name?: string | null }): Promise<string | null> {
+  const kept = await executedText(db, { type: "listing_agreement", hash: row.document_hash, version: row.document_version });
+  if (kept || !row.document_hash || row.document_version !== LISTING_VERSION_V2) return kept;
+  const [{ data: s }, { data: p }] = await Promise.all([
+    db.from("sellers").select("full_name, exit_type, retained_shares").eq("id", row.seller_id ?? "").maybeSingle(),
+    row.property_id ? db.from("properties").select("address, city, state, zip, exit_type, retained_shares").eq("id", row.property_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  for (const full_name of [s?.full_name ?? null, row.signed_name ?? null])
+    for (const e of [s, p])
+      for (const property of [p, null]) {
+        const text = buildListingAgreementV2({ full_name, exit_type: e?.exit_type ?? null, retained_shares: e?.retained_shares ?? null }, property);
+        if (hashDocument(text) !== row.document_hash) continue;
+        await writeSnapshot(db, { hash: row.document_hash, type: "listing_agreement", version: LISTING_VERSION_V2, body: text, userId: null }).catch(() => false);
+        return text;
+      }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -232,12 +255,26 @@ async function buyerRows(db: Db, userId: string): Promise<ExecutedDoc[]> {
   return out;
 }
 
+/** Changes of exit type or kept shares confirmed by the Listing Agent after signing, by home. */
+async function confirmedElections(db: Db, propertyIds: string[]) {
+  const out = new Map<string, Array<{ at: string; text: string }>>();
+  if (propertyIds.length === 0) return out;
+  const { data } = await db.from("listing_election_changes").select("*").in("property_id", [...new Set(propertyIds)]).eq("status", "confirmed").order("decided_at", { ascending: true });
+  for (const c of (data ?? []) as Array<Record<string, any>>) {
+    const text = `Changed from ${electionText(c.from_exit_type, c.from_retained_shares)} to ${electionText(c.to_exit_type, c.to_retained_shares)}, confirmed by the Listing Agent on ${String(c.decided_at).slice(0, 10)}`;
+    out.set(c.property_id, [...(out.get(c.property_id) ?? []), { at: String(c.decided_at), text }]);
+  }
+  return out;
+}
+
 async function sellerRows(db: Db, userId: string): Promise<ExecutedDoc[]> {
   const { data } = await db.from("signed_documents").select("*").eq("seller_id", userId);
   const out: ExecutedDoc[] = [];
-  for (const r of (data ?? []) as Array<SignedRow & { property_id?: string | null }>) {
+  const rows = (data ?? []) as Array<SignedRow & { property_id?: string | null; seller_id?: string | null }>;
+  const later = await confirmedElections(db, rows.map((r) => r.property_id).filter((x): x is string => !!x));
+  for (const r of rows) {
     const kind: DocKind = KIND_OF[r.document_type] ?? "listing_agreement";
-    const text = await executedText(db, { type: r.document_type, hash: r.document_hash, version: r.document_version });
+    const text = kind === "listing_agreement" ? await listingAgreementText(db, r) : await executedText(db, { type: r.document_type, hash: r.document_hash, version: r.document_version });
     out.push({
       id: `sd:${r.id}`,
       kind,
@@ -249,6 +286,7 @@ async function sellerRows(db: Db, userId: string): Promise<ExecutedDoc[]> {
       auditRef: r.document_hash ? await auditRefFor(db, { entityIds: [r.property_id ?? "", userId].filter(Boolean) as string[], hash: r.document_hash }) : null,
       copyAvailable: text != null,
       copyNote: text == null ? NO_COPY : null,
+      laterChanges: (later.get(r.property_id ?? "") ?? []).filter((c) => c.at > r.created_at).map((c) => c.text),
     });
   }
   return out;

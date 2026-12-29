@@ -1,7 +1,9 @@
 /**
  * The platform-generated documents, built in ONE place so the Pre-Signing Review, the signing screen and the executed copy are the same text, and so the hash
- * the signing screen shows is the hash that is stored. A template change is a new version (the PRA_VERSION / LISTING_VERSION below): it applies only to
+ * the signing screen shows is the hash that is stored. A template change is a new version (the PRA_VERSION below): it applies only to
  * documents made after it. An executed document is never rebuilt from a template; it is read back from executed_document_texts.
+ *
+ * The Listing Agreement now lives in listing-agreement.ts. The v2 text below is kept only for the signatures made on it: never edit it.
  *
  * The Effective Date is the template's own (fixed per version), not "today": the same member, market and intent always give the same text and the same hash.
  */
@@ -9,8 +11,8 @@
 /** v1 was dated by the day it was shown; executed v1 copies are untouched. v2 carries the template's own fixed effective date. */
 export const PRA_VERSION = "v2";
 export const PRA_EFFECTIVE = "November 13, 2026";
-export const LISTING_VERSION = "v2";
-export const LISTING_EFFECTIVE = "November 13, 2026";
+export const LISTING_VERSION_V2 = "v2";
+const LISTING_EFFECTIVE_V2 = "November 13, 2026";
 
 export type PraBuyer = { intent: string | null; primary_target_market: string | null };
 export type ListingSeller = { full_name: string | null; exit_type: string | null; retained_shares: number | null };
@@ -79,7 +81,7 @@ This Agreement is the entire understanding of the parties as to its subject matt
 BY SIGNING BELOW, THE BUYER ACKNOWLEDGES THAT THEY HAVE READ, UNDERSTOOD, AND AGREED TO THE TERMS OF THIS PRIORITY RESERVATION AGREEMENT.`;
 }
 
-export function buildListingAgreement(seller: ListingSeller | null, property: ListingProperty | null) {
+export function buildListingAgreementV2(seller: ListingSeller | null, property: ListingProperty | null) {
   const name = seller?.full_name?.trim() || "Seller";
   const exit = seller?.exit_type;
   const retained = seller?.retained_shares ?? 0;
@@ -94,8 +96,8 @@ export function buildListingAgreement(seller: ListingSeller | null, property: Li
       : `As a Full Exit Seller, you have elected to sell all 8 of 8 fractional shares (8/8ths) of the Property and to exit ownership in its entirety upon closing of the final share sale.`;
 
   return `LISTING AGREEMENT
-Document Version: ${LISTING_VERSION}
-Effective Date: ${LISTING_EFFECTIVE}
+Document Version: ${LISTING_VERSION_V2}
+Effective Date: ${LISTING_EFFECTIVE_V2}
 
 BETWEEN: ${name} ("Seller")
 AND: divieight, Inc. ("Platform")

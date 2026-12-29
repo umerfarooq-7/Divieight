@@ -51,8 +51,8 @@ export const acknowledgePraReview = createServerFn({ method: "POST" })
 export const keepExecutedText = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { documentType: string; documentVersion: string; text: string }) => {
-    if (input?.documentType !== "PRA" && input?.documentType !== "listing_agreement") throw new Error("Unknown document");
-    return { documentType: input.documentType as "PRA" | "listing_agreement", documentVersion: str(input.documentVersion, "version", 40), text: String(input.text ?? "") };
+    if (input?.documentType !== "PRA") throw new Error("Unknown document");
+    return { documentType: input.documentType as "PRA", documentVersion: str(input.documentVersion, "version", 40), text: String(input.text ?? "") };
   })
   .handler(async ({ data, context }) => (await import("@/lib/document-access.server")).saveExecutedSnapshot(await adminDb(), { userId: context.userId, ...data }));
 

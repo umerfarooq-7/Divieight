@@ -57,7 +57,7 @@ function PropertyScreen() {
     state: "",
     zip: "",
   });
-  const [errors, setErrors] = useState<Partial<Record<keyof AddressFields | "owner", string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<keyof AddressFields | "owner" | "coOwners" | "encumbrances", string>>>({});
 
   const [hasCoOwners, setHasCoOwners] = useState<boolean>(false);
   const [coOwners, setCoOwners] = useState<string[]>([""]);
@@ -76,8 +76,10 @@ function PropertyScreen() {
   const anyEncumbrance = Object.values(encumbrances).some(Boolean);
 
   function validate(): boolean {
-    const next: Partial<Record<keyof AddressFields | "owner", string>> = {};
+    const next: Partial<Record<keyof AddressFields | "owner" | "coOwners" | "encumbrances", string>> = {};
     if (!ownerConfirmed) next.owner = "Please confirm you are the owner or authorized agent.";
+    if (hasCoOwners && !coOwners.some((n) => n.trim())) next.coOwners = "Name every other owner.";
+    if (anyEncumbrance && !encumbranceDetails.trim()) next.encumbrances = "Describe what you ticked.";
     if (!addr.address.trim()) next.address = "Street address is required.";
     if (!addr.city.trim()) next.city = "City is required.";
     if (!addr.state.trim()) next.state = "State is required.";
@@ -328,6 +330,7 @@ function PropertyScreen() {
             >
               + Add another co-owner
             </button>
+            {errors.coOwners ? <p className="text-xs text-destructive">{errors.coOwners}</p> : null}
           </div>
         ) : null}
       </section>
@@ -335,7 +338,7 @@ function PropertyScreen() {
       {/* Encumbrance disclosure */}
       <section className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm">
         <h2 className="font-display text-lg font-semibold text-foreground">Encumbrance disclosure</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Select anything that applies to this property.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Select every lien, easement, covenant or other matter you know of.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {ENCUMBRANCE_OPTIONS.map((opt) => (
             <label
@@ -366,6 +369,7 @@ function PropertyScreen() {
               className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
               placeholder="Describe the liens, easements, covenants, or other encumbrances."
             />
+            {errors.encumbrances ? <p className="mt-1 text-xs text-destructive">{errors.encumbrances}</p> : null}
           </div>
         ) : null}
       </section>
