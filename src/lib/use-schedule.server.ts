@@ -15,13 +15,15 @@ import {
 } from "@/lib/use-schedule/dates";
 import { localDate, localMoment, suggestTimeZone } from "@/lib/use-schedule/time-zones";
 
-type Db = {
+export type UseScheduleDb = {
   from: (t: string) => any;
   rpc: (
     fn: string,
     args: Record<string, unknown>,
   ) => PromiseLike<{ data: any; error: { message: string } | null }>;
 };
+
+type Db = UseScheduleDb;
 
 const MISSING_SCHEMA =
   "The database is missing the Use Schedule. Run use-schedule.sql in Supabase.";
@@ -52,6 +54,8 @@ export interface YearRow {
   status: "preparing" | "window_open" | "draft" | "needs_review" | "published";
   window_opens_at: string | null;
   window_closes_at: string | null;
+  window_opened_at: string | null;
+  reminder_sent_at: string | null;
   selection_order: number[] | null;
   review_reasons: Array<{ message: string }>;
   draft_version: number;
@@ -65,7 +69,7 @@ export interface PlaceRow {
 }
 
 /** Runs a query and stops on an error, so a failed read is never taken for "nothing there". */
-async function read<T>(
+export async function read<T>(
   query: PromiseLike<{ data: unknown; error?: { message: string } | null }>,
 ): Promise<T> {
   const { data, error } = await query;
@@ -79,11 +83,11 @@ async function read<T>(
 }
 const call = <T>(db: Db, fn: string, args: Record<string, unknown>) => read<T>(db.rpc(fn, args));
 
-const loadSettings = (db: Db, propertyId: string) =>
+export const loadSettings = (db: Db, propertyId: string) =>
   read<SettingsRow | null>(
     db.from("use_schedule_settings").select("*").eq("property_id", propertyId).maybeSingle(),
   );
-const loadYears = async (db: Db, propertyId: string) =>
+export const loadYears = async (db: Db, propertyId: string) =>
   (await read<YearRow[] | null>(
     db
       .from("use_schedule_years")
@@ -93,7 +97,7 @@ const loadYears = async (db: Db, propertyId: string) =>
   )) ?? [];
 const loadYear = (db: Db, yearId: string) =>
   read<YearRow | null>(db.from("use_schedule_years").select("*").eq("id", yearId).maybeSingle());
-const loadPlaces = async (db: Db, propertyId: string) =>
+export const loadPlaces = async (db: Db, propertyId: string) =>
   (await read<PlaceRow[] | null>(
     db
       .from("use_schedule_places")
@@ -145,7 +149,7 @@ async function tellAdmins(
 // The closing date
 // ---------------------------------------------------------------------------
 
-type HomeRow = {
+export type HomeRow = {
   id: string;
   address: string | null;
   city: string | null;
@@ -155,7 +159,7 @@ type HomeRow = {
   deed_recorded_at: string | null;
 };
 
-async function loadHome(db: Db, propertyId: string): Promise<HomeRow> {
+export async function loadHome(db: Db, propertyId: string): Promise<HomeRow> {
   const home = await read<HomeRow | null>(
     db
       .from("properties")
@@ -168,6 +172,9 @@ async function loadHome(db: Db, propertyId: string): Promise<HomeRow> {
   if (!home) throw new Error("Property not found");
   return home;
 }
+
+export const homeLabel = (home: HomeRow) =>
+  [home.address, home.city, home.state].filter(Boolean).join(", ");
 
 /** The recorded closing, else the date from the title company, else the one the admin entered. */
 function closingOf(
@@ -528,6 +535,16 @@ export async function openWindow(db: Db, yearId: string, actorId: string | null)
   );
 }
 
+/** C.9: within three days after the window closes and, for year 1, before closing. */
+export function publishDeadline(year: YearRow, settings: SettingsRow): string {
+  const days = Date.parse(year.window_closes_at!) + 3 * DAY_MS;
+  const closing =
+    year.year_number === 1 && settings.closing_date && settings.time_zone
+      ? localMoment(settings.closing_date, "00:00", settings.time_zone).getTime()
+      : Infinity;
+  return new Date(Math.min(days, closing)).toISOString();
+}
+
 /** The automatic window of year 2 and later: 21 full days at the home, 32 days before the year begins. */
 export function automaticWindow(
   year: UseYear,
@@ -775,7 +792,7 @@ export async function closingDateChanged(
     (!year || year.start_date === next.startDate)
   )
     return "nothing";
-  const where = [home.address, home.city, home.state].filter(Boolean).join(", ");
+  const where = homeLabel(home);
   const key = `use_schedule_closing:${propertyId}:${closing.date}:${closing.final}`;
 
   if (
@@ -849,7 +866,7 @@ export async function noteClosingDate(db: Db, propertyId: string): Promise<void>
 // ---------------------------------------------------------------------------
 
 /** Settings, order, windows and what is in the way. Who has sent a list, but not what is in it. */
-export async function adminUseSchedule(db: Db, propertyId: string) {
+export async function adminUseSchedule(db: Db, propertyId: string, now = new Date()) {
   const home = await loadHome(db, propertyId);
   const settings = await loadSettings(db, propertyId);
   const years = await loadYears(db, propertyId);
@@ -895,7 +912,15 @@ export async function adminUseSchedule(db: Db, propertyId: string) {
       shown.map((p) => p.place_number),
       next + 1,
     ),
-    years,
+    years: years.map((y) => {
+      const waiting = y.status === "draft" || y.status === "needs_review";
+      const deadline = waiting && settings ? publishDeadline(y, settings) : null;
+      return {
+        ...y,
+        publishBy: deadline,
+        overdue: deadline !== null && now.getTime() >= Date.parse(deadline),
+      };
+    }),
     next: {
       number: next,
       problems:

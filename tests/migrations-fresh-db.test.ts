@@ -30,7 +30,7 @@ describe.skipIf(!PGLITE_AVAILABLE)("migrations on an empty database", () => {
 
   it("the scripts that apply, apply with no error, and no script is left out except the two that cannot run on a plain database", () => {
     expect(built.applied.length).toBeGreaterThan(80);
-    expect([...NOT_APPLICABLE].sort()).toEqual(["cron-sweeps.sql", "reset-test-data.sql"]);
+    expect([...NOT_APPLICABLE].sort()).toEqual(["cron-sweeps.sql", "reset-test-data.sql", "use-schedule-cron.sql"]);
   });
 
   if (existsSync(BASELINE)) {

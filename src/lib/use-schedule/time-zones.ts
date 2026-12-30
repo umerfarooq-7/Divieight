@@ -99,3 +99,21 @@ export function localMoment(date: string, time: string, timeZone: string): Date 
     if (offset(wanted - o) === o) return new Date(wanted - o);
   return new Date(wanted - offset(wanted - 86_400_000));
 }
+
+/** "Sun, Mar 19, 2028, 11:59 PM MDT": a moment as people at the home read it. The end of a day is shown as that day, not as midnight of the next one. */
+export function momentText(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  const shown = wallClock(at, timeZone).time === "00:00:00" ? new Date(at.getTime() - 60_000) : at;
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  })
+    .format(shown)
+    .replace(/ /g, " ");
+}

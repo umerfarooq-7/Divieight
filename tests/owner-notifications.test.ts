@@ -231,6 +231,7 @@ describe("preferences", () => {
     expect(preferences.filter((p) => p.mandatory).map((p) => [p.type, p.emailEnabled])).toEqual([
       ["capital_call_alert", true],
       ["governance_vote_window", true],
+      ["use_schedule", true],
       ["notice_posted", true],
       ["monthly_statement", true],
     ]);
@@ -279,12 +280,12 @@ describe("preferences", () => {
     await expect(setOwnerNotificationPreference({ data: { type: "vote" as never, emailEnabled: false } })).rejects.toThrow("type");
   });
 
-  it("lists all eleven types", async () => {
+  it("lists all twelve types", async () => {
     seed();
     as(USERS.b1);
     const { preferences } = await getOwnerNotificationPreferences();
     expect(preferences.map((p) => p.type).sort()).toEqual(Object.keys(OWNER_NOTIFICATION_TYPES).sort());
-    expect(preferences).toHaveLength(11);
+    expect(preferences).toHaveLength(12);
     expect(preferences.find((p) => p.type === "expense_posted")).toMatchObject({ mandatory: false, emailEnabled: true });
   });
 

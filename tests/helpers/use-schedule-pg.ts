@@ -140,6 +140,7 @@ export function serverClient(pg: Db) {
     private sort: string[] = [];
     private max = "";
     private one = false;
+    private returning = "";
     private write: {
       kind: "insert" | "update" | "upsert";
       row: Record<string, unknown>;
@@ -152,6 +153,7 @@ export function serverClient(pg: Db) {
     }
     select(cols = "*") {
       this.cols = cols;
+      this.returning = ` RETURNING ${cols}`;
       return this;
     }
     insert(row: Record<string, unknown>) {
@@ -203,6 +205,7 @@ export function serverClient(pg: Db) {
         else
           sql = `INSERT INTO public.${this.table} (${names.join(", ")}) VALUES (${names.map((n) => this.p(row[n])).join(", ")})${key ? ` ON CONFLICT (${key}) DO UPDATE SET ${names.map((n) => `${n} = EXCLUDED.${n}`).join(", ")}` : ""}`;
       }
+      if (this.write) sql += this.returning;
       return run(sql, this.params, (r) => (this.one ? (r[0] ?? null) : r)).then(ok, bad);
     }
   }

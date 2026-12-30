@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 export type Db = { exec: (sql: string) => Promise<unknown>; query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, any>> }>; dumpDataDir?: (c?: string) => Promise<Blob | File> };
 
 /** Scripts that cannot run on a plain database: the cron schedule needs pg_cron, and the reset script deletes data on purpose. */
-export const NOT_APPLICABLE = new Set(["cron-sweeps.sql", "reset-test-data.sql"]);
+export const NOT_APPLICABLE = new Set(["cron-sweeps.sql", "reset-test-data.sql", "use-schedule-cron.sql"]);
 
 /** What Supabase provides before any migration runs: roles, the auth and storage schemas, and their helper functions. */
 export const SUPABASE_STUB = `
