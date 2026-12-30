@@ -27,7 +27,7 @@ import {
   type SplitLine,
 } from "@/lib/expenses";
 import { buyerAccountByLogin } from "@/lib/property-members.server";
-import { rankedHolders } from "@/lib/use-calendar.server";
+import { rankedHolders } from "@/lib/ranked-holders.server";
 import { DEFAULT_VOTE_OPTIONS } from "@/lib/votes";
 import { readVoteThresholds } from "@/lib/governance-config";
 import { loadGovernanceConfig } from "@/lib/governance-config.server";

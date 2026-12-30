@@ -71,3 +71,19 @@ export function exchangeWeeks(weeks: Week[], a: number, b: number): Week[] {
   const give = (w: Week, from: Week) => ({ ...w, place: from.place, owner: from.owner });
   return weeks.map((w) => (w === first ? give(w, second) : w === second ? give(w, first) : w));
 }
+
+/** Weeks in a row that a change would make for one Owner: allowed when Owners agree (C.8(b)), so only to be shown. `weeks` can span two use years, in order. */
+export function weeksInARow(
+  weeks: Array<{ id: string; startDate: string; endDate: string; owner: string | null }>,
+  given: Record<string, string>,
+): Array<{ owner: string; from: string; to: string }> {
+  const owner = (i: number) => given[weeks[i]!.id] ?? weeks[i]!.owner;
+  return weeks.flatMap((w, i) => {
+    const before = weeks[i - 1];
+    if (!before || before.endDate !== w.startDate || !owner(i) || owner(i) !== owner(i - 1))
+      return [];
+    return w.id in given || before.id in given
+      ? [{ owner: owner(i)!, from: before.startDate, to: w.endDate }]
+      : [];
+  });
+}

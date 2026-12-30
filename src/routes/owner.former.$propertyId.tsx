@@ -11,9 +11,9 @@ import { getFormerSellerWeeks } from "@/lib/resale.functions";
 export const Route = createFileRoute("/owner/former/$propertyId")({
   head: () => ({
     meta: [
-      { title: "Your Use Calendar weeks — divieight" },
-      { name: "description", content: "The Use Calendar weeks you picked before you sold your shares." },
-      { property: "og:title", content: "Your Use Calendar weeks — divieight" },
+      { title: "Your weeks before the sale — divieight" },
+      { name: "description", content: "The weeks you had at this home before you sold your shares." },
+      { property: "og:title", content: "Your weeks before the sale — divieight" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/owner/former/$propertyId")({
 });
 
 /**
- * For someone who sold every share in this property: only the Use Calendar weeks they already picked, read-only.
+ * For someone who sold every share in this property: only the weeks that began before the sale, read-only.
  * Nothing else of the owner area opens for them.
  */
 function FormerSellerPage() {
@@ -50,13 +50,13 @@ function FormerSellerPage() {
   }, [denied, navigate]);
 
   const weeks = data?.weeks ?? [];
-  const upcoming = weeks.filter((w) => w.upcoming);
-  const past = weeks.filter((w) => !w.upcoming);
+  const running = weeks.filter((w) => w.running);
+  const past = weeks.filter((w) => !w.running);
   return (
     <OwnerPageShell>
-      <h1 className="font-display text-2xl font-semibold text-foreground sm:text-3xl">Your Use Calendar weeks</h1>
+      <h1 className="font-display text-2xl font-semibold text-foreground sm:text-3xl">Your weeks before the sale</h1>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-        You sold your shares{data?.propertyLabel ? ` in ${data.propertyLabel}` : ""}. These are the weeks you picked before the sale, and they stay yours. This page is read-only.
+        You sold your shares{data?.propertyLabel ? ` in ${data.propertyLabel}` : ""}. A week that had begun stays yours until it ends. All later weeks went to the new Owner.
       </p>
       <div className="mt-6 space-y-6">
         {isError ? (
@@ -64,10 +64,10 @@ function FormerSellerPage() {
         ) : authLoading || isLoading || !data || denied ? (
           <OwnerLoading />
         ) : weeks.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">You have no picked weeks on this property.</p>
+          <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">You had no weeks here before the sale.</p>
         ) : (
           <>
-            <WeekList title="Upcoming" weeks={upcoming} />
+            <WeekList title="Now" weeks={running} />
             <WeekList title="Past" weeks={past} />
           </>
         )}
@@ -81,15 +81,15 @@ function FormerSellerPage() {
   );
 }
 
-function WeekList({ title, weeks }: { title: string; weeks: Array<{ year: number; weekNumber: number; startDate: string; endDate: string; isHoliday: boolean }> }) {
+function WeekList({ title, weeks }: { title: string; weeks: Array<{ startDate: string; endDate: string; isHoliday: boolean }> }) {
   if (weeks.length === 0) return null;
   return (
     <section>
       <h2 className="font-display text-lg font-semibold text-foreground">{title}</h2>
       <ul className="mt-3 space-y-2">
         {weeks.map((w) => (
-          <li key={`${w.year}-${w.weekNumber}`} className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">
-            Week {w.weekNumber}, {w.year}: {formatDate(w.startDate)} to {formatDate(w.endDate)}
+          <li key={w.startDate} className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">
+            {formatDate(w.startDate)} to {formatDate(w.endDate)}
             {w.isHoliday ? <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Holiday week</span> : null}
           </li>
         ))}

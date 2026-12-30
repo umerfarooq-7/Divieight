@@ -136,7 +136,7 @@ ARTICLE III — MANAGER
 3.1 The Company is manager-managed. divieight, LLC is the Manager of the
     Company. This clause is a fixed term of the divieight standard form and
     is not variable by property or by member election.
-3.2 The Manager administers the Use Calendar, maintenance reserves, vendor
+3.2 The Manager administers the Use Schedule, maintenance reserves, vendor
     engagement, insurance, tax filings and books and records, and may execute
     ordinary-course instruments on behalf of the Company.
 3.3 Matters outside the ordinary course — sale of the Subject Property,
@@ -153,13 +153,17 @@ ARTICLE IV — RETENTION LOCK
     maintained on the Company cap table.
 ${oaDraftClause("retention_exceptions").render(terms)}
 
-ARTICLE V — USE CALENDAR
-5.1 Occupancy is allocated among the eight units through the divieight Use
-    Calendar, administered by the Manager on an equal-entitlement basis.
-5.2 Peak, holiday and high-demand periods rotate so that no unit obtains a
-    persistent advantage across successive years.
-5.3 Unused allocations do not accrue beyond the limits published in the Use
-    Calendar rules, and exchanges between members are recorded by the Manager.
+ARTICLE V — USE SCHEDULE
+5.1 Each unit has six weeks in every use year: one holiday week and five other
+    weeks. A week runs from Friday 4:00 PM to the next Friday 10:00 AM, at the
+    property's local time. The remaining weeks are set aside for cleaning,
+    maintenance and inspection.
+5.2 Before each use year the members rank the eight holidays. The Manager
+    assigns the holidays in the selection order, which moves on by one place
+    every year, then assigns the other weeks and publishes the Use Schedule.
+5.3 Unused weeks do not carry over. Members may exchange or give weeks to each
+    other; the Manager records it. When a unit is transferred, its new holder
+    takes its place in the order and its remaining weeks.
 
 ARTICLE VI — TRANSFERS AND SUBSTITUTION
 6.1 After the Retention Lock, transfers proceed only through the platform's

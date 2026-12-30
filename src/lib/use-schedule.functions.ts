@@ -181,6 +181,69 @@ export const sendScheduleToManager = createServerFn({ method: "POST" })
     return { result: await sendManagerSchedule(await adminDb(), data.yearId, new Date(), true) };
   });
 
+const exchangeServer = () => import("@/lib/use-schedule-exchange.server");
+
+/** An Owner asks another Owner for a week, or gives one away. Nothing changes until both agree and the Administrator records it. */
+export const askWeekExchange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      propertyId: string;
+      weekId: string;
+      otherWeekId?: string | null;
+      toPlace?: number | null;
+      note?: string | null;
+    }) => {
+      const note = optional(input?.note) ?? null;
+      if (note && note.length > 500) throw new Error("Keep the note under 500 characters");
+      return {
+        propertyId: required(input?.propertyId, "property"),
+        weekId: required(input?.weekId, "week"),
+        otherWeekId: optional(input?.otherWeekId) ?? null,
+        toPlace: input?.toPlace ? whole(input.toPlace, "Owner") : null,
+        note,
+      };
+    },
+  )
+  .handler(async ({ data, context }) =>
+    (await exchangeServer()).askExchange(await adminDb(), context.userId, data),
+  );
+
+export const answerWeekExchange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { id: string; answer: "agreed" | "declined" | "withdrawn" }) => {
+    if (!["agreed", "declined", "withdrawn"].includes(input?.answer))
+      throw new Error("Agree or decline");
+    return { id: required(input.id, "request"), answer: input.answer };
+  })
+  .handler(async ({ data, context }) =>
+    (await exchangeServer()).answerExchange(await adminDb(), context.userId, data),
+  );
+
+export const recordWeekExchange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      propertyId: string;
+      id?: string | null;
+      weekId?: string | null;
+      otherWeekId?: string | null;
+      to?: string | null;
+      confirmation?: string | null;
+    }) => ({
+      propertyId: required(input?.propertyId, "property"),
+      id: optional(input?.id) ?? null,
+      weekId: optional(input?.weekId) ?? null,
+      otherWeekId: optional(input?.otherWeekId) ?? null,
+      to: optional(input?.to) ?? null,
+      confirmation: optional(input?.confirmation) ?? null,
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    return (await exchangeServer()).recordExchange(await adminDb(), context.userId, data);
+  });
+
 export const getOwnerSchedule = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { propertyId: string }) => ({

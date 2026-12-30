@@ -73,23 +73,6 @@ export async function sendOwnerReminders(db: Db, now = new Date()): Promise<{ se
     }
   }
 
-  // Use Calendar turns ending within 12 hours: only the holder whose turn it is.
-  const { data: years } = await db.from("use_calendar_years").select("id, property_id, year, turn_holder_key, turn_seq").eq("status", "selection_open").gt("turn_deadline_at", at).lte("turn_deadline_at", within(12));
-  for (const y of (years ?? []) as Array<{ id: string; property_id: string; year: number; turn_holder_key: string | null; turn_seq: number }>) {
-    if (!y.turn_holder_key) continue;
-    const recipient = await holderRecipient(db, y.turn_holder_key);
-    if (!recipient) continue;
-    const r = await deliver(db as never, recipient, {
-      subject: "Your Use Calendar turn ends within 12 hours",
-      message: `Your turn to pick a ${y.year} Use Calendar week ends within 12 hours.`,
-      link: `/owner/properties/${y.property_id}/calendar`,
-      type: "calendar_turn",
-      propertyId: y.property_id,
-      dedupeKey: `calendar_deadline:${y.id}:${y.turn_seq}`,
-    });
-    if (!r.duplicate) sent += 1;
-  }
-
   // Rights of first refusal closing within 24 hours: the co-owners, not the seller.
   const { data: listings, error: listingsError } = await db.from("resale_listings").select("id, property_id, share_number, seller_user_id").eq("status", "rofr_open").gt("rofr_closes_at", at).lte("rofr_closes_at", within(24));
   if (!listingsError) {

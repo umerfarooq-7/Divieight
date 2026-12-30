@@ -4,7 +4,7 @@
  * hands after that date, in which case it is whoever held it just before the earliest later change. A change made ON the
  * record date counts as already made (the record date is the end of that day, UTC).
  */
-import { rankHolderRows, type HolderRow, type RankedHolder } from "@/lib/use-calendar.server";
+import { rankHolderRows, type HolderRow, type RankedHolder } from "@/lib/ranked-holders.server";
 
 type Db = { from: (t: string) => any };
 

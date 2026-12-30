@@ -2,13 +2,9 @@
  * The scheduled run of the Use Schedule (Exhibit C, C.7 and C.9): opens windows, reminds, closes, makes the draft, and keeps the Administrator informed.
  * It never publishes. Everything can run twice, or at the same moment: the database opens and drafts a year once, and each notice is claimed before it is sent.
  */
-import {
-  adminRecipients,
-  deliver,
-  type AuthorizationRecipient,
-} from "@/lib/authorization.notify.server";
 import { managerRun } from "@/lib/use-schedule-manager.server";
-import { sendOnce } from "@/lib/use-schedule-notices.server";
+import { finishTransfer, tellChanges } from "@/lib/use-schedule-exchange.server";
+import { homeOf, tellAdmins, tellOwners, type Home } from "@/lib/use-schedule-notices.server";
 import { buildUseYear } from "@/lib/use-schedule/dates";
 import { localDate, localMoment, momentText } from "@/lib/use-schedule/time-zones";
 import {
@@ -17,7 +13,6 @@ import {
   homeLabel,
   loadHome,
   loadPlaces,
-  loadSettings,
   loadYear,
   loadYears,
   makeDraft,
@@ -25,8 +20,6 @@ import {
   publishDeadline,
   read,
   windowProblems,
-  type HomeRow,
-  type SettingsRow,
   type UseScheduleDb,
   type YearRow,
 } from "@/lib/use-schedule.server";
@@ -38,111 +31,11 @@ export const REMINDER_DAYS = 3;
 /** A window that opens later than this after its time gets its 21 days from when it really opened. */
 const LATE_MS = HOUR_MS;
 
-interface Home {
-  id: string;
-  label: string;
-  row: HomeRow;
-  settings: SettingsRow;
-  zone: string;
-}
-
 export interface SweepResult {
   opened: number;
   drafted: number;
   notices: number;
   failed: string[];
-}
-
-// ---------------------------------------------------------------------------
-// Notices
-// ---------------------------------------------------------------------------
-
-const accepted = (r: { portal: boolean; emailed: boolean; duplicate?: boolean }) =>
-  r.portal || r.emailed || Boolean(r.duplicate);
-
-/** The login of an owner key; deliver() passes the notice on to the other person of a Buyer Account. */
-async function ownerRecipient(db: Db, ownerKey: string): Promise<AuthorizationRecipient | null> {
-  if (ownerKey.startsWith("seller:"))
-    return { authUserId: ownerKey.slice("seller:".length), email: null };
-  const account = await read<{ auth_user_id: string; email: string | null } | null>(
-    db.from("buyer_accounts").select("auth_user_id, email").eq("id", ownerKey).maybeSingle(),
-  );
-  return account ? { authUserId: account.auth_user_id, email: account.email } : null;
-}
-
-/** Buyers are not Owners until closing, so before it their link goes to the page of their group. */
-const ownerLink = (home: Home, ownerKey: string) =>
-  home.row.listing_status === "active" || ownerKey.startsWith("seller:")
-    ? `/owner/properties/${home.id}/calendar`
-    : `/buyer/pods/${home.id}#use-schedule`;
-
-async function tellOwners(
-  db: Db,
-  home: Home,
-  year: YearRow,
-  kind: string,
-  ownerKeys: string[],
-  subject: string,
-  message: string,
-  now: Date,
-): Promise<number> {
-  let sent = 0;
-  for (const owner of new Set(ownerKeys)) {
-    const key = `use_schedule:${kind}:${year.id}:${owner}`;
-    sent += await sendOnce(
-      db,
-      { propertyId: home.id, yearId: year.id, kind, recipient: owner, key },
-      now,
-      async () => {
-        const to = await ownerRecipient(db, owner);
-        if (!to) throw new Error("No login was found for this Owner.");
-        return accepted(
-          await deliver(db, to, {
-            subject,
-            message,
-            link: ownerLink(home, owner),
-            type: "use_schedule",
-            propertyId: home.id,
-            dedupeKey: key,
-          }),
-        );
-      },
-    );
-  }
-  return sent;
-}
-
-async function tellAdmins(
-  db: Db,
-  homeId: string,
-  yearId: string | null,
-  kind: string,
-  key: string,
-  subject: string,
-  message: string,
-  now: Date,
-): Promise<number> {
-  let sent = 0;
-  for (const admin of await adminRecipients(db)) {
-    const own = `use_schedule:${kind}:${key}:${admin.authUserId}`;
-    sent += await sendOnce(
-      db,
-      { propertyId: homeId, yearId, kind, recipient: `admin:${admin.authUserId}`, key: own },
-      now,
-      async () =>
-        accepted(
-          await deliver(db, admin, {
-            subject,
-            message,
-            link: `/admin/properties/${homeId}/calendar`,
-            type: "use_schedule_admin",
-            propertyId: homeId,
-            dedupeKey: own,
-          }),
-        ),
-    );
-  }
-  return sent;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +132,7 @@ async function duringWindow(
     out.notices += await tellOwners(
       db,
       home,
-      year,
+      year.id,
       "opened",
       places.map((p) => p.owner_key),
       "Rank your holidays",
@@ -268,7 +161,7 @@ async function duringWindow(
       out.notices += await tellOwners(
         db,
         home,
-        year,
+        year.id,
         "reminder",
         [owner],
         "Your holiday list is missing",
@@ -334,22 +227,14 @@ export async function tellPublished(
   year: YearRow,
   now = new Date(),
 ): Promise<number> {
-  const row = await loadHome(db, propertyId);
-  const settings = await loadSettings(db, propertyId);
-  if (!settings?.time_zone) return 0;
-  const home: Home = {
-    id: propertyId,
-    label: homeLabel(row),
-    row,
-    settings,
-    zone: settings.time_zone,
-  };
+  const home = await homeOf(db, propertyId);
+  if (!home) return 0;
   const places = await loadPlaces(db, propertyId);
   const name = `${year.start_date.slice(0, 4)}–${year.end_date.slice(0, 4)}`;
   return tellOwners(
     db,
     home,
-    year,
+    year.id,
     `published:${year.draft_version}`,
     places.map((p) => p.owner_key),
     "Your Use Schedule is ready",
@@ -361,15 +246,13 @@ export async function tellPublished(
 /** An open window was given more time. */
 export async function tellLongerWindow(db: Db, yearId: string, now = new Date()): Promise<number> {
   const year = await loadYear(db, yearId);
-  const settings = year && (await loadSettings(db, year.property_id));
-  if (!year || !settings?.time_zone) return 0;
-  const row = await loadHome(db, year.property_id);
-  const home: Home = { id: row.id, label: homeLabel(row), row, settings, zone: settings.time_zone };
-  const places = await loadPlaces(db, row.id);
+  const home = year && (await homeOf(db, year.property_id));
+  if (!year || !home) return 0;
+  const places = await loadPlaces(db, home.id);
   return tellOwners(
     db,
     home,
-    year,
+    year.id,
     `longer:${year.window_closes_at}`,
     places.map((p) => p.owner_key),
     "More time to rank your holidays",
@@ -381,22 +264,12 @@ export async function tellLongerWindow(db: Db, yearId: string, now = new Date())
 async function runHome(db: Db, propertyId: string, now: Date, out: SweepResult): Promise<void> {
   // A closing date that could not be applied when it came in is applied here.
   await closingDateChanged(db, propertyId);
-  const settings = await loadSettings(db, propertyId);
-  if (
-    !settings?.time_zone ||
-    !settings.spring_date ||
-    !settings.fall_date ||
-    !settings.closing_date
-  )
+  const home = await homeOf(db, propertyId);
+  if (!home?.settings.spring_date || !home.settings.fall_date || !home.settings.closing_date)
     return;
-  const row = await loadHome(db, propertyId);
-  const home: Home = {
-    id: propertyId,
-    label: homeLabel(row),
-    row,
-    settings,
-    zone: settings.time_zone,
-  };
+
+  // A sale whose place or weeks did not move at once.
+  await finishTransfer(db, propertyId, null);
 
   await openDue(db, home, await loadYears(db, propertyId), now, out);
   for (const year of await loadYears(db, propertyId))
@@ -410,6 +283,7 @@ async function runHome(db: Db, propertyId: string, now: Date, out: SweepResult):
   }
   const latest = await loadYears(db, propertyId);
   await addCredits(db, home, latest, now);
+  out.notices += await tellChanges(db, propertyId, now);
   out.notices += await managerRun(db, propertyId, latest, now);
 }
 

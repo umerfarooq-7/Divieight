@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { runSweep } from "@/lib/job-runner.server";
 
 /**
- * Hourly sweep: votes closing in 48h, capital calls due in 7 days, Use Calendar turns
- * ending in 12h and rights of first refusal closing in 24h. Each goes to an owner once.
+ * Hourly sweep: votes closing in 48h, capital calls due in 7 days,
+ * and rights of first refusal closing in 24h. Each goes to an owner once.
  *
  * Caller must present the shared secret; the endpoint is idempotent.
  */

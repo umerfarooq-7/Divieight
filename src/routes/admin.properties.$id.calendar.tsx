@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { CARD, FIELD, UseScheduleReview } from "@/components/admin/UseScheduleReview";
+import { UseScheduleExchanges } from "@/components/admin/UseScheduleExchanges";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format-date";
 import { getAdminCalendar } from "@/lib/use-calendar.functions";
@@ -13,6 +14,7 @@ import {
   getUseScheduleAdmin,
   getUseYearReview,
   publishUseYear,
+  recordWeekExchange,
   saveUseScheduleSettings,
   sendScheduleToManager,
   setUseWindow,
@@ -76,10 +78,13 @@ function AdminUseSchedule() {
             data={data}
             propertyId={id}
           />
+          <Exchanges data={data} propertyId={id} />
           <ManagerMail data={data} propertyId={id} />
           <Order data={data} />
           <History data={data} />
-          <EarlierCalendar propertyId={id} />
+          {data.years.some((y) => y.status === "published") ? null : (
+            <EarlierCalendar propertyId={id} />
+          )}
         </div>
       ) : null}
     </div>
@@ -474,6 +479,26 @@ function WindowForm({ data, propertyId }: { data: Page; propertyId: string }) {
         </ul>
       ) : null}
     </section>
+  );
+}
+
+function Exchanges({ data, propertyId }: { data: Page; propertyId: string }) {
+  const record = useServerFn(recordWeekExchange);
+  const { busy, change } = useChange(propertyId);
+  if (!data.exchanges) return null;
+  return (
+    <UseScheduleExchanges
+      data={data.exchanges}
+      busy={busy}
+      onRecord={(input) =>
+        change(async () => {
+          const r = await record({ data: { propertyId, ...input } });
+          return r.result === "already"
+            ? "This exchange was already recorded."
+            : "Recorded. The schedule has changed and the Owners were told.";
+        })
+      }
+    />
   );
 }
 

@@ -45,7 +45,7 @@ export interface Built {
 /** A schema dump of production (`supabase db dump --schema-only`), when one has been checked in: applied first, so the scripts after it find their base tables. */
 export const BASELINE = "schema-baseline.sql";
 
-const LAST = ["one-account-one-fee.sql", "identity-provider.sql", "performance-indexes.sql", "property-priority-rank.sql", "record-distributions.sql", "storage-hardening.sql", "use-schedule.sql", "use-schedule-credits.sql"];
+const LAST = ["one-account-one-fee.sql", "identity-provider.sql", "performance-indexes.sql", "property-priority-rank.sql", "record-distributions.sql", "storage-hardening.sql", "use-schedule.sql", "use-schedule-credits.sql", "use-schedule-exchanges.sql"];
 const sqlFiles = () => {
   const base = existsSync(BASELINE) ? [BASELINE] : [];
   const mig = [...base, ...readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort().map((f) => `supabase/migrations/${f}`)];

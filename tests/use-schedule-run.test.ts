@@ -42,7 +42,13 @@ describe("the job", () => {
       "'*/15 * * * *', replace(_command, '/api/public/use-calendar-sweep', '/api/public/use-schedule-sweep')",
     );
     expect(sql).not.toMatch(/x-sweep-secret|https:/);
-    expect(readFileSync("cron-sweeps.sql", "utf8")).toContain("'divieight-use-calendar-sweep'");
+    // The jobs file makes the new job itself now; the calendar job is not made any more, and the exchanges file ends the one that is there.
+    const jobs = readFileSync("cron-sweeps.sql", "utf8");
+    expect(jobs).toContain("'divieight-use-schedule-sweep'");
+    expect(jobs).not.toContain("use-calendar-sweep");
+    expect(readFileSync("use-schedule-exchanges.sql", "utf8")).toContain(
+      "WHERE jobname = 'divieight-use-calendar-sweep'",
+    );
     expect(readFileSync("src/routes/api.public.use-schedule-sweep.ts", "utf8")).toContain(
       'runSweep(request, "use-schedule-sweep"',
     );

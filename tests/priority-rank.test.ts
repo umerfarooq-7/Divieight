@@ -18,7 +18,7 @@ import { getMyCurrentRank, getMyInterest, indicateInterestFn } from "@/lib/prior
 import { createReservation, getMyPodDetails } from "@/lib/reservations.functions";
 import { consequences, compareRanks, ranksByBuyer, type RankRow } from "@/lib/priority-rank";
 import { endRanksAfterTerm } from "@/lib/priority-rank.server";
-import { rankHolderRows } from "@/lib/use-calendar.server";
+import { rankHolderRows } from "@/lib/ranked-holders.server";
 
 const db = () => harness.db;
 const A = "home-a";

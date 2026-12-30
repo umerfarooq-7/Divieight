@@ -119,6 +119,7 @@
   "use_calendar_years",
   "use_schedule_changes",
   "use_schedule_credits",
+  "use_schedule_exchanges",
   "use_schedule_notices",
   "use_schedule_places",
   "use_schedule_preferences",
@@ -1167,6 +1168,14 @@
    "check_": ""
   },
   {
+   "tablename": "use_schedule_exchanges",
+   "policyname": "The two Owners read their exchange",
+   "cmd": "SELECT",
+   "roles": "{authenticated}",
+   "using_": "(has_role(auth.uid(), 'admin'::app_role) OR is_own_holder_key(auth.uid(), from_owner_key) OR is_own_holder_key(auth.uid(), to_owner_key))",
+   "check_": ""
+  },
+  {
    "tablename": "use_schedule_preferences",
    "policyname": "Owners read their own list",
    "cmd": "SELECT",
@@ -1765,6 +1774,11 @@
   },
   {
    "table_name": "use_schedule_credits",
+   "grantee": "authenticated",
+   "privs": "SELECT"
+  },
+  {
+   "table_name": "use_schedule_exchanges",
    "grantee": "authenticated",
    "privs": "SELECT"
   },

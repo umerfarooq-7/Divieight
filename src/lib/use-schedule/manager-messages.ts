@@ -56,6 +56,23 @@ export function scheduleMessage(
   };
 }
 
+/** Weeks that changed hands. The dates stay as they were. */
+export function changedWeeksMessage(
+  home: { label: string; timeZone: string },
+  starts: string[],
+): ManagerMessage {
+  return {
+    subject: `Changed use at ${home.label}`,
+    text: [
+      `Someone else now uses ${home.label} in the weeks that begin on:`,
+      ...starts.map(day),
+      "",
+      "The dates and the housekeeping times stay the same.",
+      zone(home.timeZone),
+    ].join("\n"),
+  };
+}
+
 /** Sent when a scheduled use ends (Operating Agreement 9.b). */
 export function housekeepingMessage(
   home: { label: string; timeZone: string },

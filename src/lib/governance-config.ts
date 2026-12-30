@@ -15,8 +15,6 @@ export const GOVERNANCE_KEYS = [
   "rofrWindowHours",
   "rofrNextOfferHours",
   "openMarketExpiryDays",
-  "useCalendarTurnHours",
-  "guaranteedWeeksPerShare",
   "heldReminderDays",
   "gateListingOnSellerEligibility",
 ] as const;
@@ -41,10 +39,6 @@ export const GOVERNANCE_DEFAULTS: GovernanceConfig = {
   rofrNextOfferHours: 48,
   /** How long an open-market listing stays up before it expires. */
   openMarketExpiryDays: 180,
-  /** How long a Use Calendar turn lasts. */
-  useCalendarTurnHours: 48,
-  /** Weeks every share is guaranteed in the Use Calendar. */
-  guaranteedWeeksPerShare: 6,
   /** A member held this many days (and no reminder in this many days) raises one admin reminder. */
   heldReminderDays: 30,
   /** 1 = a seller whose eligibility result isn't 'eligible' can't publish a listing. 0 = informational only. */
@@ -76,10 +70,8 @@ export const GOVERNANCE_SETTINGS: GovernanceSetting[] = [
   { key: "rofrWindowHours", label: "Right of first refusal window", unit: "hours", help: "240 hours is 10 days. Applies to listings made after the change.", min: 1, max: 2160, integer: true },
   { key: "rofrNextOfferHours", label: "Next co-owner window after a cancelled sale", unit: "hours", help: "The fresh window given to the next co-owner who elected.", min: 1, max: 720, integer: true },
   { key: "openMarketExpiryDays", label: "Open-market listing expiry", unit: "days", help: "A listing on the open market expires after this many days. Applies to listings that reach the open market after the change.", min: 1, max: 730, integer: true },
-  { key: "useCalendarTurnHours", label: "Use Calendar turn length", unit: "hours", help: "The default for a new calendar year. An admin can still change one year.", min: 1, max: 720, integer: true },
   { key: "heldReminderDays", label: "Held account reminder", unit: "days", help: "A member held this long, with no reminder in this long, raises one reminder for the admins. It never reaches the buyer or the agent, and a held account is never warned, forfeited or charged.", min: 1, max: 365, integer: true },
   { key: "gateListingOnSellerEligibility", label: "Gate listings on seller eligibility", unit: "1 = on, 0 = off", help: "Off (0): the seller's eligibility declaration is informational. On (1): a seller whose result isn't eligible can't publish a listing, and a held seller sees the held message.", min: 0, max: 1, integer: true },
-  { key: "guaranteedWeeksPerShare", label: "Guaranteed weeks per share", unit: "weeks", help: "Eight shares at 6 weeks leaves 4 weeks to share by rotation. More than 6 does not fit in 52 weeks.", min: 1, max: 6, integer: true },
 ];
 
 const SETTING_BY_KEY = Object.fromEntries(GOVERNANCE_SETTINGS.map((s) => [s.key, s])) as Record<GovernanceKey, GovernanceSetting>;

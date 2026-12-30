@@ -19,6 +19,7 @@ beforeEach(() => {
 });
 
 vi.mock("@tanstack/react-start", () => {
+  const useServerFn = <T>(fn: T) => fn;
   const build = () => {
     let validator: (d: any) => any = (d) => d;
     const b: any = {
@@ -37,6 +38,7 @@ vi.mock("@tanstack/react-start", () => {
     return b;
   };
   return {
+    useServerFn,
     createServerFn: () => build(),
     createMiddleware: () => ({ server: () => ({}) }),
   };

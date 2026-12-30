@@ -190,7 +190,6 @@ import { Route as ApiPublicStandardRulesCheckRouteImport } from './routes/api.pu
 import { Route as ApiPublicStatementsSweepRouteImport } from './routes/api.public.statements-sweep'
 import { Route as ApiPublicSubstitutionSweepRouteImport } from './routes/api.public.substitution-sweep'
 import { Route as ApiPublicTaxFormSweepRouteImport } from './routes/api.public.tax-form-sweep'
-import { Route as ApiPublicUseCalendarSweepRouteImport } from './routes/api.public.use-calendar-sweep'
 import { Route as ApiPublicUseScheduleSweepRouteImport } from './routes/api.public.use-schedule-sweep'
 import { Route as ApiPublicYearEndPacketSweepRouteImport } from './routes/api.public.year-end-packet-sweep'
 import { Route as BrokerOnboardingBankingRouteImport } from './routes/broker.onboarding.banking'
@@ -1189,12 +1188,6 @@ const ApiPublicTaxFormSweepRoute = ApiPublicTaxFormSweepRouteImport.update({
   path: '/api/public/tax-form-sweep',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicUseCalendarSweepRoute =
-  ApiPublicUseCalendarSweepRouteImport.update({
-    id: '/api/public/use-calendar-sweep',
-    path: '/api/public/use-calendar-sweep',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiPublicUseScheduleSweepRoute =
   ApiPublicUseScheduleSweepRouteImport.update({
     id: '/api/public/use-schedule-sweep',
@@ -1716,7 +1709,6 @@ export interface FileRoutesByFullPath {
   '/api/public/statements-sweep': typeof ApiPublicStatementsSweepRoute
   '/api/public/substitution-sweep': typeof ApiPublicSubstitutionSweepRoute
   '/api/public/tax-form-sweep': typeof ApiPublicTaxFormSweepRoute
-  '/api/public/use-calendar-sweep': typeof ApiPublicUseCalendarSweepRoute
   '/api/public/use-schedule-sweep': typeof ApiPublicUseScheduleSweepRoute
   '/api/public/year-end-packet-sweep': typeof ApiPublicYearEndPacketSweepRoute
   '/broker/onboarding/banking': typeof BrokerOnboardingBankingRoute
@@ -1954,7 +1946,6 @@ export interface FileRoutesByTo {
   '/api/public/statements-sweep': typeof ApiPublicStatementsSweepRoute
   '/api/public/substitution-sweep': typeof ApiPublicSubstitutionSweepRoute
   '/api/public/tax-form-sweep': typeof ApiPublicTaxFormSweepRoute
-  '/api/public/use-calendar-sweep': typeof ApiPublicUseCalendarSweepRoute
   '/api/public/use-schedule-sweep': typeof ApiPublicUseScheduleSweepRoute
   '/api/public/year-end-packet-sweep': typeof ApiPublicYearEndPacketSweepRoute
   '/broker/onboarding/banking': typeof BrokerOnboardingBankingRoute
@@ -2200,7 +2191,6 @@ export interface FileRoutesById {
   '/api/public/statements-sweep': typeof ApiPublicStatementsSweepRoute
   '/api/public/substitution-sweep': typeof ApiPublicSubstitutionSweepRoute
   '/api/public/tax-form-sweep': typeof ApiPublicTaxFormSweepRoute
-  '/api/public/use-calendar-sweep': typeof ApiPublicUseCalendarSweepRoute
   '/api/public/use-schedule-sweep': typeof ApiPublicUseScheduleSweepRoute
   '/api/public/year-end-packet-sweep': typeof ApiPublicYearEndPacketSweepRoute
   '/broker/onboarding/banking': typeof BrokerOnboardingBankingRoute
@@ -2447,7 +2437,6 @@ export interface FileRouteTypes {
     | '/api/public/statements-sweep'
     | '/api/public/substitution-sweep'
     | '/api/public/tax-form-sweep'
-    | '/api/public/use-calendar-sweep'
     | '/api/public/use-schedule-sweep'
     | '/api/public/year-end-packet-sweep'
     | '/broker/onboarding/banking'
@@ -2685,7 +2674,6 @@ export interface FileRouteTypes {
     | '/api/public/statements-sweep'
     | '/api/public/substitution-sweep'
     | '/api/public/tax-form-sweep'
-    | '/api/public/use-calendar-sweep'
     | '/api/public/use-schedule-sweep'
     | '/api/public/year-end-packet-sweep'
     | '/broker/onboarding/banking'
@@ -2930,7 +2918,6 @@ export interface FileRouteTypes {
     | '/api/public/statements-sweep'
     | '/api/public/substitution-sweep'
     | '/api/public/tax-form-sweep'
-    | '/api/public/use-calendar-sweep'
     | '/api/public/use-schedule-sweep'
     | '/api/public/year-end-packet-sweep'
     | '/broker/onboarding/banking'
@@ -3097,7 +3084,6 @@ export interface RootRouteChildren {
   ApiPublicStatementsSweepRoute: typeof ApiPublicStatementsSweepRoute
   ApiPublicSubstitutionSweepRoute: typeof ApiPublicSubstitutionSweepRoute
   ApiPublicTaxFormSweepRoute: typeof ApiPublicTaxFormSweepRoute
-  ApiPublicUseCalendarSweepRoute: typeof ApiPublicUseCalendarSweepRoute
   ApiPublicUseScheduleSweepRoute: typeof ApiPublicUseScheduleSweepRoute
   ApiPublicYearEndPacketSweepRoute: typeof ApiPublicYearEndPacketSweepRoute
   BuyerCoBuyerJoinRoute: typeof BuyerCoBuyerJoinRoute
@@ -4408,13 +4394,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicTaxFormSweepRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/use-calendar-sweep': {
-      id: '/api/public/use-calendar-sweep'
-      path: '/api/public/use-calendar-sweep'
-      fullPath: '/api/public/use-calendar-sweep'
-      preLoaderRoute: typeof ApiPublicUseCalendarSweepRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/use-schedule-sweep': {
       id: '/api/public/use-schedule-sweep'
       path: '/api/public/use-schedule-sweep'
@@ -5229,7 +5208,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicStatementsSweepRoute: ApiPublicStatementsSweepRoute,
   ApiPublicSubstitutionSweepRoute: ApiPublicSubstitutionSweepRoute,
   ApiPublicTaxFormSweepRoute: ApiPublicTaxFormSweepRoute,
-  ApiPublicUseCalendarSweepRoute: ApiPublicUseCalendarSweepRoute,
   ApiPublicUseScheduleSweepRoute: ApiPublicUseScheduleSweepRoute,
   ApiPublicYearEndPacketSweepRoute: ApiPublicYearEndPacketSweepRoute,
   BuyerCoBuyerJoinRoute: BuyerCoBuyerJoinRoute,

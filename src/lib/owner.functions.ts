@@ -46,7 +46,7 @@ export interface OwnerPropertyDetail extends OwnerPropertySummary {
   /** The latest Retention Lock across this owner's shares. */
   retentionLockExpiresAt: string | null;
   capital: { contributed: number; distributions: number; net: number; contributions: Array<{ type: "capital_call" | "expense"; amount: number; at: string }> } | null;
-  /** This holder's next Use Calendar weeks. */
+  /** This holder's next weeks. */
   upcomingStays: Array<{ weekNumber: number; startDate: string; endDate: string }>;
 }
 

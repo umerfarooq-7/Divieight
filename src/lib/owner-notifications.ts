@@ -8,7 +8,6 @@ export const OWNER_NOTIFICATION_TYPES = {
   /** Expenses posted, voided, and their payments confirmed. Optional: the email can be switched off, the bell is always on. */
   expense_posted: { label: "Expenses", mandatory: false },
   maintenance_update: { label: "Maintenance updates", mandatory: false },
-  calendar_turn: { label: "Use Calendar turns", mandatory: false },
   /** Exhibit C, C.7(b): every Owner is told when a window opens, reminded, and told when the schedule is published. The email can't be switched off. */
   use_schedule: { label: "Use Schedule", mandatory: true },
   retention_exception_update: { label: "Retention Lock requests", mandatory: false },

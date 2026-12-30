@@ -21,7 +21,6 @@ import {
   withdrawResaleListing,
 } from "@/lib/resale.functions";
 import { settleRofr } from "@/lib/resale.server";
-import { adminCalendar, createCalendarYear, openSelection, ownerCalendar, transferUpcomingWeeks } from "@/lib/use-calendar.server";
 import { castVoteBallot, closeVoteAsAdmin, createVoteAsAdmin, getVoteForOwner, openVoteAsAdmin } from "@/lib/votes.functions";
 
 const as = (user: string) => (harness.userId = user);
@@ -384,69 +383,24 @@ describe("Section 754", () => {
   });
 });
 
-describe("the calendar", () => {
-  /** Open 2030 with quotas for the current holders and week 1 and 2 picked by B2. */
-  async function calendarWithB2Weeks() {
+describe("the Use Schedule after a sale", () => {
+  it("the seller is told that the later weeks go with the share, and only when a schedule is published", async () => {
     seed();
-    const year = await createCalendarYear(db() as never, USERS.admin, A, 2099, 48);
-    const rpc = db().rpc.bind(db());
-    (db() as any).rpc = async (fn: string, args: Record<string, unknown>) => (fn === "advance_use_calendar_turn" ? { data: true, error: null } : rpc(fn, args));
-    await openSelection(db() as never, USERS.admin, year.id);
-    for (const week_number of [1, 2])
-      Object.assign(db().table("use_calendar_weeks").find((w) => w.year === 2099 && w.week_number === week_number)!, { holder_key: IDS.b2 });
-    return year;
-  }
-
-  it("the old holder keeps their picked weeks after the sale, and is told", async () => {
-    const year = await calendarWithB2Weeks();
     await soldToB1();
     await complete();
-    const weeks = db().table("use_calendar_weeks").filter((w) => w.holder_key === IDS.b2);
-    expect(weeks.map((w) => w.week_number)).toEqual([1, 2]);
-    expect(db().notificationsFor(USERS.b2).some((n) => /keep the 2 Use Calendar weeks/.test(n.message))).toBe(true);
-    const admin = await adminCalendar(db() as never, A);
-    const y = admin.years.find((row) => row.id === year.id)!;
-    expect(y.weeks.find((w) => w.weekNumber === 1)!.holderName).toBe("Former holder");
-    expect(y.weekHolders).toEqual([{ holderKey: IDS.b2, name: "Former holder" }]);
+    const told = () => db().notificationsFor(USERS.b2).map((n) => n.message).filter((m) => /is complete/.test(m));
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).not.toMatch(/week/);
   });
 
-  it("the admin can transfer upcoming weeks, with the quota, logged; only to a current holder", async () => {
-    const year = await calendarWithB2Weeks();
+  it("with a published schedule; and the sale stands when moving the weeks fails", async () => {
+    seed();
+    db().seed("use_schedule_years", [{ id: "y1", property_id: A, status: "published" }]);
+    db().seed("use_schedule_places", [{ property_id: A, place_number: 1, share_number: 1, owner_key: IDS.b2, valid_to: null }]);
     await soldToB1();
     await complete();
-    const move = (toHolderKey: string, reason = "Part of the sale") => transferUpcomingWeeks(db() as never, { actorId: USERS.admin, yearId: year.id, fromHolderKey: IDS.b2, toHolderKey, reason });
-    await expect(move(IDS.b2)).rejects.toThrow("two different holders");
-    await expect(move(IDS.b3)).rejects.toThrow("isn't on this property's cap table");
-    const quotaBefore = db().table("use_calendar_years")[0]!.quotas[IDS.b1];
-    expect(await move(IDS.b1)).toEqual({ moved: 2 });
-    expect(db().table("use_calendar_weeks").filter((w) => w.holder_key === IDS.b1).map((w) => w.week_number)).toEqual([1, 2]);
-    expect(db().table("use_calendar_years")[0]!.quotas[IDS.b1]).toBe(quotaBefore + 2);
-    expect(db().audits("use_calendar.weeks_transferred")[0]!.metadata).toMatchObject({ weeks: [1, 2], reason: "Part of the sale" });
-    await expect(move(IDS.b1)).rejects.toThrow("no upcoming weeks");
-  });
-
-  it("the calendar page opens for the new holder; the sold-out holder takes no more turns", async () => {
-    const year = await calendarWithB2Weeks();
-    await soldToB1();
-    await complete();
-    const row = db().table("use_calendar_years").find((y) => y.id === year.id)!;
-    (db() as any).rpc = async (fn: string, args: Record<string, unknown>) => {
-      if (fn !== "advance_use_calendar_turn") return { data: null, error: null };
-      Object.assign(row, { turn_holder_key: args.p_next_holder_key, turn_seq: row.turn_seq + 1 });
-      return { data: true, error: null };
-    };
-    expect((await ownerCalendar(db() as never, USERS.b1, A, 2099)).allowed).toBe(true);
-    expect((await ownerCalendar(db() as never, USERS.b2, A, 2099)).allowed).toBe(false);
-    expect(Object.keys(row.quotas)).toContain(IDS.b2);
-    // The sold-out holder's turn passes at its deadline and never comes back to them.
-    Object.assign(row, { turn_holder_key: IDS.b2, turn_phase: "normal", turn_round: 1, turn_deadline_at: new Date(Date.now() - 1000).toISOString() });
-    await ownerCalendar(db() as never, USERS.b1, A, 2099);
-    expect(db().audits("use_calendar.turn_skipped")).toHaveLength(1);
-    expect(row.turn_holder_key).not.toBe(IDS.b2);
-
-    // Nor does it land on them from the holder before them in the order.
-    Object.assign(row, { turn_holder_key: IDS.b1, turn_phase: "normal", turn_round: 1, turn_deadline_at: new Date(Date.now() - 1000).toISOString() });
-    await ownerCalendar(db() as never, USERS.b1, A, 2099);
-    expect(row.turn_holder_key).toBe(`seller:${IDS.seller}`);
+    const [message] = db().notificationsFor(USERS.b2).map((n) => n.message).filter((m) => /is complete/.test(m));
+    expect(message).toMatch(/new Owner has its place in the Use Schedule and its later weeks\. A week that has already begun stays yours/);
+    expect(message).not.toMatch(/you already picked/);
   });
 });

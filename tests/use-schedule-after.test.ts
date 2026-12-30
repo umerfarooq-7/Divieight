@@ -218,6 +218,7 @@ describe.skipIf(!PGLITE_AVAILABLE)("after publishing", () => {
       home: null,
       years: [],
       credits: [],
+      exchanges: null,
     });
   });
 

@@ -25,7 +25,7 @@ import { signsInSeparately } from "@/lib/account-members";
 import { accountLogin, buyerAccountByLogin } from "@/lib/property-members.server";
 import { assertShareListable, shareLock } from "@/lib/retention.server";
 import { isIncompatibleIntent } from "@/lib/substitution";
-import { rankedHolders } from "@/lib/use-calendar.server";
+import { rankedHolders } from "@/lib/ranked-holders.server";
 import { consensusState, nameInitials, type ConsensusState, type MemberPosition } from "@/lib/votes";
 import { holderFor, holderRecipients } from "@/lib/votes.server";
 
@@ -802,17 +802,16 @@ export async function completeSale(db: Db, adminId: string, transactionId: strin
   const buyer = await userRecipient(db, sale.buyer_user_id);
   await tell(db, listing, [buyer], "Your share purchase is complete", `You now hold share #${listing.share_number}. A new 12-month Retention Lock applies to it.`);
 
-  // Already-picked weeks stay with the seller until the year ends unless the admin moves them.
-  const { data: weeks } = await db
-    .from("use_calendar_weeks")
-    .select("start_date")
-    .eq("property_id", listing.property_id)
-    .eq("holder_key", listing.seller_holder_key)
-    .gte("end_date", new Date().toISOString().slice(0, 10))
-    .order("start_date", { ascending: true });
-  const stays = ((weeks ?? []) as Array<{ start_date: string }>).map((w) => w.start_date);
-  const sellerMessage = `The sale of share #${listing.share_number} is complete.${stays.length ? ` You keep the ${stays.length} Use Calendar week${stays.length === 1 ? "" : "s"} you already picked, starting ${stays.join(", ")}.` : ""}`;
-  // A seller who sold every share can't open the owner area; their notice links to the read-only page for their weeks.
+  // Exhibit C.10(c): the place of the share and its weeks that have not begun go to the new Owner. The sale stands if this fails: the scheduled run finishes it.
+  const { finishTransfer } = await import("@/lib/use-schedule-exchange.server");
+  const { data: published } = await db.from("use_schedule_years").select("id").eq("property_id", listing.property_id).eq("status", "published").limit(1);
+  try {
+    await finishTransfer(db as never, listing.property_id, adminId);
+  } catch (e) {
+    console.error("[resale] moving the Use Schedule weeks failed:", (e as Error).message);
+  }
+  const sellerMessage = `The sale of share #${listing.share_number} is complete.${published?.length ? " The new Owner has its place in the Use Schedule and its later weeks. A week that has already begun stays yours until it ends." : ""}`;
+  // A seller who sold every share can't open the owner area; their notice links to the read-only page of the weeks they had.
   const stillHolds = await holderFor(db, listing.seller_user_id, listing.property_id);
   if (stillHolds) {
     await tell(db, listing, [await userRecipient(db, listing.seller_user_id)], "Your share sale is complete", sellerMessage);
@@ -936,18 +935,18 @@ export async function convertInterestToSale(db: Db, params: { adminId: string; l
 export const GOLDEN_TICKET_REQUIRED = "This buyer hasn't been issued a Golden Ticket yet. They must complete the normal onboarding first.";
 
 // ---------------------------------------------------------------------------
-// A seller who sold every share: read-only, and only their picked weeks
+// A seller who sold every share: read-only, and only the weeks they had
 // ---------------------------------------------------------------------------
 
 export interface FormerSellerWeeks {
   allowed: boolean;
   propertyLabel: string;
-  weeks: Array<{ year: number; weekNumber: number; startDate: string; endDate: string; isHoliday: boolean; upcoming: boolean }>;
+  weeks: Array<{ startDate: string; endDate: string; isHoliday: boolean; running: boolean }>;
 }
 
 /**
- * /owner/former/:propertyId. For someone who sold shares in this property and holds none now: the Use Calendar
- * weeks they already picked, and nothing else (no votes, no co-owners, no dashboard). A current holder, or someone
+ * /owner/former/:propertyId. For someone who sold shares in this property and holds none now: the weeks that began
+ * before the sale (later ones went to the new Owner), and nothing else (no votes, no co-owners, no dashboard). A current holder, or someone
  * who never sold here, gets nothing: the same answer as for a property that doesn't exist.
  */
 export async function formerSellerWeeks(db: Db, userId: string, propertyId: string): Promise<FormerSellerWeeks> {
@@ -956,25 +955,16 @@ export async function formerSellerWeeks(db: Db, userId: string, propertyId: stri
   const { data: sold } = await db.from("resale_listings").select("seller_holder_key").eq("property_id", propertyId).eq("seller_user_id", await accountLogin(db, userId)).eq("status", "sold");
   const keys = [...new Set(((sold ?? []) as Array<{ seller_holder_key: string }>).map((l) => l.seller_holder_key))];
   if (keys.length === 0) return none;
-  const { data: weeks } = await db
-    .from("use_calendar_weeks")
-    .select("year, week_number, start_date, end_date, is_holiday")
-    .eq("property_id", propertyId)
-    .in("holder_key", keys)
-    .order("start_date", { ascending: true });
+  const { data: earlier } = await db.from("use_calendar_weeks").select("start_date, end_date, is_holiday").eq("property_id", propertyId).in("holder_key", keys);
+  const { data: scheduled } = await db.from("use_schedule_weeks").select("start_date, end_date, kind").eq("property_id", propertyId).in("owner_key", keys);
+  type Row = { start_date: string; end_date: string; is_holiday?: boolean; kind?: string };
   const today = new Date().toISOString().slice(0, 10);
+  const weeks = ([...(earlier ?? []), ...(scheduled ?? [])] as Row[]).filter((w) => w.start_date <= today).sort((x, y) => x.start_date.localeCompare(y.start_date));
   const { propertyCard } = await import("@/lib/owner.functions");
   const { label } = await propertyCard(db, propertyId);
   return {
     allowed: true,
     propertyLabel: label,
-    weeks: ((weeks ?? []) as Array<{ year: number; week_number: number; start_date: string; end_date: string; is_holiday: boolean }>).map((w) => ({
-      year: w.year,
-      weekNumber: w.week_number,
-      startDate: w.start_date,
-      endDate: w.end_date,
-      isHoliday: w.is_holiday,
-      upcoming: w.end_date >= today,
-    })),
+    weeks: weeks.map((w) => ({ startDate: w.start_date, endDate: w.end_date, isHoliday: w.is_holiday ?? w.kind === "holiday", running: w.end_date >= today })),
   };
 }

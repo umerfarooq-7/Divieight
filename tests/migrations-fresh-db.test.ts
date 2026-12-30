@@ -61,6 +61,15 @@ describe.skipIf(!PGLITE_AVAILABLE)("migrations on an empty database", () => {
     });
   }
 
+  it("the earlier calendar is read only, for the server too, and the rule Owners read is the one of the Use Schedule", async () => {
+    const q = async (sql: string) => (await built.pg.query(sql)).rows[0]! as Record<string, unknown>;
+    for (const t of ["use_calendar_years", "use_calendar_weeks", "use_calendar_priority"])
+      expect(await q(`SELECT has_table_privilege('service_role', 'public.${t}', 'SELECT') AS r, has_table_privilege('service_role', 'public.${t}', 'INSERT, UPDATE, DELETE') AS w`)).toEqual({ r: true, w: false });
+    for (const f of ["select_use_calendar_week", "advance_use_calendar_turn"])
+      expect(await q(`SELECT bool_or(has_function_privilege('service_role', oid, 'EXECUTE')) AS x FROM pg_proc WHERE proname = '${f}'`)).toEqual({ x: false });
+    expect((await q("SELECT body FROM public.governance_rules WHERE section_key = 'use_calendar_rotation' AND property_id IS NULL")).body).toMatch(/^Each share has six weeks/);
+  });
+
   it("the scripts say which must be run first (each header names what it needs)", () => {
     const withHeader = built.applied.filter((f) => !f.startsWith("supabase/")).filter((f) => /^--.*(AFTER|after|Run)/m.test(readFileSync(f, "utf8").slice(0, 1500)));
     expect(withHeader.length).toBeGreaterThan(40);

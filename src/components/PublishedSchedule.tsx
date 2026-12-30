@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { WeekExchange } from "@/components/WeekExchange";
 import { formatDate } from "@/lib/format-date";
 import { getOwnerSchedule } from "@/lib/use-schedule.functions";
 import type { OwnerSchedule, OwnerWeek } from "@/lib/use-schedule-owner.server";
@@ -108,6 +109,8 @@ export function PublishedScheduleView({ data }: { data: OwnerSchedule }) {
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">You have no weeks in this year.</p>
       )}
+
+      {data.exchanges ? <WeekExchange data={data} exchanges={data.exchanges} /> : null}
 
       <div className="no-print mt-5">
         <Button

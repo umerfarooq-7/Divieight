@@ -25,6 +25,7 @@ import {
   type UseScheduleDb,
   type YearRow,
 } from "@/lib/use-schedule.server";
+import { adminExchanges } from "@/lib/use-schedule-exchange.server";
 import { managerMessages, sendManagerSchedule } from "@/lib/use-schedule-manager.server";
 import { tellLongerWindow, tellPublished } from "@/lib/use-schedule-run.server";
 
@@ -124,6 +125,8 @@ const ACTIONS: Record<string, string> = {
   draft_saved: "Draft saved",
   published: "Schedule published",
   weeks_changed: "Published weeks changed",
+  exchange_asked: "An Owner asked for an exchange",
+  exchange_answered: "An Owner answered a request",
   credits_added: "Credits added for a set-aside week",
   closing_date_changed: "Closing date changed",
   closing_date_failed: "The closing date could not be applied",
@@ -166,6 +169,7 @@ export async function adminPage(db: Db, propertyId: string, now = new Date()) {
     ...base,
     label: homeLabel(home),
     manager: await managerMessages(db, propertyId, await loadYears(db, propertyId)),
+    exchanges: await adminExchanges(db, propertyId, now),
     plannedDateFromTitle: Boolean(home.anticipated_closing_date),
     automatic,
     names: await ownerNames(

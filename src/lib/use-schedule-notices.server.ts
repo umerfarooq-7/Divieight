@@ -1,5 +1,18 @@
 /** Notices of the Use Schedule: each one is recorded in use_schedule_notices before it is sent, so it goes out once. */
-import { read, type UseScheduleDb } from "@/lib/use-schedule.server";
+import {
+  adminRecipients,
+  deliver,
+  type AuthorizationRecipient,
+} from "@/lib/authorization.notify.server";
+import {
+  homeLabel,
+  loadHome,
+  loadSettings,
+  read,
+  type HomeRow,
+  type SettingsRow,
+  type UseScheduleDb,
+} from "@/lib/use-schedule.server";
 
 type Db = UseScheduleDb;
 /** Another run is sending it: after this long it is taken to have stopped halfway. */
@@ -71,4 +84,110 @@ export async function sendOnce(
       .eq("dedupe_key", notice.key),
   );
   return sent ? 1 : 0;
+}
+
+export interface Home {
+  id: string;
+  label: string;
+  row: HomeRow;
+  settings: SettingsRow;
+  zone: string;
+}
+
+/** Null until the settings of the home have a time zone. */
+export async function homeOf(db: Db, propertyId: string): Promise<Home | null> {
+  const settings = await loadSettings(db, propertyId);
+  if (!settings?.time_zone) return null;
+  const row = await loadHome(db, propertyId);
+  return { id: propertyId, label: homeLabel(row), row, settings, zone: settings.time_zone };
+}
+
+const accepted = (r: { portal: boolean; emailed: boolean; duplicate?: boolean }) =>
+  r.portal || r.emailed || Boolean(r.duplicate);
+
+/** The login of an owner key; deliver() passes the notice on to the other person of a Buyer Account. */
+async function ownerRecipient(db: Db, ownerKey: string): Promise<AuthorizationRecipient | null> {
+  if (ownerKey.startsWith("seller:"))
+    return { authUserId: ownerKey.slice("seller:".length), email: null };
+  const account = await read<{ auth_user_id: string; email: string | null } | null>(
+    db.from("buyer_accounts").select("auth_user_id, email").eq("id", ownerKey).maybeSingle(),
+  );
+  return account ? { authUserId: account.auth_user_id, email: account.email } : null;
+}
+
+/** Buyers are not Owners until closing, so before it their link goes to the page of their group. */
+const ownerLink = (home: Home, ownerKey: string) =>
+  home.row.listing_status === "active" || ownerKey.startsWith("seller:")
+    ? `/owner/properties/${home.id}/calendar`
+    : `/buyer/pods/${home.id}#use-schedule`;
+
+export async function tellOwners(
+  db: Db,
+  home: Home,
+  yearId: string | null,
+  kind: string,
+  ownerKeys: string[],
+  subject: string,
+  message: string,
+  now: Date,
+  /** What makes the notice one of its kind: the use year, or the change it is about. */
+  about = yearId,
+): Promise<number> {
+  let sent = 0;
+  for (const owner of new Set(ownerKeys)) {
+    const key = `use_schedule:${kind}:${about}:${owner}`;
+    sent += await sendOnce(
+      db,
+      { propertyId: home.id, yearId, kind, recipient: owner, key },
+      now,
+      async () => {
+        const to = await ownerRecipient(db, owner);
+        if (!to) throw new Error("No login was found for this Owner.");
+        return accepted(
+          await deliver(db, to, {
+            subject,
+            message,
+            link: ownerLink(home, owner),
+            type: "use_schedule",
+            propertyId: home.id,
+            dedupeKey: key,
+          }),
+        );
+      },
+    );
+  }
+  return sent;
+}
+
+export async function tellAdmins(
+  db: Db,
+  homeId: string,
+  yearId: string | null,
+  kind: string,
+  key: string,
+  subject: string,
+  message: string,
+  now: Date,
+): Promise<number> {
+  let sent = 0;
+  for (const admin of await adminRecipients(db)) {
+    const own = `use_schedule:${kind}:${key}:${admin.authUserId}`;
+    sent += await sendOnce(
+      db,
+      { propertyId: homeId, yearId, kind, recipient: `admin:${admin.authUserId}`, key: own },
+      now,
+      async () =>
+        accepted(
+          await deliver(db, admin, {
+            subject,
+            message,
+            link: `/admin/properties/${homeId}/calendar`,
+            type: "use_schedule_admin",
+            propertyId: homeId,
+            dedupeKey: own,
+          }),
+        ),
+    );
+  }
+  return sent;
 }

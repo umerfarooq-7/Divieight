@@ -696,7 +696,7 @@ export async function mySelection(
   const access = await loadOwnerProperty(db as never, userId, propertyId);
   const names = new Map<string, string>();
   if (access.access === "active") {
-    const { rankedHolders } = await import("@/lib/use-calendar.server");
+    const { rankedHolders } = await import("@/lib/ranked-holders.server");
     for (const h of await rankedHolders(db as never, propertyId)) names.set(h.holderKey, h.name);
   }
   return {

@@ -5,6 +5,7 @@
 import { sendMail } from "@/lib/mailer.server";
 import { localMoment } from "@/lib/use-schedule/time-zones";
 import {
+  changedWeeksMessage,
   housekeepingMessage,
   scheduleMessage,
   type ManagerWeek,
@@ -114,6 +115,30 @@ export async function sendManagerSchedule(
   return row?.status === "sent" ? "already" : "failed";
 }
 
+/** Tells the manager, once, that weeks changed hands. */
+export async function sendManagerChange(
+  db: Db,
+  propertyId: string,
+  changeId: string,
+  starts: string[],
+  now: Date,
+): Promise<number> {
+  const manager = await managerOf(db, propertyId);
+  if (!manager) return 0;
+  return sendOnce(
+    db,
+    {
+      propertyId,
+      yearId: null,
+      kind: "manager_change",
+      recipient: `manager:${manager.email}`,
+      key: `use_schedule:manager_change:${changeId}:${manager.email.toLowerCase()}`,
+    },
+    now,
+    () => sendMail({ to: manager.email, ...changedWeeksMessage(manager.home, starts) }),
+  );
+}
+
 /** The part of the scheduled run: retries a schedule that did not go out, and sends the housekeeping alert when a scheduled use has just ended. */
 export async function managerRun(
   db: Db,
@@ -186,7 +211,7 @@ export async function managerMessages(db: Db, propertyId: string, years: YearRow
         .from("use_schedule_notices")
         .select("id, year_id, kind, recipient, status, detail, sent_at, created_at")
         .eq("property_id", propertyId)
-        .in("kind", ["manager_schedule", "manager_housekeeping"])
+        .in("kind", ["manager_schedule", "manager_housekeeping", "manager_change"])
         .order("created_at", { ascending: false })
         .limit(60),
     )) ?? [];
@@ -207,7 +232,12 @@ export async function managerMessages(db: Db, propertyId: string, years: YearRow
   return {
     list: rows.map((r) => ({
       id: r.id,
-      what: r.kind === "manager_schedule" ? "Schedule" : "Housekeeping alert",
+      what:
+        r.kind === "manager_schedule"
+          ? "Schedule"
+          : r.kind === "manager_change"
+            ? "Changed weeks"
+            : "Housekeeping alert",
       to: r.recipient.replace("manager:", ""),
       status: r.status,
       detail: r.detail,

@@ -161,7 +161,7 @@ function overrideFail(error: { message?: string }): never {
 
 export async function allocationOverrides(db: Db, p: { userId: string; propertyId: string }): Promise<OverridesView> {
   await requireManager(db, p.userId);
-  const { rankedHolders } = await import("@/lib/use-calendar.server");
+  const { rankedHolders } = await import("@/lib/ranked-holders.server");
   const ranked = await rankedHolders(db as never, p.propertyId);
   const ids = ranked.filter((h) => !h.isRetainedSeller).map((h) => h.holderKey);
   const { data: buyers } = ids.length ? await db.from("buyer_accounts").select("id, email").in("id", ids) : { data: [] };

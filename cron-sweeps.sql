@@ -34,7 +34,7 @@ BEGIN
       ('divieight-hla-sweep',                'hla-sweep',                 '40 13 * * *',  'secret'),
       ('divieight-nar-cert-sweep',           'nar-cert-sweep',            '50 13 * * *',  'secret'),
       ('divieight-insurance-sweep',          'insurance-sweep',           '0 12 * * *',   'secret'),
-      ('divieight-use-calendar-sweep',       'use-calendar-sweep',        '15 * * * *',   'secret'),
+      ('divieight-use-schedule-sweep',       'use-schedule-sweep',        '*/15 * * * *', 'secret'),
       ('divieight-retention-sweep',          'retention-sweep',           '25 * * * *',   'secret'),
       ('divieight-resale-sweep',             'resale-sweep',              '35 * * * *',   'secret'),
       ('divieight-bank-feed-sweep',          'bank-feed-sweep',           '0 11 * * *',   'secret'),

@@ -111,24 +111,6 @@ describe("every type carries its property and goes once", () => {
     expect(ofType(USERS.b1, "capital_call_alert")[0]).toMatchObject({ property_id: A });
   });
 
-  it("a Use Calendar turn ending in 12h: the holder whose turn it is, once per turn", async () => {
-    seed();
-    db().seed("use_calendar_years", [{ id: "y1", property_id: A, year: 2027, status: "selection_open", turn_holder_key: IDS.b1, turn_seq: 3, turn_deadline_at: inHours(11) }]);
-    await sendOwnerReminders(db() as never);
-    await sendOwnerReminders(db() as never);
-    expect(ofType(USERS.b1, "calendar_turn")).toHaveLength(1);
-    expect(ofType(USERS.b1, "calendar_turn")[0]).toMatchObject({ property_id: A });
-    expect(ofType(USERS.b2, "calendar_turn")).toEqual([]);
-    const y = db().table("use_calendar_years")[0]!;
-    y.turn_seq = 4;
-    await sendOwnerReminders(db() as never);
-    expect(ofType(USERS.b1, "calendar_turn")).toHaveLength(2);
-    y.turn_deadline_at = inHours(13);
-    y.turn_seq = 5;
-    await sendOwnerReminders(db() as never);
-    expect(ofType(USERS.b1, "calendar_turn")).toHaveLength(2);
-  });
-
   it("a right of first refusal closing in 24h: co-owners, not the seller", async () => {
     seed();
     db().seed("resale_listings", [
@@ -285,7 +267,7 @@ describe("preferences", () => {
     as(USERS.b1);
     const { preferences } = await getOwnerNotificationPreferences();
     expect(preferences.map((p) => p.type).sort()).toEqual(Object.keys(OWNER_NOTIFICATION_TYPES).sort());
-    expect(preferences).toHaveLength(12);
+    expect(preferences).toHaveLength(11);
     expect(preferences.find((p) => p.type === "expense_posted")).toMatchObject({ mandatory: false, emailEnabled: true });
   });
 

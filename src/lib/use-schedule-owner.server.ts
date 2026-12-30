@@ -1,5 +1,6 @@
 /** The published Use Schedule as an Owner sees it (C.9): every week and who has it. In year 1 also the buyers of the home, before closing. No Digital Key is asked for. */
 import { loadWeeks, ownerNames } from "@/lib/use-schedule-admin.server";
+import { myExchanges, type MyExchange } from "@/lib/use-schedule-exchange.server";
 import type { Week } from "@/lib/use-schedule/check";
 import {
   homeLabel,
@@ -14,7 +15,7 @@ import {
 
 type Db = UseScheduleDb;
 
-export interface OwnerWeek extends Omit<Week, "owner" | "id" | "place"> {
+export interface OwnerWeek extends Omit<Week, "owner" | "place"> {
   owner: string | null;
   mine: boolean;
 }
@@ -25,6 +26,8 @@ export interface OwnerSchedule {
   years: Array<{ number: number; startDate: string; endDate: string; weeks: OwnerWeek[] }>;
   /** Credits for set-aside weeks (Operating Agreement 5.a.4), the newest first. */
   credits: Array<{ weekStart: string; amountCents: number; creditedOn: string }>;
+  /** Null when exchanges are not available. */
+  exchanges: { owners: Array<{ place: number; name: string }>; list: MyExchange[] } | null;
 }
 
 export async function ownerSchedule(
@@ -34,13 +37,13 @@ export async function ownerSchedule(
 ): Promise<OwnerSchedule> {
   const keys = await ownerKeys(db, userId);
   if (!(await holdsShare(db, propertyId, keys)))
-    return { allowed: false, home: null, years: [], credits: [] };
+    return { allowed: false, home: null, years: [], credits: [], exchanges: null };
   const settings = await loadSettings(db, propertyId);
   const published = (await loadYears(db, propertyId))
     .filter((y) => y.status === "published")
     .reverse();
   if (!settings?.time_zone || !published.length)
-    return { allowed: true, home: null, years: [], credits: [] };
+    return { allowed: true, home: null, years: [], credits: [], exchanges: null };
   const weeks = await Promise.all(published.map((y) => loadWeeks(db, y.id)));
   const names = await ownerNames(
     db,
@@ -57,13 +60,14 @@ export async function ownerSchedule(
       number: y.year_number,
       startDate: y.start_date,
       endDate: y.end_date,
-      weeks: weeks[i]!.map(({ id: _id, place: _place, owner, ...w }) => ({
+      weeks: weeks[i]!.map(({ place: _place, owner, ...w }) => ({
         ...w,
         owner: owner ? names[owner]! : null,
         mine: owner !== null && keys.includes(owner),
       })),
     })),
     credits: await myCredits(db, propertyId, keys),
+    exchanges: await myExchanges(db, propertyId, keys),
   };
 }
 

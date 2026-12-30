@@ -31,7 +31,6 @@ import { tallyVote } from "@/lib/votes";
 import { draftOperatingAgreement, finalOperatingAgreement } from "@/lib/entity-genesis";
 import { OA_DRAFT_CLAUSES, OA_DRAFT_MARKER, oaDraftClause, oaTermsFrom } from "@/constants/oaDraftClauses";
 import { RESALE_FLAT_FEE } from "@/lib/resale";
-import { computeQuotas, nextTurn, holidayTurnsPerRoundSet, GUARANTEED_WEEKS_PER_SHARE, DEFAULT_TURN_HOURS, type TurnContext, type Turn } from "@/lib/use-calendar";
 import { cancelResaleSale, completeResaleSale, confirmResaleOffer, convertResaleInterest, createResaleListing, declineResaleOffer, exerciseResaleRofr, expressResaleInterest, getFormerSellerWeeks, getOwnerResale, listResaleForAdmin, recordResalePosition } from "@/lib/resale.functions";
 import { expireOpenMarketListings, settleOffers, settleRofr } from "@/lib/resale.server";
 
@@ -60,8 +59,6 @@ describe("1. the governance config", () => {
       rofrWindowHours: 240,
       rofrNextOfferHours: 48,
       openMarketExpiryDays: 180,
-      useCalendarTurnHours: 48,
-      guaranteedWeeksPerShare: 6,
       heldReminderDays: 30,
       gateListingOnSellerEligibility: 0,
     });
@@ -92,7 +89,6 @@ describe("1. the governance config", () => {
     expect(resolveConfig({ majorVotePercent: 80 }).majorVotePercent).toBe(80);
     expect(resolveConfig({ majorVotePercent: "80" }).majorVotePercent).toBe(80);
     for (const bad of [0, -5, 101, 12.5, Number.NaN, "x", null, undefined]) expect(resolveConfig({ majorVotePercent: bad }).majorVotePercent).toBe(75);
-    expect(resolveConfig({ guaranteedWeeksPerShare: 7 }).guaranteedWeeksPerShare).toBe(6);
     expect(resolveConfig(null)).toEqual(GOVERNANCE_DEFAULTS);
   });
 
@@ -108,8 +104,6 @@ describe("1. the governance config", () => {
   it("the defaults the other modules export are the config's, not a second copy", () => {
     expect(RESALE_ROFR_HOURS).toBe(GOVERNANCE_DEFAULTS.rofrWindowHours);
     expect(RETENTION_VOTE_DAYS).toBe(GOVERNANCE_DEFAULTS.retentionReleaseVoteDays);
-    expect(GUARANTEED_WEEKS_PER_SHARE).toBe(GOVERNANCE_DEFAULTS.guaranteedWeeksPerShare);
-    expect(DEFAULT_TURN_HOURS).toBe(GOVERNANCE_DEFAULTS.useCalendarTurnHours);
   });
 
   it("no governance number is written anywhere else in the source", () => {
@@ -123,7 +117,6 @@ describe("1. the governance config", () => {
       ["240-hour window", /\b240\s*\*\s*3_?600_?000|RESALE_ROFR_HOURS\s*\*|interval '240 hours'/],
       ["14-day release vote", /RETENTION_VOTE_DAYS\s*\*\s*86_?400/],
       ["180-day expiry", /\b180\s*\*\s*86_?400/],
-      ["6 guaranteed weeks", /shares\s*\*\s*6\b|TOTAL_SHARES\s*\*\s*6\b/],
     ];
     for (const f of sources) {
       const text = readFileSync(f, "utf8").replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -131,7 +124,7 @@ describe("1. the governance config", () => {
     }
   });
 
-  it("the readers use the config: votes, capital calls, retention, resale and the calendar", () => {
+  it("the readers use the config: votes, capital calls, retention and resale", () => {
     const read = (f: string) => readFileSync(f, "utf8");
     expect(read("src/lib/votes.ts")).toMatch(/requiredSharesFor/);
     expect(read("src/lib/votes.server.ts")).toMatch(/loadGovernanceConfig/);
@@ -140,8 +133,6 @@ describe("1. the governance config", () => {
     expect(read("src/lib/resale.server.ts")).toMatch(/rofrWindowHours/);
     expect(read("src/lib/resale.server.ts")).toMatch(/openMarketExpiryDays/);
     expect(read("src/lib/resale.server.ts")).toMatch(/rofrNextOfferHours/);
-    expect(read("src/lib/use-calendar.server.ts")).toMatch(/useCalendarTurnHours/);
-    expect(read("src/lib/use-calendar.server.ts")).toMatch(/guaranteedWeeksPerShare/);
   });
 });
 
@@ -334,9 +325,32 @@ describe("2. the Operating Agreement template", () => {
     expect(oaDraftClause("retention_exceptions").render(changed)).toContain("30 days");
   });
 
+  /** The Use Schedule of Exhibit C took the place of the Use Calendar: 3.2 and Article V as they were before it. */
+  const withOldCalendar = (text: string) =>
+    text.replace("3.2 The Manager administers the Use Schedule,", "3.2 The Manager administers the Use Calendar,").replace(
+      /ARTICLE V — USE SCHEDULE[\s\S]*?\n\n(?=ARTICLE VI)/,
+      `ARTICLE V — USE CALENDAR
+5.1 Occupancy is allocated among the eight units through the divieight Use
+    Calendar, administered by the Manager on an equal-entitlement basis.
+5.2 Peak, holiday and high-demand periods rotate so that no unit obtains a
+    persistent advantage across successive years.
+5.3 Unused allocations do not accrue beyond the limits published in the Use
+    Calendar rules, and exchanges between members are recorded by the Manager.
+
+`,
+    );
+
+  it("the Use Schedule is the one of Exhibit C", () => {
+    for (const text of [draft(), final()]) {
+      expect(text).toContain("one holiday week and five other");
+      expect(text).toContain("its new holder\n    takes its place in the order and its remaining weeks");
+      expect(text).not.toMatch(/Use\s+Calendar/);
+    }
+  });
+
   it("nothing else changed: take the two clauses out and the draft and the final text are byte-for-byte what they were", () => {
-    expect(sha(withoutClauses(draft()))).toBe(BEFORE_DRAFT);
-    expect(sha(withoutClauses(final()))).toBe(BEFORE_FINAL);
+    expect(sha(withOldCalendar(withoutClauses(draft())))).toBe(BEFORE_DRAFT);
+    expect(sha(withOldCalendar(withoutClauses(final())))).toBe(BEFORE_FINAL);
   });
 
   it("the final agreement carries the clauses too, and its signature lines are unchanged", () => {
@@ -362,109 +376,6 @@ describe("2. the Operating Agreement template", () => {
     expect(page).toContain("OA_DRAFT_CLAUSES");
     expect(page).toContain("OA_DRAFT_CLAUSES_NOTE");
     expect(readFileSync("src/constants/oaDraftClauses.ts", "utf8")).toContain("src/constants/oaDraftClauses.ts");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 3. Holiday turns are proportional to shares
-// ---------------------------------------------------------------------------
-
-describe("3. holiday turns follow shares", () => {
-  const quotas = { a: 40, b: 40, c: 40 };
-  const ctx = (shares: Record<string, number> | undefined, rotationOffset = 0, holiday = 100, normal = 100): TurnContext => ({
-    order: ["a", "b", "c"],
-    rotationOffset,
-    quotas,
-    picks: {},
-    openHolidayWeeks: holiday,
-    openNormalWeeks: normal,
-    shares,
-  });
-  /** Plays holiday turns until `turns` picks have been made; returns who took each. */
-  function play(context: TurnContext, turns: number) {
-    const picks: Record<string, number> = { ...context.picks };
-    let open = context.openHolidayWeeks;
-    let current: Turn | null = null;
-    const out: string[] = [];
-    for (let i = 0; i < turns; i += 1) {
-      const next = nextTurn({ ...context, picks, openHolidayWeeks: open }, current);
-      if (!next || next.phase !== "holiday") break;
-      out.push(next.holderKey);
-      picks[next.holderKey] = (picks[next.holderKey] ?? 0) + 1;
-      open -= 1;
-      current = next;
-    }
-    return out;
-  }
-  const count = (list: string[]) => list.reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {});
-
-  it("a 1-share holder gets 1 holiday turn per round-set", () => {
-    expect(holidayTurnsPerRoundSet(1)).toBe(1);
-    const turns = play(ctx({ a: 1, b: 1, c: 1 }), 3);
-    expect(count(turns)).toEqual({ a: 1, b: 1, c: 1 });
-  });
-
-  it("a 2-share holder gets 2 holiday turns per round-set", () => {
-    expect(holidayTurnsPerRoundSet(2)).toBe(2);
-    const turns = play(ctx({ a: 1, b: 2, c: 1 }), 4);
-    expect(count(turns)).toEqual({ a: 1, b: 2, c: 1 });
-  });
-
-  it("a 3-share holder gets 3 holiday turns per round-set", () => {
-    expect(holidayTurnsPerRoundSet(3)).toBe(3);
-    const turns = play(ctx({ a: 1, b: 2, c: 3 }), 6);
-    expect(count(turns)).toEqual({ a: 1, b: 2, c: 3 });
-  });
-
-  it("the rotated order is kept within each round, and the round-set repeats", () => {
-    const turns = play(ctx({ a: 1, b: 2, c: 3 }), 12);
-    expect(turns.slice(0, 6)).toEqual(["a", "b", "c", "b", "c", "c"]);
-    expect(count(turns)).toEqual({ a: 2, b: 4, c: 6 });
-    expect(turns.slice(6)).toEqual(turns.slice(0, 6));
-  });
-
-  it("rotation order still advances each year: the next year starts one holder along", () => {
-    expect(play(ctx({ a: 1, b: 2, c: 3 }, 0), 1)).toEqual(["a"]);
-    expect(play(ctx({ a: 1, b: 2, c: 3 }, 1), 1)).toEqual(["b"]);
-    expect(play(ctx({ a: 1, b: 2, c: 3 }, 2), 1)).toEqual(["c"]);
-    const second = play(ctx({ a: 1, b: 2, c: 3 }, 1), 6);
-    expect(second).toEqual(["b", "c", "a", "b", "c", "c"]);
-    expect(count(second)).toEqual({ a: 1, b: 2, c: 3 });
-  });
-
-  it("holiday turns stop when the holiday weeks run out, and a holder whose quota is full is passed over", () => {
-    expect(play(ctx({ a: 1, b: 2, c: 3 }, 0, 4), 10)).toHaveLength(4);
-    const full = { ...ctx({ a: 1, b: 2, c: 3 }), quotas: { a: 40, b: 40, c: 0 } };
-    expect(play(full, 6).includes("c")).toBe(false);
-  });
-
-  it("normal weeks are unchanged: one turn each per round, whatever the shares", () => {
-    const normalOnly = ctx({ a: 1, b: 2, c: 3 }, 0, 0, 100);
-    const t1 = nextTurn(normalOnly, null)!;
-    expect(t1).toEqual({ holderKey: "a", phase: "normal", round: 1 });
-    const t2 = nextTurn({ ...normalOnly, picks: { a: 1 } }, t1)!;
-    const t3 = nextTurn({ ...normalOnly, picks: { a: 1, b: 1 } }, t2)!;
-    expect([t2.holderKey, t3.holderKey]).toEqual(["b", "c"]);
-    const t4 = nextTurn({ ...normalOnly, picks: { a: 1, b: 1, c: 1 } }, t3)!;
-    expect(t4).toEqual({ holderKey: "a", phase: "normal", round: 2 });
-  });
-
-  it("without share counts the old one-turn-each behaviour is exactly what it was", () => {
-    const turns = play(ctx(undefined), 6);
-    expect(turns).toEqual(["a", "b", "c", "a", "b", "c"]);
-  });
-
-  it("the quota util takes the guaranteed weeks from the setting", () => {
-    const holders = [{ holderKey: "a", shares: 1 }, { holderKey: "b", shares: 2 }];
-    expect(computeQuotas(holders, 0)).toEqual(computeQuotas(holders, 0, 6));
-    const five = computeQuotas(holders, 0, 5);
-    expect(five.a).toBeGreaterThanOrEqual(5);
-    expect(five.b).toBeGreaterThanOrEqual(10);
-    expect(five.b! - five.a!).toBeGreaterThanOrEqual(4);
-  });
-
-  it("holiday turns of the earlier calendar follow shares", () => {
-    expect(readFileSync("src/lib/use-calendar.server.ts", "utf8")).toMatch(/shares\[key\]/);
   });
 });
 
@@ -887,7 +798,7 @@ describe("5. a cancelled ROFR sale goes to the next co-owner who elected", () =>
   });
 });
 
-describe("6. a seller who sold every share has a read-only page for the weeks they picked", () => {
+describe("6. a seller who sold every share has a read-only page of the weeks they had", () => {
   beforeEach(seedResale);
 
   async function sellerSellsEverything() {
@@ -898,35 +809,25 @@ describe("6. a seller who sold every share has a read-only page for the weeks th
     await completeResaleSale({ data: { transactionId: sales()[0]!.id } });
     return id;
   }
-  const week = (n: number, holder: string | null, start: string, end: string, holiday = false) => ({ property_id: A, year: 2027, week_number: n, start_date: start, end_date: end, is_holiday: holiday, holder_key: holder });
+  const day = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
-  it("shows only the weeks the seller already picked", async () => {
-    db().seed("use_calendar_weeks", [
-      week(10, `seller:${IDS.seller}`, "2027-03-06", "2027-03-12"),
-      week(51, `seller:${IDS.seller}`, "2027-12-18", "2027-12-24", true),
-      week(11, IDS.b1, "2027-03-13", "2027-03-19"),
-      week(12, null, "2027-03-20", "2027-03-26"),
-    ]);
+  it("shows only the weeks that began before the sale: past, or running now", async () => {
+    const old = (n: number, holder: string, start: string, end: string) => ({ property_id: A, year: 2026, week_number: n, start_date: start, end_date: end, is_holiday: n === 51, holder_key: holder });
+    const scheduled = (n: number, owner: string, start: string, end: string) => ({ property_id: A, week_number: n, start_date: start, end_date: end, kind: "open", owner_key: owner });
+    const me = `seller:${IDS.seller}`;
+    db().seed("use_calendar_weeks", [old(51, me, day(-60), day(-54)), old(52, IDS.b1, day(-53), day(-47))]);
+    db().seed("use_schedule_weeks", [scheduled(1, me, day(-3), day(4)), scheduled(2, IDS.b1, day(-10), day(-3)), scheduled(3, me, day(18), day(25))]);
     await sellerSellsEverything();
     as(IDS.seller);
     const page = await getFormerSellerWeeks({ data: { propertyId: A } });
     expect(page.allowed).toBe(true);
-    expect(page.weeks.map((w) => w.weekNumber)).toEqual([10, 51]);
-    expect(page.weeks.find((w) => w.weekNumber === 51)!.isHoliday).toBe(true);
+    expect(page.weeks).toEqual([
+      { startDate: day(-60), endDate: day(-54), isHoliday: true, running: false },
+      { startDate: day(-3), endDate: day(4), isHoliday: false, running: true },
+    ]);
     // Nothing else is in the response: no other holder, no votes, no co-owners.
-    const text = JSON.stringify(page);
-    expect(text).not.toMatch(/b1|Alice|Carol|vote|co-owner|capital/i);
+    expect(JSON.stringify(page)).not.toMatch(/b1|Alice|Carol|vote|co-owner|capital/i);
     expect(Object.keys(page).sort()).toEqual(["allowed", "propertyLabel", "weeks"]);
-  });
-
-  it("marks upcoming and past weeks", async () => {
-    const future = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-    const pastDay = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-    db().seed("use_calendar_weeks", [week(10, `seller:${IDS.seller}`, pastDay, pastDay), week(11, `seller:${IDS.seller}`, future, future)]);
-    await sellerSellsEverything();
-    as(IDS.seller);
-    const page = await getFormerSellerWeeks({ data: { propertyId: A } });
-    expect(page.weeks.map((w) => [w.weekNumber, w.upcoming])).toEqual([[10, false], [11, true]]);
   });
 
   it("the seller's 'sale complete' notification links to the page", async () => {

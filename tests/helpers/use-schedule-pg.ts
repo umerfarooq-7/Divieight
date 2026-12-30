@@ -13,6 +13,7 @@ export const HOME = U(1000);
 export const OTHER_HOME = U(1001);
 export const USE_SCHEDULE_SQL = readFileSync("use-schedule.sql", "utf8");
 export const USE_SCHEDULE_CREDITS_SQL = readFileSync("use-schedule-credits.sql", "utf8");
+export const USE_SCHEDULE_EXCHANGES_SQL = readFileSync("use-schedule-exchanges.sql", "utf8");
 
 /** Accounts 1 to 8 hold shares 1 to 8 of HOME. Account 9 holds a share of OTHER_HOME. */
 export async function useScheduleDb(): Promise<Db> {
@@ -51,6 +52,7 @@ export async function useScheduleDb(): Promise<Db> {
     `CREATE FUNCTION public.build_statement_snapshot(_property uuid, _member uuid, _period text) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('books', _period) $$`,
   );
   await pg.exec(USE_SCHEDULE_CREDITS_SQL);
+  await pg.exec(USE_SCHEDULE_EXCHANGES_SQL);
   await resetUseScheduleDb(pg);
   return pg;
 }

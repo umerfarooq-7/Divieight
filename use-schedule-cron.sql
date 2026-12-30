@@ -8,6 +8,8 @@ DO $$
 DECLARE _command text;
 BEGIN
   SELECT command INTO _command FROM cron.job WHERE jobname = 'divieight-use-calendar-sweep';
+  -- cron-sweeps.sql makes the Use Schedule job itself now, and use-schedule-exchanges.sql ends the calendar job.
+  IF _command IS NULL AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'divieight-use-schedule-sweep') THEN RETURN; END IF;
   IF _command IS NULL OR position('/api/public/use-calendar-sweep' IN _command) = 0 THEN
     RAISE EXCEPTION 'The scheduled jobs are not set up yet. Run cron-sweeps.sql first, then this file.';
   END IF;
