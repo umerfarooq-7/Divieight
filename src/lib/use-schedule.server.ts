@@ -5,7 +5,13 @@
 import { deliver, adminRecipients } from "@/lib/authorization.notify.server";
 import { compareRanks, type RankRow } from "@/lib/priority-rank";
 import { sellerAcceptanceAuthorized } from "@/lib/title-escrow.server";
-import { allocate, orderForYear, PLACES } from "@/lib/use-schedule/allocate";
+import {
+  allocate,
+  orderForYear,
+  PLACES,
+  type Decision,
+  type Reason,
+} from "@/lib/use-schedule/allocate";
 import {
   buildUseYear,
   HOLIDAY_NAMES,
@@ -57,7 +63,10 @@ export interface YearRow {
   window_opened_at: string | null;
   reminder_sent_at: string | null;
   selection_order: number[] | null;
-  review_reasons: Array<{ message: string }>;
+  review_reasons: Reason[];
+  allocation_log: Decision[];
+  published_by: string | null;
+  published_with_problem_reason: string | null;
   draft_version: number;
   published_at: string | null;
 }
@@ -95,7 +104,7 @@ export const loadYears = async (db: Db, propertyId: string) =>
       .eq("property_id", propertyId)
       .order("year_number", { ascending: true }),
   )) ?? [];
-const loadYear = (db: Db, yearId: string) =>
+export const loadYear = (db: Db, yearId: string) =>
   read<YearRow | null>(db.from("use_schedule_years").select("*").eq("id", yearId).maybeSingle());
 export const loadPlaces = async (db: Db, propertyId: string) =>
   (await read<PlaceRow[] | null>(
@@ -107,7 +116,7 @@ export const loadPlaces = async (db: Db, propertyId: string) =>
       .order("place_number", { ascending: true }),
   )) ?? [];
 
-const offSeason = (s: SettingsRow | null): OffSeasonDates | null =>
+export const offSeason = (s: SettingsRow | null): OffSeasonDates | null =>
   s?.spring_date && s.fall_date ? { spring: s.spring_date, fall: s.fall_date } : null;
 
 async function audit(
@@ -177,7 +186,7 @@ export const homeLabel = (home: HomeRow) =>
   [home.address, home.city, home.state].filter(Boolean).join(", ");
 
 /** The recorded closing, else the date from the title company, else the one the admin entered. */
-function closingOf(
+export function closingOf(
   home: HomeRow,
   settings: SettingsRow | null,
 ): { date: string | null; final: boolean } {
@@ -625,8 +634,7 @@ export async function myUseSchedule(
   if (!(await shareHolders(db, propertyId)).some((s) => keys.includes(s.ownerKey)))
     return { allowed: false, opensAt: null, timeZone: null, selection: null };
   const selection = await mySelection(db, userId, propertyId, now);
-  if (selection)
-    return { allowed: true, opensAt: null, timeZone: selection.timeZone, selection };
+  if (selection) return { allowed: true, opensAt: null, timeZone: selection.timeZone, selection };
   const next = (await loadYears(db, propertyId)).at(-1);
   const waiting =
     next?.status === "preparing" && Date.parse(next.window_closes_at ?? "") > now.getTime();
@@ -726,7 +734,7 @@ export async function mySelection(
       const share = mine.findIndex((p) => p.place_number === n);
       return {
         position: i + 1,
-        name: share >= 0 ? "You" : ((owner && names.get(owner)) || "Another owner"),
+        name: share >= 0 ? "You" : (owner && names.get(owner)) || "Another owner",
         mine: share >= 0 ? share + 1 : null,
       };
     }),
@@ -754,6 +762,23 @@ export async function saveMyList(
 // The draft
 // ---------------------------------------------------------------------------
 
+/** Who has the last week of the use year before, for the rule on two weeks in a row. */
+export async function lastOwnerBefore(db: Db, year: YearRow): Promise<string | null> {
+  const before = (await loadYears(db, year.property_id)).find(
+    (y) => y.year_number === year.year_number - 1,
+  );
+  if (!before) return null;
+  const last = await read<Array<{ owner_key: string | null }> | null>(
+    db
+      .from("use_schedule_weeks")
+      .select("owner_key")
+      .eq("year_id", before.id)
+      .order("week_number", { ascending: false })
+      .limit(1),
+  );
+  return last?.[0]?.owner_key ?? null;
+}
+
 /** Makes the draft of a year from the lists as they are. "stale" means another run was first. */
 export async function makeDraft(
   db: Db,
@@ -772,19 +797,7 @@ export async function makeDraft(
     (await read<Array<{ place_number: number; ranking: HolidayKey[] }> | null>(
       db.from("use_schedule_preferences").select("place_number, ranking").eq("year_id", yearId),
     )) ?? [];
-  const before = (await loadYears(db, year.property_id)).find(
-    (y) => y.year_number === year.year_number - 1,
-  );
-  const last = before
-    ? await read<Array<{ owner_key: string | null }> | null>(
-        db
-          .from("use_schedule_weeks")
-          .select("owner_key")
-          .eq("year_id", before.id)
-          .order("week_number", { ascending: false })
-          .limit(1),
-      )
-    : null;
+  const last = await lastOwnerBefore(db, year);
 
   const order = year.selection_order.map((n) => {
     const place = places.find((p) => p.place_number === n)!;
@@ -794,7 +807,7 @@ export async function makeDraft(
       preferences: lists.find((l) => l.place_number === n)?.ranking ?? [],
     };
   });
-  const result = allocate(dates, order, last?.[0]?.owner_key ?? null);
+  const result = allocate(dates, order, last);
   return call(db, "save_use_schedule_draft", {
     _year: yearId,
     _version: year.draft_version,

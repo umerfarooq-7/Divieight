@@ -16,6 +16,7 @@ import {
   loadHome,
   loadPlaces,
   loadSettings,
+  loadYear,
   loadYears,
   makeDraft,
   openWindow,
@@ -421,6 +422,26 @@ export async function tellPublished(
     places.map((p) => p.owner_key),
     "Your Use Schedule is ready",
     `The ${name} schedule for ${home.label} is ready.`,
+    now,
+  );
+}
+
+/** An open window was given more time. */
+export async function tellLongerWindow(db: Db, yearId: string, now = new Date()): Promise<number> {
+  const year = await loadYear(db, yearId);
+  const settings = year && (await loadSettings(db, year.property_id));
+  if (!year || !settings?.time_zone) return 0;
+  const row = await loadHome(db, year.property_id);
+  const home: Home = { id: row.id, label: homeLabel(row), row, settings, zone: settings.time_zone };
+  const places = await loadPlaces(db, row.id);
+  return tellOwners(
+    db,
+    home,
+    year,
+    `longer:${year.window_closes_at}`,
+    places.map((p) => p.owner_key),
+    "More time to rank your holidays",
+    `You now have until ${momentText(year.window_closes_at!, home.zone)} to rank your holidays for ${home.label}.`,
     now,
   );
 }

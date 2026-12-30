@@ -100,6 +100,12 @@ export function localMoment(date: string, time: string, timeZone: string): Date 
   return new Date(wanted - offset(wanted - 86_400_000));
 }
 
+/** A moment for a date and time field, as clocks at the home show it: "2028-03-20T00:00". */
+export const localInput = (iso: string, timeZone: string): string => {
+  const w = wallClock(new Date(iso), timeZone);
+  return `${w.date}T${w.time.slice(0, 5)}`;
+};
+
 /** "Sun, Mar 19, 2028, 11:59 PM MDT": a moment as people at the home read it. The end of a day is shown as that day, not as midnight of the next one. */
 export function momentText(iso: string, timeZone: string): string {
   const at = new Date(iso);

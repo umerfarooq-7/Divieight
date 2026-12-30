@@ -48,7 +48,15 @@ export type Decision =
     }
   | { type: "open"; placeId: string; owner: string; week: number }
   | { type: "exchange"; week: number; withWeek: number; owners: [string, string] }
-  | { type: "no_exchange"; week: number; owner: string };
+  | { type: "no_exchange"; week: number; owner: string }
+  /** Two open weeks exchanged in the draft by the Administrator. */
+  | {
+      type: "admin_exchange";
+      week: number;
+      withWeek: number;
+      owners: [string, string];
+      reason: string;
+    };
 
 export interface Reason {
   rule: "calendar" | "back_to_back" | "season";
@@ -170,12 +178,28 @@ export function allocate(year: UseYear, places: Place[], previousOwner: string |
   }
 
   // ---- The whole year once more ------------------------------------------------------
+  return result(
+    brokenRules(
+      year.weeks.map((w, i) => ({ ...w, owner: holder[i]?.owner ?? null })),
+      previousOwner,
+      owners,
+    ),
+  );
+}
+
+/** C.8(b) and (c) for a finished year: two weeks in a row for one Owner, and an Owner without a week in every season. */
+export function brokenRules(
+  weeks: Array<{ startDate: string; label: string | null; owner: string | null }>,
+  previousOwner: string | null,
+  owners = [...new Set(weeks.flatMap((w) => w.owner ?? []))],
+): Reason[] {
   const reasons: Reason[] = [];
+  const ownerAt = (i: number) => (i === -1 ? previousOwner : weeks[i]!.owner);
   const named = (i: number) =>
     i === -1
       ? "the last week of the previous use year"
-      : `${year.weeks[i]!.startDate}${year.weeks[i]!.label ? ` (${year.weeks[i]!.label})` : ""}`;
-  for (let i = 0; i < holder.length; i++)
+      : `${new Date(`${weeks[i]!.startDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" })}${weeks[i]!.label ? ` (${weeks[i]!.label})` : ""}`;
+  for (let i = 0; i < weeks.length; i++)
     if (ownerAt(i) !== null && ownerAt(i) === ownerAt(i - 1))
       reasons.push({
         rule: "back_to_back",
@@ -184,12 +208,13 @@ export function allocate(year: UseYear, places: Place[], previousOwner: string |
         message: `Two weeks in a row for one Owner: ${named(i - 1)} and ${named(i)}.`,
       });
   for (const owner of owners)
-    for (const season of missingSeasons(owner))
-      reasons.push({
-        rule: "season",
-        owner,
-        weeks: [],
-        message: `One Owner has no week in ${season}.`,
-      });
-  return result(reasons);
+    for (const season of SEASONS)
+      if (!weeks.some((w) => w.owner === owner && seasonOf(w.startDate) === season))
+        reasons.push({
+          rule: "season",
+          owner,
+          weeks: [],
+          message: `One Owner has no week in ${season}.`,
+        });
+  return reasons;
 }

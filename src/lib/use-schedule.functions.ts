@@ -9,6 +9,7 @@ async function adminDb() {
 }
 
 const server = () => import("@/lib/use-schedule.server");
+const adminServer = () => import("@/lib/use-schedule-admin.server");
 
 async function requireAdmin(context: { supabase: any; userId: string }) {
   const { data } = await context.supabase.rpc("has_role", {
@@ -33,6 +34,11 @@ const monthDay = (value: unknown, label: string) => {
   if (!/^\d{2}-\d{2}$/.test(text)) throw new Error(`Enter the ${label} as a month and a day`);
   return text;
 };
+const whole = (value: unknown, label: string) => {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`Missing ${label}`);
+  return n;
+};
 /** Undefined: not given, so not changed. Empty: cleared. */
 const optional = (value: unknown) =>
   value === undefined ? undefined : String(value ?? "").trim() || null;
@@ -44,7 +50,7 @@ export const getUseScheduleAdmin = createServerFn({ method: "GET" })
   }))
   .handler(async ({ data, context }) => {
     await requireAdmin(context);
-    return (await server()).adminUseSchedule(await adminDb(), data.propertyId);
+    return (await adminServer()).adminPage(await adminDb(), data.propertyId);
   });
 
 export const saveUseScheduleSettings = createServerFn({ method: "POST" })
@@ -95,11 +101,12 @@ export const saveUseScheduleSettings = createServerFn({ method: "POST" })
     );
   });
 
-export const setFirstUseWindow = createServerFn({ method: "POST" })
+export const setUseWindow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     (input: {
       propertyId: string;
+      number: number;
       opensAt: string;
       closesAt: string;
       plannedClosingDate?: string | null;
@@ -109,6 +116,7 @@ export const setFirstUseWindow = createServerFn({ method: "POST" })
         throw new Error("Enter a valid planned closing date");
       return {
         propertyId: required(input?.propertyId, "property"),
+        number: whole(input?.number, "use year"),
         opensAt: moment(input?.opensAt, "opening time"),
         closesAt: moment(input?.closesAt, "closing time"),
         plannedClosingDate: planned,
@@ -117,7 +125,50 @@ export const setFirstUseWindow = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { propertyId, ...window }, context }) => {
     await requireAdmin(context);
-    return (await server()).setYearOneWindow(await adminDb(), context.userId, propertyId, window);
+    return (await adminServer()).setWindow(await adminDb(), context.userId, propertyId, window);
+  });
+
+export const getUseYearReview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { yearId: string }) => ({ yearId: required(input?.yearId, "year") }))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    return (await adminServer()).reviewYear(await adminDb(), data.yearId);
+  });
+
+export const exchangeDraftUseWeeks = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: { yearId: string; version: number; weekA: number; weekB: number; reason: string }) => ({
+      yearId: required(input?.yearId, "year"),
+      version: whole(input?.version, "draft"),
+      weekA: whole(input?.weekA, "first week"),
+      weekB: whole(input?.weekB, "second week"),
+      reason: required(input?.reason, "reason"),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    return (await adminServer()).exchangeDraftWeeks(await adminDb(), context.userId, data);
+  });
+
+export const publishUseYear = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { yearId: string; version: number; problemReason?: string | null }) => ({
+    yearId: required(input?.yearId, "year"),
+    version: whole(input?.version, "draft"),
+    problemReason: optional(input?.problemReason) ?? null,
+  }))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    return (await adminServer()).publishYear(await adminDb(), context.userId, data);
+  });
+
+export const getUseScheduleOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requireAdmin(context);
+    return (await adminServer()).overview(await adminDb());
   });
 
 export const getMyHolidayLists = createServerFn({ method: "GET" })

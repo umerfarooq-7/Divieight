@@ -178,7 +178,7 @@ function AdminProperties() {
                         params={{ id: r.id }}
                         className="ml-3 font-medium text-accent underline-offset-4 hover:underline"
                       >
-                        Calendar →
+                        Use Schedule →
                       </Link>
                       <Link
                         to="/admin/books/$propertyId"

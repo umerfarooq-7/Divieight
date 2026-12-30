@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { currency } from "@/lib/admin";
+import { UseScheduleOverview } from "@/components/admin/UseScheduleOverview";
 import { LoggingHealthPanel } from "@/components/LoggingHealthPanel";
 
 export const Route = createFileRoute("/admin/")({
@@ -100,6 +101,7 @@ function AdminOverview() {
         </div>
       </div>
 
+      <UseScheduleOverview />
       <LoggingHealthPanel />
     </div>
   );

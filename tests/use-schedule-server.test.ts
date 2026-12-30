@@ -39,7 +39,7 @@ import {
   getUseScheduleAdmin,
   saveMyHolidayList,
   saveUseScheduleSettings,
-  setFirstUseWindow,
+  setUseWindow,
 } from "@/lib/use-schedule.functions";
 
 describe("time zones", () => {
@@ -505,6 +505,7 @@ describe("the callable functions", () => {
     seedPod(harness.db);
     harness.userId = USERS.b1;
     const window = {
+      number: 1,
       propertyId: "p",
       opensAt: "2027-03-02T07:00:00Z",
       closesAt: "2027-03-20T06:00:00Z",
@@ -515,8 +516,8 @@ describe("the callable functions", () => {
     await expect(
       saveUseScheduleSettings({ data: { propertyId: "p", springDate: "04-15" } }),
     ).rejects.toThrow("Not authorized");
-    await expect(setFirstUseWindow({ data: window })).rejects.toThrow("Not authorized");
-    await expect(setFirstUseWindow({ data: { ...window, closesAt: "soon" } })).rejects.toThrow(
+    await expect(setUseWindow({ data: window })).rejects.toThrow("Not authorized");
+    await expect(setUseWindow({ data: { ...window, closesAt: "soon" } })).rejects.toThrow(
       "valid closing time",
     );
     await expect(
