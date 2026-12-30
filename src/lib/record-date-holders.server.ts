@@ -27,5 +27,5 @@ export async function holdersAsOf(db: Db, propertyId: string, recordDate: string
     if (!change) return r;
     return { holder_type: change.from_holder_type, buyer_account_id: change.from_buyer_account_id, seller_id: change.from_seller_id, account_member_names: null };
   });
-  return rankHolderRows(db, rows);
+  return rankHolderRows(db, propertyId, rows);
 }

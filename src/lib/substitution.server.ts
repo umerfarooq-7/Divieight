@@ -19,7 +19,7 @@ interface PropertyLite {
  * Candidate pipeline for a vacated slice: vetted (Golden Ticket) buyers whose
  * target zips or primary market overlap the property location and whose intent
  * doesn't conflict with the property usage tag. Ranked by
- * priority_rank_timestamp (earliest = highest priority).
+ * their Priority Rank in this home, then the date they enrolled.
  */
 export async function findCandidates(
   admin: AdminClient,
@@ -30,7 +30,7 @@ export async function findCandidates(
   const { data: buyers } = await admin
     .from("buyer_accounts")
     .select(
-      "id, email, intent, primary_target_market, target_zip_codes, target_budget, priority_rank, priority_rank_timestamp, onboarding_status",
+      "id, email, intent, primary_target_market, target_zip_codes, target_budget, enrollment_paid_at, onboarding_status",
     )
     .eq("golden_ticket_issued", true)
     .limit(500);
@@ -57,6 +57,9 @@ export async function findCandidates(
       nameByAccount.set(m.buyer_account_id, m.full_name);
   });
 
+  const { data: ranks } = await (admin as unknown as { from: (t: string) => any }).from("property_priority_ranks").select("buyer_account_id, ranked_at").eq("property_id", property.id).eq("status", "active");
+  const rankAt = new Map(((ranks ?? []) as Array<{ buyer_account_id: string | null; ranked_at: string }>).map((r) => [r.buyer_account_id, r.ranked_at]));
+
   const matched: SubstitutionCandidate[] = [];
   for (const b of pool) {
     if (isIncompatibleIntent(b.intent, property.usage_tag)) continue;
@@ -71,8 +74,8 @@ export async function findCandidates(
       buyerAccountId: b.id,
       email: b.email,
       primaryName: nameByAccount.get(b.id) || b.email,
-      priorityRank: b.priority_rank ?? null,
-      priorityRankTimestamp: b.priority_rank_timestamp ?? null,
+      rankedAt: rankAt.get(b.id) ?? null,
+      enrolledAt: b.enrollment_paid_at ?? null,
       intent: b.intent ?? null,
       primaryTargetMarket: b.primary_target_market ?? null,
       targetBudget: b.target_budget ?? null,
@@ -81,10 +84,9 @@ export async function findCandidates(
   }
 
   matched.sort((a, b) => {
-    const at = a.priorityRankTimestamp ? Date.parse(a.priorityRankTimestamp) : Infinity;
-    const bt = b.priorityRankTimestamp ? Date.parse(b.priorityRankTimestamp) : Infinity;
-    if (at !== bt) return at - bt;
-    return (a.priorityRank ?? 1e9) - (b.priorityRank ?? 1e9);
+    const time = (s: string | null) => (s ? Date.parse(s) : Infinity);
+    for (const k of ["rankedAt", "enrolledAt"] as const) if (time(a[k]) !== time(b[k])) return time(a[k]) - time(b[k]);
+    return 0;
   });
 
   return matched.slice(0, limit);

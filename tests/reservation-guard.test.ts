@@ -25,6 +25,8 @@ const buyer = () => db().table("buyer_accounts").find((b) => b.id === IDS.b1)!;
 const active = () => db().table("pod_reservations").filter((r) => r.property_id === H && r.status === "reserved");
 function seed(others: number, over: Record<string, unknown> = {}) {
   seedPod(db());
+  // The home this buyer already has a share in has closed: until it does, they can join one group at a time (priority-rank.test.ts).
+  db().table("properties").find((p) => p.id === IDS.property)!.listing_status = "active";
   db().seed("properties", [{ id: H, address: "1 Last St", city: "Cody", state: "WY", zip: "82414", seller_id: IDS.seller, listing_status: "forming", exit_type: "full_exit", ...over }]);
   db().seed("pod_reservations", Array.from({ length: others }, (_, i) => ({ id: `o${i}`, property_id: H, buyer_account_id: `other-${i}`, shares_reserved: 1, status: "reserved" })));
   Object.assign(buyer(), { tether_status: "tethered", golden_ticket_issued: true });

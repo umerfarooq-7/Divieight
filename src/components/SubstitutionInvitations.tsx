@@ -33,6 +33,8 @@ export function SubstitutionInvitations() {
             ? "This invitation has expired and has moved on to the next candidate."
             : res.reason === "pod_full"
               ? "This share has already been filled."
+              : res.reason === "in_another_group"
+                ? "You have a share in another home. Withdraw from that group first, then accept."
               : res.reason === "not_liquidity_verified"
                 ? "Your verified liquidity needs to be in place before you can accept."
                 : "We couldn't record your response. Please try again.",
@@ -71,6 +73,7 @@ export function SubstitutionInvitations() {
             {i.windowShortened ? "Shortened window" : "Response window"}: {i.windowHours} hours ·
             closes {new Date(i.expiresAt).toLocaleString()}
           </p>
+          <p className="mt-3 text-xs text-muted-foreground">If you accept, your Priority Rank in any other home ends. In this home you rank after everyone already in the group.</p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button
               disabled={mutation.isPending}

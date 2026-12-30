@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { getPodComposition } from "@/lib/reservations.functions";
 import { cn } from "@/lib/utils";
 
 export type SliceState = "retained" | "reserved" | "available";
@@ -98,13 +99,10 @@ export function EightSlicesTracker({
 
     let cancelled = false;
     (async () => {
-      const { data } = await supabase
-        .from("pod_reservations")
-        .select("shares_reserved")
-        .eq("property_id", propertyId)
-        .eq("status", "reserved");
+      // Counted on the server: a browser doesn't read other buyers' reservations.
+      const pod = await getPodComposition({ data: { propertyId } }).catch(() => null);
       if (cancelled) return;
-      setReserved((data ?? []).reduce((sum, r) => sum + (r.shares_reserved ?? 0), 0));
+      setReserved(pod?.reservedShares ?? 0);
     })();
 
     return () => {

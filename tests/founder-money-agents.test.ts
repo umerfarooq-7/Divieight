@@ -211,7 +211,7 @@ describe("5. distributions by the holders on the record date", () => {
     cap(1, IDS.b1);
     cap(2, IDS.b2);
     cap(3, IDS.b3); // share 3 was B2's until it was sold on T
-    for (const [id, at] of [[IDS.b1, "2026-01-01"], [IDS.b2, "2026-02-01"], [IDS.b3, "2026-03-01"]] as const) db().table("buyer_accounts").find((b) => b.id === id)!.priority_rank_timestamp = at;
+    for (const [id, at] of [[IDS.b1, "2026-01-01"], [IDS.b2, "2026-02-01"], [IDS.b3, "2026-03-01"]] as const) db().table("buyer_accounts").find((b) => b.id === id)!.enrollment_paid_at = at;
     db().seed("cap_table_history", [{ property_id: A, share_number: 3, from_holder_type: "buyer_account", from_buyer_account_id: IDS.b2, from_seller_id: null, to_holder_type: "buyer_account", to_buyer_account_id: IDS.b3, to_seller_id: null, changed_at: T }]);
   }
   const post = (recordDate: string, total = 300) => (as(USERS.admin), postDistributionEvent({ data: { propertyId: A, totalAmount: total, recordDate, note: null } }));
@@ -312,7 +312,7 @@ describe("6. /r links are suggestions", () => {
   const LEGACY = "abcd2345";
   function seed() {
     seedPod(db());
-    for (const b of db().table("buyer_accounts")) b.priority_rank_timestamp = null;
+    for (const b of db().table("buyer_accounts")) b.enrollment_paid_at = null;
     db().seed("attribution_tokens", [{ id: "legacy-1", agent_id: IDS.ra, token: LEGACY, token_type: "link", click_count: 0 }]);
   }
   const buyer = (id: string) => db().table("buyer_accounts").find((b) => b.id === id)!;
@@ -482,7 +482,7 @@ describe("6. /r links are suggestions", () => {
 describe("7. agent counts", () => {
   beforeEach(() => {
     seedPod(db());
-    for (const b of db().table("buyer_accounts")) b.priority_rank_timestamp = null;
+    for (const b of db().table("buyer_accounts")) b.enrollment_paid_at = null;
   });
 
   it("each link shows its visits and how many buyers were stamped through it, and nothing about who", async () => {
@@ -538,7 +538,7 @@ describe("8. where /a and /r links land", () => {
       expect(page).toMatch(/getAttributionLanding/);
       expect(page).not.toMatch(/to: "\/library"|LANDING/);
     }
-    for (const b of db().table("buyer_accounts")) b.priority_rank_timestamp = null;
+    for (const b of db().table("buyer_accounts")) b.enrollment_paid_at = null;
     as(USERS.ra);
     const t = (await getAgentQrPage()).tokens[0]!;
     as(USERS.b1);

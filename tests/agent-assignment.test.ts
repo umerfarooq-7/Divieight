@@ -65,6 +65,8 @@ const requests = () => db().table("agent_assignment_requests");
 /** B3 is vetted, untethered, targeting a Wyoming zip. B1 is tethered to RA, who lists property B. */
 function seed() {
   seedPod(db());
+  // The buyer's other home has closed: until it does, they can join one group at a time (priority-rank.test.ts).
+  db().table("properties").find((p) => p.id === IDS.property)!.listing_status = "active";
   for (const id of [IDS.ra, IDS.ra2, IDS.hla]) Object.assign(agentRow(id), ELIGIBLE);
   db().seed("properties", [
     { id: B, address: "9 Listing Ln", city: "Cody", state: "WY", zip: "82414", seller_id: IDS.seller, listing_status: "forming", listing_agent_id: IDS.ra },

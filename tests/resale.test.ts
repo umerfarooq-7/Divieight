@@ -132,8 +132,8 @@ describe("exercising the right of first refusal", () => {
   it("a co-owner of the same property elects at the asking price, with their rank", async () => {
     seed();
     const { id } = await list(IDS.seller, 4);
-    db().table("buyer_accounts").find((b) => b.id === IDS.b2)!.priority_rank_timestamp = "2026-01-01T00:00:00.000Z";
-    db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.priority_rank_timestamp = "2026-02-01T00:00:00.000Z";
+    db().table("buyer_accounts").find((b) => b.id === IDS.b2)!.enrollment_paid_at = "2026-01-01T00:00:00.000Z";
+    db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.enrollment_paid_at = "2026-02-01T00:00:00.000Z";
     expect((await exercise(USERS.b2, id!)).error).toBeUndefined();
     const e = db().table("resale_rofr_elections")[0]!;
     expect(e).toMatchObject({ listing_id: id, holder_key: IDS.b2, user_id: USERS.b2, status: "active", priority_rank_at_election: 1 });

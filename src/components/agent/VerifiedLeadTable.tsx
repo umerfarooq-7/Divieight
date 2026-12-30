@@ -59,7 +59,6 @@ export function VerifiedLeadTable({
               </p>
               <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {b.email} · Target market {b.market ?? "—"}
-                {b.priorityRank ? ` · Priority rank #${b.priorityRank}` : ""}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

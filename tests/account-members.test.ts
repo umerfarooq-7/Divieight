@@ -41,7 +41,7 @@ describe("adding the second member", () => {
 
   it("a second person can still join once the fee is paid, and nothing more is charged", async () => {
     seed();
-    db().table("buyer_accounts").find((a) => a.id === B3)!.priority_rank_timestamp = new Date().toISOString();
+    db().table("buyer_accounts").find((a) => a.id === B3)!.enrollment_paid_at = new Date().toISOString();
     const paid = db().table("buyer_enrollment_payments").length;
     as(USERS.b3);
     expect((await getMyAccountMembers()).canAdd).toBe(true);

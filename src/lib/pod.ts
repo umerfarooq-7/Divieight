@@ -38,7 +38,10 @@ export interface ReservationResult {
     | "error"
     // The buyer's agent holds this property's listing — choose another agent.
     | "dual_agency_conflict"
-    | "invalid_replacement_agent";
+    | "invalid_replacement_agent"
+    // The buyer has a rank or a share in another home: they agree to give it up first, or can't.
+    | "needs_confirmation"
+    | "locked_in_group";
   reservationId: string | null;
   composition: PodComposition | null;
   systemLocked: boolean;
@@ -49,7 +52,9 @@ export interface ReservationResult {
     conflicting_agent_name: string | null;
     referring_agent_id_same: boolean;
   } | null;
-  /** Explanation for invalid_replacement_agent / error. */
+  /** Present with reasons "needs_confirmation" and "locked_in_group". */
+  otherHomes?: import("@/lib/priority-rank").OtherHome[];
+  /** Explanation for invalid_replacement_agent / locked_in_group / error. */
   message?: string | null;
   /** Present when the reservation finalized with a per-property agent. */
   agentChange?: { newAgentId: string; newAgentName: string | null; referralPreserved: boolean } | null;
@@ -124,8 +129,8 @@ export interface BuyerPodDetails {
   myShares: number;
   myStatus: string;
   myReservedAt: string | null;
-  priorityRank: number | null;
-  priorityRankTimestamp: string | null;
+  /** When the buyer's own Priority Rank in this home started. */
+  rankedAt: string | null;
   members: { label: string; shares: number; reservedAt: string | null; isMine: boolean }[];
   tetheredAgentName: string | null;
   heavyLiftingAgentName: string | null;

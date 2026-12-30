@@ -61,7 +61,8 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Payments", "Seller enrollment fee paid", "fixed_app", { actions: ["payment.enrollment_fee_confirmed"], files: ["src/utils/payments.functions.ts"], tables: ["enrollment_payments"] }),
   // ---- Reservations, tethering, the hard lock -----------------------------------------------------
   E("Reservations", "Share reserved", "covered", { actions: ["buyer.share_reserved"], files: ["src/lib/reservations.functions.ts"], tables: ["pod_reservations"] }),
-  E("Reservations", "Reservation withdrawn", "covered", { actions: ["buyer.reservation_withdrawn"], files: ["src/lib/reservations.functions.ts"], tables: ["pod_reservations"] }),
+  E("Reservations", "Reservation withdrawn", "covered", { actions: ["buyer.reservation_withdrawn"], files: ["src/lib/leave-group.server.ts"], tables: ["pod_reservations"] }),
+  E("Reservations", "Interest shown in a home", "covered", { actions: ["buyer.interest_indicated"], files: ["src/lib/priority-rank.server.ts"] }),
   E("Tethering", "Resident Agent tethered", "covered", { actions: ["buyer.resident_agent_tethered"], files: ["src/lib/tethering.functions.ts"], tables: ["buyer_accounts"] }),
   E("Tethering", "Agent designated", "covered", { actions: ["buyer.agent_designated"], files: ["src/lib/designation.functions.ts"] }),
   E("Tethering", "Per-property agent assigned", "covered", { actions: ["buyer.property_agent_assigned"], files: ["src/lib/property-agent.server.ts"], tables: ["property_agent_overrides"] }),

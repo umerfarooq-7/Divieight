@@ -186,7 +186,7 @@ describe("1. the second member never finishes: the account stays pending, a remi
     expect(t.eligible).toBe(true);
     expect(t.issued).toBe(true);
     // The fee and the priority position are untouched by removing the member.
-    expect(account().priority_rank_timestamp ?? null).toEqual(before.priority_rank_timestamp ?? null);
+    expect(account().enrollment_paid_at ?? null).toEqual(before.enrollment_paid_at ?? null);
     expect(account().onboarding_status).not.toBe("archived");
   });
 
@@ -312,12 +312,12 @@ describe("4. a held second member holds the account: shown as Held, never refuse
   });
 
   it("the enrollment sweep never warns or forfeits a held account, however long it has been quiet", async () => {
-    Object.assign(account(), { onboarding_status: "vetting_pending", priority_rank_timestamp: "2026-09-01T00:00:00Z", last_activity_at: new Date(Date.now() - 100 * 86_400_000).toISOString(), stall_warning_sent_at: new Date(Date.now() - 80 * 86_400_000).toISOString() });
+    Object.assign(account(), { onboarding_status: "vetting_pending", enrollment_paid_at: "2026-09-01T00:00:00Z", last_activity_at: new Date(Date.now() - 100 * 86_400_000).toISOString(), stall_warning_sent_at: new Date(Date.now() - 80 * 86_400_000).toISOString() });
     db().seed("buyer_enrollment_payments", [{ buyer_account_id: ACCOUNT, auth_user_id: USERS.b1, status: "paid", amount_cents: 50000, environment: "test" }]);
     const result = await runEnrollmentMaintenance();
     expect(result.forfeited).toBe(0);
     expect(result.warned).toBe(0);
-    expect(account()).toMatchObject({ onboarding_status: "vetting_pending", priority_rank_timestamp: "2026-09-01T00:00:00Z" });
+    expect(account()).toMatchObject({ onboarding_status: "vetting_pending", enrollment_paid_at: "2026-09-01T00:00:00Z" });
     expect(account().priority_forfeited_at ?? null).toBeNull();
     expect(db().table("notifications").filter((n) => n.seller_id === USERS.b1 && /priority|stalled/i.test(String(n.type)))).toHaveLength(0);
     expect(sent).toEqual([]);
@@ -327,7 +327,7 @@ describe("4. a held second member holds the account: shown as Held, never refuse
   it("control: the same quiet account with nobody held IS forfeited, so the guard is what saved it", async () => {
     // Bob's held result is resolved (eligible): the account is merely pending the Golden Ticket.
     db().table("eligibility_results").find((r) => r.account_member_id === BOB)!.result = "eligible";
-    Object.assign(account(), { onboarding_status: "vetting_pending", priority_rank_timestamp: "2026-09-01T00:00:00Z", last_activity_at: new Date(Date.now() - 100 * 86_400_000).toISOString(), stall_warning_sent_at: new Date(Date.now() - 80 * 86_400_000).toISOString() });
+    Object.assign(account(), { onboarding_status: "vetting_pending", enrollment_paid_at: "2026-09-01T00:00:00Z", last_activity_at: new Date(Date.now() - 100 * 86_400_000).toISOString(), stall_warning_sent_at: new Date(Date.now() - 80 * 86_400_000).toISOString() });
     db().table("member_w9").splice(0, db().table("member_w9").length);
     db().seed("buyer_enrollment_payments", [{ buyer_account_id: ACCOUNT, auth_user_id: USERS.b1, status: "paid", amount_cents: 50000, environment: "test" }]);
     const result = await runEnrollmentMaintenance();

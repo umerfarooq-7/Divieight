@@ -23,7 +23,7 @@ const link = () => recordPlaidLinkFn({ data: { actingMemberId: M1 } });
 beforeEach(() => {
   seedPod(db());
   harness.userId = USERS.b1;
-  Object.assign(account(), { target_budget: 300_000, liquidity_verified: false, liquidity_status: "pending", golden_ticket_issued: false, onboarding_status: "liquidity_pending", priority_rank_timestamp: "2026-12-01T00:00:00Z" });
+  Object.assign(account(), { target_budget: 300_000, liquidity_verified: false, liquidity_status: "pending", golden_ticket_issued: false, onboarding_status: "liquidity_pending", enrollment_paid_at: "2026-12-01T00:00:00Z" });
 });
 
 describe("the Hold Harmless waits for the bank check", () => {

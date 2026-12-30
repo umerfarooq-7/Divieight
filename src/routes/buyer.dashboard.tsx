@@ -18,6 +18,7 @@ import { DesignateAgentCard } from "@/components/DesignateAgentCard";
 import { loadAccountForPage, buyerRedirect } from "@/lib/buyer";
 import { getSellerAccount } from "@/lib/seller";
 import { getMyReservations, withdrawReservation } from "@/lib/reservations.functions";
+import { getMyCurrentRank } from "@/lib/priority-rank.functions";
 import { getMyOwnership } from "@/lib/ownership.functions";
 import {
   getBuyerActionItems,
@@ -116,8 +117,7 @@ interface AccountView {
   primary_target_market: string | null;
   golden_ticket_issued: boolean;
   golden_ticket_issued_at: string | null;
-  priority_rank: number | null;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
   liquidity_status: string | null;
 }
 
@@ -133,6 +133,8 @@ function BuyerDashboardPage() {
   const navigate = useNavigate();
   const fetchMyReservations = useServerFn(getMyReservations);
   const withdraw = useServerFn(withdrawReservation);
+  const loadRank = useServerFn(getMyCurrentRank);
+  const { data: currentRank } = useQuery({ queryKey: ["my-current-rank"], queryFn: () => loadRank(), retry: false });
   const queryClient = useQueryClient();
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const {
@@ -266,7 +268,7 @@ function BuyerDashboardPage() {
   const other = people?.other ?? null;
   const allDone = Boolean(people && people.members.every((m) => !nextOnboardingStep(m)) && (!other || !nextOnboardingStep(other)));
   const accountId = account?.id;
-  const readyForTicket = Boolean(account && !account.golden_ticket_issued && account.priority_rank_timestamp && allDone);
+  const readyForTicket = Boolean(account && !account.golden_ticket_issued && account.enrollment_paid_at && allDone);
   useEffect(() => {
     if (!readyForTicket) return;
     let cancelled = false;
@@ -295,8 +297,8 @@ function BuyerDashboardPage() {
   const primaryName =
     members.find((m) => m.role === "primary")?.full_name || members[0]?.full_name || account.email;
   const onboardingComplete = account.onboarding_status === "active";
-  const daysLeft = enrollmentDaysRemaining(account.priority_rank_timestamp);
-  const endDate = enrollmentEndDate(account.priority_rank_timestamp);
+  const daysLeft = enrollmentDaysRemaining(account.enrollment_paid_at);
+  const endDate = enrollmentEndDate(account.enrollment_paid_at);
   const resumeTo = buyerRedirect(account.onboarding_status);
   const ownedCount = ownership?.properties?.length ?? 0;
   // The first thing still to do, once the account has its Golden Ticket nothing is open. A button goes straight to that page.
@@ -364,16 +366,16 @@ function BuyerDashboardPage() {
             </span>
           ) : null}
         </div>
-        {!isCoOwner && account.priority_rank != null ? (
+        {currentRank ? (
           <div className="shrink-0 rounded-xl border border-accent/40 bg-accent/10 px-5 py-3 text-center">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">
-              Priority rank
+              Priority Rank
             </p>
-            <p className="font-display text-3xl font-semibold text-foreground">
-              #{account.priority_rank}
-            </p>
-            <p className="mt-0.5 max-w-[10rem] text-[11px] leading-tight text-muted-foreground">
-              Your place in line when shares are offered
+            <Link to="/properties/$id" params={{ id: currentRank.propertyId }} className="block max-w-[14rem] text-sm font-semibold text-foreground hover:text-accent">
+              {currentRank.label}
+            </Link>
+            <p className="mt-0.5 max-w-[14rem] text-[11px] leading-tight text-muted-foreground">
+              Started {new Date(currentRank.rankedAt).toLocaleString()}
             </p>
           </div>
         ) : !isCoOwner ? (
@@ -496,7 +498,7 @@ function BuyerDashboardPage() {
           </div>
         ) : reservations.length === 0 ? (
           <div className="mt-4 rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-            You haven&apos;t reserved a share yet. Explore homes on the marketplace to secure a priority rank.
+            You haven&apos;t reserved a share yet. Show interest in a home to start your Priority Rank there.
             <div className="mt-4">
               <Link
                 to="/properties"
@@ -582,7 +584,7 @@ function BuyerDashboardPage() {
                       {confirmingWithdrawId === r.id ? (
                         <>
                           <p className="text-xs text-muted-foreground">
-                            Your slice is released back to the pod and your hold on this home ends.
+                            Your share is released and your Priority Rank in this home ends. It does not come back.
                           </p>
                           <button
                             type="button"

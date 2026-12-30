@@ -35,7 +35,7 @@ async function register() {
   harness.userId = NEW;
   await ensureBuyerAccount({ userId: NEW, email: "nora@test.local", fullName: NAME });
   // What the database fills in on a new row.
-  Object.assign(account(), { onboarding_status: "not_started", golden_ticket_issued: false, liquidity_verified: false, liquidity_status: "pending", priority_rank_timestamp: null, tether_status: "pending" });
+  Object.assign(account(), { onboarding_status: "not_started", golden_ticket_issued: false, liquidity_verified: false, liquidity_status: "pending", enrollment_paid_at: null, tether_status: "pending" });
   Object.assign(holder(), { status: "active", vetting_status: "not_started" });
 }
 const identity = () => saveMemberIdentityFn({ data: { actingMemberId: holder().id, fullName: NAME, address: "1 Main St, Lusk, WY", dateOfBirth: "1980-02-03", idDocumentNumber: "D1", idDocumentPath: `${NEW}/id.jpg` } } as never);
@@ -43,7 +43,7 @@ const selfie = (file = "selfie.jpg") => submitLivenessSelfie({ data: { actingMem
 const survey = () => saveLifestyleFn({ data: { locations: [{ zip: "82225", area: "Lusk" }], amenities: ["Pool"] } });
 const sign = (documentType: string) => signMemberDocumentFn({ data: { actingMemberId: holder().id, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "h" }), typedName: NAME } });
 const declare = () => submitEligibilityDeclaration({ data: { actingMemberId: holder().id, answers: yes, attestedPersonally: true, signedName: NAME, supersedesId: null } });
-const paid = () => (account().priority_rank_timestamp = "2026-12-01T00:00:00.000Z");
+const paid = () => (account().enrollment_paid_at = "2026-12-01T00:00:00.000Z");
 
 beforeEach(async () => {
   vi.stubEnv("W9_TIN_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));

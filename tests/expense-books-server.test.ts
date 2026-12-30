@@ -24,7 +24,7 @@ beforeEach(() => {
   for (const [id, at] of [[IDS.b1, "2026-01-01T00:00:00Z"], [IDS.b2, "2026-02-01T00:00:00Z"]] as const) {
     const b = db().table("buyer_accounts").find((x: any) => x.id === id)!;
     b.priority_rank = null;
-    b.priority_rank_timestamp = at;
+    b.enrollment_paid_at = at;
   }
   db().seed("cap_table_entries", [
     { property_id: A, share_number: 1, holder_type: "buyer_account", buyer_account_id: IDS.b1, seller_id: null, acquisition_date: FAR, retention_lock_expires_at: FAR },

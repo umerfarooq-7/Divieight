@@ -154,12 +154,8 @@ function BuyerPodDetailsPage() {
         <Stat label="My shares" value={String(pod.myShares)} hint={`Status: ${pod.myStatus}`} />
         <Stat
           label="Priority rank"
-          value={pod.priorityRank != null ? `#${pod.priorityRank}` : "—"}
-          hint={
-            pod.priorityRankTimestamp
-              ? new Date(pod.priorityRankTimestamp).toLocaleString()
-              : undefined
-          }
+          value={pod.rankedAt ? new Date(pod.rankedAt).toLocaleDateString() : "—"}
+          hint={pod.rankedAt ? `Started at ${new Date(pod.rankedAt).toLocaleTimeString()}` : undefined}
         />
         <Stat
           label="Reserved on"

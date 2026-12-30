@@ -175,7 +175,7 @@ describe("continue without this member", () => {
     complete(M2, { result: "not_eligible", skip: ["w9"] });
     expect((await ticket()).eligible).toBe(false);
     const feeBefore = JSON.stringify(db().table("buyer_enrollment_payments"));
-    const rankBefore = account().priority_rank_timestamp ?? null;
+    const rankBefore = account().enrollment_paid_at ?? null;
     harness.userId = USERS.b1;
     await removeAccountMember({ data: { actingMemberId: M1, memberId: M2 } });
     expect(member(M2).status).toBe("removed");
@@ -184,7 +184,7 @@ describe("continue without this member", () => {
     expect(r.members.map((m) => m.memberId)).toEqual([M1]);
     // No admin approval, no discretion, fee and rank untouched.
     expect(JSON.stringify(db().table("buyer_enrollment_payments"))).toBe(feeBefore);
-    expect(account().priority_rank_timestamp ?? null).toBe(rankBefore);
+    expect(account().enrollment_paid_at ?? null).toBe(rankBefore);
     expect(db().audits("buyer.member_removed")[0]!.metadata).toMatchObject({ acted_by_member_id: M1 });
   });
 

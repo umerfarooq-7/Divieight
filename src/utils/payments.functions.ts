@@ -175,12 +175,12 @@ export const createBuyerEnrollmentCheckout = createServerFn({ method: "POST" })
 
     const { data: account } = await supabase
       .from("buyer_accounts")
-      .select("id, email, priority_rank_timestamp")
+      .select("id, email, enrollment_paid_at")
       .eq("auth_user_id", userId)
       .maybeSingle();
 
     if (!account) return { error: ONE_FEE_MESSAGE };
-    if (account.priority_rank_timestamp) {
+    if (account.enrollment_paid_at) {
       return { error: "Your enrollment fee has already been paid." };
     }
 
@@ -228,14 +228,14 @@ export const createBuyerEnrollmentCheckout = createServerFn({ method: "POST" })
     }
   });
 
-type BuyerConfirmResult = { paid: boolean; priorityRankTimestamp?: string } | { error: string };
+type BuyerConfirmResult = { paid: boolean; enrollmentPaidAt?: string } | { error: string };
 
 /**
  * Confirms the buyer enrollment payment server-side against Stripe.
  *
- * CRITICAL: `priority_rank_timestamp` (millisecond precision) determines buyer
- * seniority. It is stamped ONLY here, after Stripe reports payment_status
- * === "paid", and it is never overwritten once set.
+ * `enrollment_paid_at` means the fee is paid, and the 12-month term counts from it.
+ * It is stamped ONLY here, after Stripe reports payment_status === "paid", and it is
+ * never overwritten once set. It gives no Priority Rank: that starts with interest in a home.
  * TODO: swap to live keys + a Stripe webhook (checkout.session.completed) as
  * the authoritative confirmation path when going live.
  */
@@ -273,23 +273,23 @@ export const confirmBuyerEnrollmentPayment = createServerFn({ method: "POST" })
 
       const { data: account } = await supabaseAdmin
         .from("buyer_accounts")
-        .select("id, priority_rank_timestamp")
+        .select("id, enrollment_paid_at")
         .eq("auth_user_id", context.userId)
         .maybeSingle();
 
       if (!account) return { error: "No buyer account found for this user." };
 
-      let stamp = account.priority_rank_timestamp;
+      let stamp = account.enrollment_paid_at;
       if (!stamp) {
         stamp = new Date().toISOString(); // millisecond precision
         await supabaseAdmin
           .from("buyer_accounts")
-          .update({ priority_rank_timestamp: stamp })
+          .update({ enrollment_paid_at: stamp })
           .eq("id", account.id)
-          .is("priority_rank_timestamp", null);
+          .is("enrollment_paid_at", null);
       }
 
-      return { paid: true, priorityRankTimestamp: stamp ?? undefined };
+      return { paid: true, enrollmentPaidAt: stamp ?? undefined };
     } catch (error) {
       return { error: getStripeErrorMessage(error) };
     }

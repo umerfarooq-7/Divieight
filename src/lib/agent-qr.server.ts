@@ -133,12 +133,12 @@ export async function revokeToken(db: Db, params: { userId: string; tokenId: str
  * opened afterwards, so they aren't stamped.
  */
 export async function stampBuyer(db: Db, params: { userId: string; tokens: string[] }): Promise<{ stamped: boolean; keep: boolean }> {
-  const { data: buyer } = await db.from("buyer_accounts").select("id, priority_rank_timestamp").eq("auth_user_id", params.userId).maybeSingle();
+  const { data: buyer } = await db.from("buyer_accounts").select("id, enrollment_paid_at").eq("auth_user_id", params.userId).maybeSingle();
   if (!buyer) return { stamped: false, keep: true };
 
   const { data: existing, error: missing } = await db.from("buyer_attribution").select("id").eq("buyer_user_id", params.userId).maybeSingle();
   if (missing) return { stamped: false, keep: true }; // before the SQL is run
-  if (existing || buyer.priority_rank_timestamp) return { stamped: false, keep: false };
+  if (existing || buyer.enrollment_paid_at) return { stamped: false, keep: false };
 
   for (const token of params.tokens.filter(isAnyAttributionToken)) {
     // A /a link's token (twelve characters), or an older /r link's (eight): either way it is only a suggestion.

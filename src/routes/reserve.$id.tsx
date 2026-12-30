@@ -5,6 +5,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, Lock, ShieldAlert, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { EightSlicesTracker } from "@/components/EightSlicesTracker";
+import { OtherHomesDialog } from "@/components/InterestButton";
+import type { OtherHome } from "@/lib/priority-rank";
 import { PodCompositionPanel } from "@/components/PodCompositionPanel";
 import { getMarketplaceProperty } from "@/lib/marketplace.functions";
 import {
@@ -73,6 +75,8 @@ function ReservePage() {
   const [done, setDone] = useState<{ systemLocked: boolean; agentChange: ReservationResult["agentChange"] } | null>(null);
   // Set when the buyer's agent holds this listing: nothing is reserved until
   // they pick a different agent for this property (or let divieight choose).
+  // Other homes the buyer gives up by reserving here: shown, and agreed to, before anything happens.
+  const [others, setOthers] = useState<OtherHome[] | null>(null);
   const [conflict, setConflict] = useState<ReservationResult["conflict"]>(null);
 
   const { data: property, isLoading: propertyLoading } = useQuery({
@@ -118,10 +122,14 @@ function ReservePage() {
       ? (eligibility.reason as keyof typeof RESERVATION_BLOCK_COPY)
       : null;
 
-  async function confirm(agent?: { replacementAgentId?: string; autoAssignAgent?: boolean }) {
+  async function confirm(agent?: { replacementAgentId?: string; autoAssignAgent?: boolean; confirmedHomes?: string[] }) {
     setSubmitting(true);
     const result = await reserve({ data: { propertyId: id, ...agent } });
     setSubmitting(false);
+    if (!result.ok && result.reason === "needs_confirmation") {
+      setOthers(result.otherHomes ?? []);
+      return;
+    }
     if (!result.ok && result.reason === "dual_agency_conflict") {
       setConflict(result.conflict ?? null);
       return;
@@ -175,6 +183,19 @@ function ReservePage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
+      <OtherHomesDialog
+        open={others !== null}
+        onOpenChange={(v) => !v && setOthers(null)}
+        title="Reserve here and give up the other home?"
+        intro="You already have a place in another home."
+        others={others ?? []}
+        confirmLabel="Yes, reserve here"
+        onConfirm={() => {
+          const homes = (others ?? []).map((h) => h.propertyId);
+          setOthers(null);
+          void confirm({ confirmedHomes: homes });
+        }}
+      />
       <AlertDialog open={lastShareOpen} onOpenChange={setLastShareOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -399,8 +420,8 @@ function ReservePage() {
               {submitting ? "Reserving…" : "Confirm and secure my priority rank"}
             </button>
             <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-              Reserving a share is a commitment to proceed to closing. Withdrawals may forfeit your
-              priority rank.
+              Reserving a share is a commitment to proceed to closing. If you withdraw, your
+              Priority Rank in this home ends and does not come back.
             </p>
           </div>
         </>

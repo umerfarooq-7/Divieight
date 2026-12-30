@@ -486,7 +486,7 @@ function seedResale() {
   cap(3, { holder_type: "buyer_account", buyer_account_id: IDS.b2, account_member_names: ["Carol Two"] });
   cap(4, { holder_type: "retained_seller", seller_id: IDS.seller });
   cap(5, { holder_type: "buyer_account", buyer_account_id: IDS.b3, account_member_names: ["Dan Three"] });
-  const rank = (id: string, at: string) => (db().table("buyer_accounts").find((b) => b.id === id)!.priority_rank_timestamp = at);
+  const rank = (id: string, at: string) => (db().table("buyer_accounts").find((b) => b.id === id)!.enrollment_paid_at = at);
   rank(IDS.b1, "2026-01-01T00:00:00.000Z");
   rank(IDS.b2, "2026-02-01T00:00:00.000Z");
   rank(IDS.b3, "2026-03-01T00:00:00.000Z");

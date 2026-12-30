@@ -57,7 +57,7 @@ interface AccountRow {
   email: string;
   golden_ticket_issued: boolean;
   /** Stamped when the enrollment fee is paid. */
-  priority_rank_timestamp?: string | null;
+  enrollment_paid_at?: string | null;
   liquidity_verified?: boolean | null;
   liquidity_status?: string | null;
   /** Set when this is the second person's own login: the only member they can act as is this one. */
@@ -69,11 +69,11 @@ interface AccountRow {
  * Everything member-level goes through this, so each login only ever reaches its own steps.
  */
 export async function accountFor(db: Db, userId: string): Promise<AccountRow> {
-  const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp, liquidity_verified, liquidity_status").eq("auth_user_id", userId).maybeSingle();
+  const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, enrollment_paid_at, liquidity_verified, liquidity_status").eq("auth_user_id", userId).maybeSingle();
   if (data) return data as AccountRow;
   const { data: member } = await db.from("account_members").select("id, buyer_account_id").eq("auth_user_id", userId).eq("status", "active").maybeSingle();
   if (!member) throw new Error("No buyer account");
-  const { data: account } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, priority_rank_timestamp, liquidity_verified, liquidity_status").eq("id", (member as { buyer_account_id: string }).buyer_account_id).maybeSingle();
+  const { data: account } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, enrollment_paid_at, liquidity_verified, liquidity_status").eq("id", (member as { buyer_account_id: string }).buyer_account_id).maybeSingle();
   if (!account) throw new Error("No buyer account");
   return { ...(account as AccountRow), viaMemberId: (member as { id: string }).id };
 }

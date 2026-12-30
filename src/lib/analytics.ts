@@ -33,7 +33,7 @@ export interface BuyerAcct {
   id: string;
   created_at: string;
   onboarding_status: string | null;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
   golden_ticket_issued: boolean | null;
   golden_ticket_issued_at: string | null;
   market: string | null;
@@ -128,7 +128,7 @@ export function computeAnalytics(facts: AnalyticsFacts, founderFacts: FounderFac
 
   const read = new Set(facts.eligibilityRead.filter((id) => ids.has(id)));
   const declared = new Set(facts.declarationComplete.filter((id) => ids.has(id)));
-  const paid = accounts.filter((a) => a.priority_rank_timestamp);
+  const paid = accounts.filter((a) => a.enrollment_paid_at);
   const golden = accounts.filter((a) => a.golden_ticket_issued);
   const steps = [
     { key: "registered", label: "Registered", count: accounts.length },
@@ -142,8 +142,8 @@ export function computeAnalytics(facts: AnalyticsFacts, founderFacts: FounderFac
   const funnel = steps.map((s, i) => ({ ...s, pctOfRegistered: pct(s.count, accounts.length), pctOfPrevious: i === 0 ? null : pct(s.count, steps[i - 1]!.count) }));
 
   const milestones = {
-    registeredToFeePaid: average(paid.map((a) => daysBetween(a.created_at, a.priority_rank_timestamp)).filter((v): v is number => v != null)),
-    feePaidToGoldenTicket: average(golden.map((a) => daysBetween(a.priority_rank_timestamp, a.golden_ticket_issued_at)).filter((v): v is number => v != null)),
+    registeredToFeePaid: average(paid.map((a) => daysBetween(a.created_at, a.enrollment_paid_at)).filter((v): v is number => v != null)),
+    feePaidToGoldenTicket: average(golden.map((a) => daysBetween(a.enrollment_paid_at, a.golden_ticket_issued_at)).filter((v): v is number => v != null)),
     listedToEightOfEight: founder.velocity.averages.liveToFull,
     eightOfEightToClosed: founder.velocity.averages.fullToClosed,
     listedToClosed: founder.velocity.averages.liveToClosed,
@@ -283,8 +283,8 @@ export function complianceReport(facts: AnalyticsFacts, founderFacts: FounderFac
     for (const id of new Set(accountIds)) {
       const a = acct.get(id);
       if (!a) continue;
-      const m = evaluateMaintenance({ goldenTicketIssued: !!a.golden_ticket_issued, onboardingStatus: a.onboarding_status ?? "", paid: !!a.priority_rank_timestamp, lastActivityAt: a.last_activity_at, stallWarningSentAt: a.stall_warning_sent_at, now: now.getTime() });
-      const isPaid = !!a.priority_rank_timestamp;
+      const m = evaluateMaintenance({ goldenTicketIssued: !!a.golden_ticket_issued, onboardingStatus: a.onboarding_status ?? "", paid: !!a.enrollment_paid_at, lastActivityAt: a.last_activity_at, stallWarningSentAt: a.stall_warning_sent_at, now: now.getTime() });
+      const isPaid = !!a.enrollment_paid_at;
       if (isPaid && !a.golden_ticket_issued && a.onboarding_status !== "archived" && (m.action !== "none" || m.daysInactive >= STALL_DAYS)) {
         stalled += 1;
         longest = Math.max(longest, m.daysInactive);

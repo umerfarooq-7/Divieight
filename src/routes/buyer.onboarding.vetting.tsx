@@ -42,7 +42,7 @@ export const Route = createFileRoute("/buyer/onboarding/vetting")({
 interface BuyerRow {
   id: string;
   onboarding_status: string;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
 }
 
 interface MemberRow {
@@ -107,7 +107,7 @@ function VettingForMember({ actingMemberId, onSwitch }: { actingMemberId: string
       }
       setCoBuyerLogin(b.coBuyer);
       // Route guard: vetting only unlocks once the enrollment payment cleared (the second person never pays, so nothing is asked of them here).
-      if (!b.coBuyer && !b.priority_rank_timestamp) {
+      if (!b.coBuyer && !b.enrollment_paid_at) {
         navigate({ to: "/buyer/onboarding/payment", replace: true });
         return;
       }

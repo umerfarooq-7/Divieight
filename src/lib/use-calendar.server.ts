@@ -4,6 +4,7 @@
  * Digital Key or status check applies (Rev 48 floor).
  */
 
+import { compareRanks, ranksByBuyer, type RankRow } from "@/lib/priority-rank";
 import { deliver } from "@/lib/authorization.notify.server";
 import { loadOwnerProperty } from "@/lib/owner.functions";
 import {
@@ -57,20 +58,19 @@ export interface RankedHolder {
   isRetainedSeller: boolean;
 }
 
-/** Holders in pick order: buyers by rank, then earliest priority timestamp; the retained seller last. */
+/** Holders in pick order: buyers by their Priority Rank in this home; the retained seller last (until the new schedule, which places them by their own rank). */
 export async function rankedHolders(db: Db, propertyId: string): Promise<RankedHolder[]> {
   const { data } = await db
     .from("cap_table_entries")
     .select("holder_type, buyer_account_id, seller_id, account_member_names")
     .eq("property_id", propertyId);
-  return rankHolderRows(db, (data ?? []) as HolderRow[]);
+  return rankHolderRows(db, propertyId, (data ?? []) as HolderRow[]);
 }
 
 export type HolderRow = { holder_type: string; buyer_account_id: string | null; seller_id: string | null; account_member_names: string[] | null };
 
 /** The same ranking, for any set of per-share holder rows (today's cap table, or one rebuilt for a past date). */
-export async function rankHolderRows(db: Db, rows: HolderRow[]): Promise<RankedHolder[]> {
-
+export async function rankHolderRows(db: Db, propertyId: string, rows: HolderRow[]): Promise<RankedHolder[]> {
   const buyers = new Map<string, { shares: number; name: string }>();
   const sellers = new Map<string, number>();
   for (const r of rows) {
@@ -83,15 +83,23 @@ export async function rankHolderRows(db: Db, rows: HolderRow[]): Promise<RankedH
   }
 
   const { data: accounts } = buyers.size
-    ? await db.from("buyer_accounts").select("id, priority_rank, priority_rank_timestamp").in("id", [...buyers.keys()])
+    ? await db.from("buyer_accounts").select("id, priority_rank, enrollment_paid_at").in("id", [...buyers.keys()])
     : { data: [] };
-  const sorted = ((accounts ?? []) as Array<{ id: string; priority_rank: number | null; priority_rank_timestamp: string | null }>).sort((a, b) => {
+  const { data: rankRows } = buyers.size
+    ? await db.from("property_priority_ranks").select("seq, buyer_account_id, seller_id, ranked_at, status, created_at").eq("property_id", propertyId)
+    : { data: [] };
+  const ranks = ranksByBuyer((rankRows ?? []) as RankRow[]);
+  const sorted = ((accounts ?? []) as Array<{ id: string; priority_rank: number | null; enrollment_paid_at: string | null }>).sort((a, b) => {
+    const [ra, rb] = [ranks.get(a.id), ranks.get(b.id)];
+    if (ra && rb) return compareRanks(ra, rb);
+    if (ra || rb) return ra ? -1 : 1;
+    // Nobody here has a rank in this home (its rank ended with the enrollment): the older of the two enrollments first.
     const rank = (a.priority_rank ?? Infinity) - (b.priority_rank ?? Infinity);
     if (rank && Number.isFinite(rank)) return rank;
     if (a.priority_rank != null && b.priority_rank == null) return -1;
     if (a.priority_rank == null && b.priority_rank != null) return 1;
     const time = (s: string | null) => (s ? new Date(s).getTime() : Infinity);
-    const diff = time(a.priority_rank_timestamp) - time(b.priority_rank_timestamp);
+    const diff = time(a.enrollment_paid_at) - time(b.enrollment_paid_at);
     return (Number.isNaN(diff) ? 0 : diff) || a.id.localeCompare(b.id);
   });
 

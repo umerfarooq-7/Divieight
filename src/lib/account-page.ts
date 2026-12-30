@@ -11,7 +11,7 @@ export interface AccountForPage {
   target_zip_codes: Array<{ zip?: string; area?: string }> | null;
   non_negotiable_amenities: string[] | null;
   priority_rank: number | null;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
   golden_ticket_issued: boolean;
   golden_ticket_issued_at: string | null;
   plaid_consent_at: string | null;
@@ -23,4 +23,4 @@ export interface AccountForPage {
 }
 
 export const ACCOUNT_PAGE_COLUMNS =
-  "id, email, phone, onboarding_status, intent, primary_target_market, target_budget, target_budget_bucket, target_zip_codes, non_negotiable_amenities, priority_rank, priority_rank_timestamp, golden_ticket_issued, golden_ticket_issued_at, plaid_consent_at, liquidity_verified, liquidity_status, liquidity_institution";
+  "id, email, phone, onboarding_status, intent, primary_target_market, target_budget, target_budget_bucket, target_zip_codes, non_negotiable_amenities, enrollment_paid_at, golden_ticket_issued, golden_ticket_issued_at, plaid_consent_at, liquidity_verified, liquidity_status, liquidity_institution";

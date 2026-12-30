@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
+import { ENROLLMENT_DAYS } from "@/lib/golden-ticket";
 import {
+  DAY_MS,
   GRACE_DAYS,
   STALL_DAYS,
   evaluateMaintenance,
@@ -18,6 +20,8 @@ export interface MaintenanceRunResult {
   scanned: number;
   warned: number;
   forfeited: number;
+  /** Priority Ranks ended because the account's 12 months are over. */
+  ranksEnded: number;
   rows: MaintenanceResultRow[];
 }
 
@@ -119,7 +123,7 @@ export const runEnrollmentMaintenance = createServerFn({ method: "POST" }).handl
       });
 
       if (verdict.action === "warn") {
-        const message = `Your enrollment has stalled for ${STALL_DAYS} days. Complete your verification within ${GRACE_DAYS} days or your priority rank will be reset.`;
+        const message = `Your enrollment has stalled for ${STALL_DAYS} days. Complete your verification within ${GRACE_DAYS} days or your enrollment and any Priority Rank will end.`;
         await supabaseAdmin
           .from("buyer_accounts")
           .update({ stall_warning_sent_at: new Date().toISOString() })
@@ -133,11 +137,13 @@ export const runEnrollmentMaintenance = createServerFn({ method: "POST" }).handl
 
       if (verdict.action === "forfeit") {
         const message =
-          "Your priority position has been forfeited after the grace period expired. Your Platform Enrollment Fee remains non-refundable. You can re-activate at any time by resuming onboarding — a new priority timestamp is issued when you do.";
+          "Your enrollment ended because the grace period expired, and any Priority Rank ended with it. Your Platform Enrollment Fee remains non-refundable. You can re-activate at any time by resuming onboarding.";
         await supabaseAdmin
           .from("buyer_accounts")
           .update({
             onboarding_status: "archived",
+            // The database ends the account's Priority Rank with it.
+            enrollment_paid_at: null,
             priority_rank_timestamp: null,
             priority_rank: null,
             priority_forfeited_at: new Date().toISOString(),
@@ -158,7 +164,7 @@ export const runEnrollmentMaintenance = createServerFn({ method: "POST" }).handl
             grace_days: GRACE_DAYS,
           },
         });
-        for (const to of await reminderAddresses(a)) await sendEmail(to, "Your divieight priority position was forfeited", message);
+        for (const to of await reminderAddresses(a)) await sendEmail(to, "Your divieight enrollment has ended", message);
         forfeited += 1;
       }
 
@@ -171,6 +177,13 @@ export const runEnrollmentMaintenance = createServerFn({ method: "POST" }).handl
       });
     }
 
-    return { scanned: accounts.length, warned, forfeited, rows };
+    // Enrollments whose 12 months are over: their Priority Rank ends, also for buyers who finished onboarding.
+    const over = new Date(Date.now() - ENROLLMENT_DAYS * DAY_MS).toISOString();
+    const { data: expired } = await (supabaseAdmin as unknown as { from: (t: string) => any }).from("buyer_accounts").select("id").lt("enrollment_paid_at", over);
+    const expiredHeld = await heldAccountIds(supabaseAdmin as never, ((expired ?? []) as Array<{ id: string }>).map((x) => x.id));
+    const { endRanksAfterTerm } = await import("@/lib/priority-rank.server");
+    const ranksEnded = await endRanksAfterTerm(supabaseAdmin as never, { now: new Date().toISOString(), heldAccountIds: [...expiredHeld] });
+
+    return { scanned: accounts.length, warned, forfeited, ranksEnded, rows };
   },
 );

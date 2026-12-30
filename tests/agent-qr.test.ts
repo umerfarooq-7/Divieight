@@ -21,7 +21,7 @@ const DAY = 86_400_000;
 function seed() {
   seedPod(db());
   // A buyer still onboarding: seedPod's accounts count as already enrolled only if paid.
-  for (const b of db().table("buyer_accounts")) b.priority_rank_timestamp = null;
+  for (const b of db().table("buyer_accounts")) b.enrollment_paid_at = null;
 }
 
 const defaultToken = async (agentUser: string) => {
@@ -222,7 +222,7 @@ describe("the stamp", () => {
   it("a buyer who already paid the fee isn't claimed by a link opened afterwards", async () => {
     seed();
     const t = await defaultToken(USERS.ra);
-    db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.priority_rank_timestamp = new Date().toISOString();
+    db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.enrollment_paid_at = new Date().toISOString();
     expect(await stamp(USERS.b1, [t.token])).toEqual({ stamped: false, keep: false });
     expect(stamps()).toEqual([]);
   });

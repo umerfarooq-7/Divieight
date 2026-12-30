@@ -5,15 +5,16 @@
  * re-filled from the pool of vetted (Golden Ticket) buyers. Candidate
  * identification reuses the same Compatibility Filter used on the public
  * marketplace, plus a geographic overlap check, then ranks strictly by
- * priority_rank_timestamp (earliest wins).
+ * Priority Rank in this home (earliest interest first), then by the date the fee was paid.
  */
 
 export interface SubstitutionCandidate {
   buyerAccountId: string;
   email: string;
   primaryName: string;
-  priorityRank: number | null;
-  priorityRankTimestamp: string | null;
+  /** When their Priority Rank in this home started, if they showed interest in it. */
+  rankedAt: string | null;
+  enrolledAt: string | null;
   intent: string | null;
   primaryTargetMarket: string | null;
   targetBudget: number | null;

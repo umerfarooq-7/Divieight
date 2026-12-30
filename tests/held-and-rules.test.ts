@@ -188,7 +188,7 @@ describe("1. the held-account reminder", () => {
   it("the account is untouched by all of it: never warned, forfeited or charged", async () => {
     result(BOB, "held", 100);
     result(ALICE, "eligible", 100);
-    Object.assign(db().table("buyer_accounts").find((a) => a.id === IDS.b1)!, { onboarding_status: "vetting_pending", priority_rank_timestamp: "2026-09-01T00:00:00Z", last_activity_at: ago(100, Date.now()), stall_warning_sent_at: ago(80, Date.now()) });
+    Object.assign(db().table("buyer_accounts").find((a) => a.id === IDS.b1)!, { onboarding_status: "vetting_pending", enrollment_paid_at: "2026-09-01T00:00:00Z", last_activity_at: ago(100, Date.now()), stall_warning_sent_at: ago(80, Date.now()) });
     db().seed("buyer_enrollment_payments", [{ buyer_account_id: IDS.b1, auth_user_id: USERS.b1, status: "paid", amount_cents: 257000, environment: "test" }]);
     const before = JSON.stringify(db().table("buyer_accounts").find((a) => a.id === IDS.b1));
     await runHeldReminders(db() as never, Date.now());

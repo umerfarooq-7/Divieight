@@ -239,8 +239,8 @@ export async function inviteNextCandidate(
       invitation_id: (invitation as any)?.id ?? null,
       sequence,
       buyer_account_id: candidate.buyerAccountId,
-      priority_rank: candidate.priorityRank,
-      priority_rank_timestamp: candidate.priorityRankTimestamp,
+      ranked_at: candidate.rankedAt,
+      enrolled_at: candidate.enrolledAt,
       matched_on: candidate.matchedOn,
       window_hours: win.hours,
       window_shortened: win.shortened,
@@ -357,6 +357,9 @@ export async function respondToInvitation(
     .eq("id", params.buyerAccountId)
     .maybeSingle();
   if (!buyer?.liquidity_verified) return { ok: false, reason: "not_liquidity_verified" as const };
+  // One group at a time. A rank without a share elsewhere simply ends (the database does it).
+  const { otherHomes } = await import("@/lib/priority-rank.server");
+  if ((await otherHomes(db as never, params.buyerAccountId, invitation.property_id)).some((h) => h.reservationId)) return { ok: false, reason: "in_another_group" as const };
 
   const { data: inserted, error: insertError } = await db
     .from("pod_reservations")

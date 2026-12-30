@@ -45,6 +45,8 @@ const B = "prop-listed-by-ra";
 /** B1 already holds a share in A (fixture) and is tethered to RA, who lists property B. */
 function seed() {
   seedPod(db());
+  // The buyer's other home has closed: until it does, they can join one group at a time (priority-rank.test.ts).
+  db().table("properties").find((p) => p.id === IDS.property)!.listing_status = "active";
   db().seed("properties", [
     { id: B, address: "9 Listing Ln", city: "Cody", state: "WY", zip: "82414", seller_id: IDS.seller, listing_status: "forming", listing_agent_id: IDS.ra, exit_type: "full_exit" },
   ]);

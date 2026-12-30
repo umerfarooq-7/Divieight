@@ -34,13 +34,13 @@ export const Route = createFileRoute("/buyer/onboarding/payment")({
       {
         name: "description",
         content:
-          "Review and sign the Priority Reservation Agreement and pay the $2,570 platform enrollment fee to lock in your buyer priority rank.",
+          "Review and sign the Priority Reservation Agreement and pay the $2,570 platform enrollment fee to start your 12-month enrollment.",
       },
       { property: "og:title", content: "Priority Reservation Agreement & fee — divieight" },
       {
         property: "og:description",
         content:
-          "Sign the Priority Reservation Agreement and pay the enrollment fee to secure your buyer priority rank.",
+          "Sign the Priority Reservation Agreement and pay the enrollment fee to start your enrollment.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/buyer/onboarding/payment")({
 type BuyerRow = {
   id: string;
   onboarding_status: string;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
   intent: string | null;
   primary_target_market: string | null;
 };
@@ -86,7 +86,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   const [showCheckout, setShowCheckout] = useState(false);
 
   const [paid, setPaid] = useState(false);
-  const [rankStamp, setRankStamp] = useState<string | null>(null);
+  const [paidAt, setPaidAt] = useState<string | null>(null);
   // What was actually charged, once paid.
   const [paidCents, setPaidCents] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -119,9 +119,9 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
       setCoBuyerLogin(account.coBuyer);
       if (account.coBuyer) {
         setPaid(true);
-      } else if (account.priority_rank_timestamp) {
+      } else if (account.enrollment_paid_at) {
         setPaid(true);
-        setRankStamp(account.priority_rank_timestamp);
+        setPaidAt(account.enrollment_paid_at);
         const { data: paidRows } = await supabase.from("buyer_enrollment_payments").select("amount_cents").eq("buyer_account_id", account.id).eq("status", "paid").limit(1);
         if (!cancelled) setPaidCents((paidRows?.[0] as { amount_cents?: number } | undefined)?.amount_cents ?? null);
       }
@@ -151,7 +151,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         if (cancelled) return;
         setReviewed(rv.acknowledged);
         // Not yet through the Pre-Payment Review (and not back from Stripe): that screen comes first.
-        if (!rv.acknowledged && !account.priority_rank_timestamp && !sessionId && !account.coBuyer) {
+        if (!rv.acknowledged && !account.enrollment_paid_at && !sessionId && !account.coBuyer) {
           navigate({ to: "/buyer/onboarding/pra-review", replace: true });
           return;
         }
@@ -187,14 +187,14 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
       }
       setPaid(true);
       setShowCheckout(false);
-      setRankStamp(result.priorityRankTimestamp ?? null);
-      toast.success("Payment received — your priority rank is locked in.");
+      setPaidAt(result.enrollmentPaidAt ?? null);
+      toast.success("Payment received. Your 12-month enrollment has started.");
       void logAudit({
         actorId: user.id,
         actionType: "buyer.enrollment_fee_paid",
         entityType: "payment",
         entityId: sessionId,
-        metadata: { priority_rank_timestamp: result.priorityRankTimestamp },
+        metadata: { enrollment_paid_at: result.enrollmentPaidAt },
       });
     })();
     return () => {
@@ -256,7 +256,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
           <p className="mt-3 text-base text-muted-foreground">
             {coBuyerLogin
               ? "Review the full agreement, then sign it with your own legal name."
-              : `Review the full agreement, pay the one-time Platform Enrollment Fee (${formatUsd(feeCents)}, once for your whole account), then sign to lock in your priority rank.`}
+              : `Review the full agreement, pay the one-time Platform Enrollment Fee (${formatUsd(feeCents)}, once for your whole account), then sign.`}
           </p>
         </div>
 
@@ -291,10 +291,9 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
                 <p className="text-sm font-medium text-foreground">
                   {coBuyerLogin ? "Priority Reservation Agreement" : `Enrollment fee paid — ${formatUsd(paidCents ?? feeCents)}`}
                 </p>
-                {rankStamp && !coBuyerLogin ? (
+                {paidAt && !coBuyerLogin ? (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Priority rank timestamp:{" "}
-                    <span className="font-mono">{rankStamp}</span>
+                    Paid on {new Date(paidAt).toLocaleString()}. Your 12-month enrollment counts from this date.
                   </p>
                 ) : null}
                 <p className="mt-3 text-sm text-muted-foreground">
@@ -389,7 +388,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
                   Pay {formatUsd(feeCents)} now
                 </button>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Your priority rank timestamp is recorded only after payment clears.
+                  The fee gives no Priority Rank by itself. Your rank starts when you show interest in a home.
                 </p>
                 {!reviewed ? (
                   <p role="alert" className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground">

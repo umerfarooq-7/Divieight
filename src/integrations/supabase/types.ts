@@ -728,6 +728,8 @@ export type Database = {
           primary_target_market: string | null
           priority_forfeited_at: string | null
           priority_rank: number | null
+          enrollment_paid_at: string | null
+
           priority_rank_timestamp: string | null
           stall_warning_sent_at: string | null
           target_budget: number | null
@@ -759,6 +761,8 @@ export type Database = {
           primary_target_market?: string | null
           priority_forfeited_at?: string | null
           priority_rank?: number | null
+          enrollment_paid_at?: string | null
+
           priority_rank_timestamp?: string | null
           stall_warning_sent_at?: string | null
           target_budget?: number | null
@@ -790,6 +794,8 @@ export type Database = {
           primary_target_market?: string | null
           priority_forfeited_at?: string | null
           priority_rank?: number | null
+          enrollment_paid_at?: string | null
+
           priority_rank_timestamp?: string | null
           stall_warning_sent_at?: string | null
           target_budget?: number | null

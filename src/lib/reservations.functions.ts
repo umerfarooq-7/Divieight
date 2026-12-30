@@ -92,12 +92,14 @@ export const checkReservationEligibility = createServerFn({ method: "GET" })
 export const createReservation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (data: { propertyId: string; replacementAgentId?: string | null; autoAssignAgent?: boolean }) => ({
+    (data: { propertyId: string; replacementAgentId?: string | null; autoAssignAgent?: boolean; confirmedHomes?: string[] }) => ({
       propertyId: String(data.propertyId),
       // Only used to resolve a dual-agency conflict on this property.
       replacementAgentId: data.replacementAgentId ? String(data.replacementAgentId) : null,
       // "Let divieight choose": queues a request; nothing is reserved until assigned.
       autoAssignAgent: data.autoAssignAgent === true,
+      // Other homes the buyer has seen, and agreed, that they give up by reserving here.
+      confirmedHomes: Array.isArray(data.confirmedHomes) ? data.confirmedHomes.map(String).slice(0, 20) : [],
     }),
   )
   .handler(async ({ data, context }): Promise<ReservationResult> => {
@@ -212,7 +214,15 @@ export const createReservation = createServerFn({ method: "POST" })
       }
       return { ...fail("awaiting_platform_assignment"), conflict };
     } else {
-      const { data: made, error } = await (adminDb as any).rpc("reserve_share", { p_property_id: data.propertyId, p_buyer_account_id: buyer.id });
+      // One home at a time: a rank, or a place in a group, in another home ends with this reservation, and the buyer agrees to that first.
+      const { afterGroupsLeft, leaveProblem, otherHomes, reservationsToLeave } = await import("@/lib/priority-rank.server");
+      const others = await otherHomes(adminDb as never, buyer.id, data.propertyId);
+      const problem = leaveProblem(others, data.confirmedHomes);
+      if (problem) return { ...fail(problem.reason), message: problem.message, otherHomes: others };
+      const leave = reservationsToLeave(others);
+      const { data: made, error } = leave.length
+        ? await (adminDb as any).rpc("reserve_share_and_leave", { p_property_id: data.propertyId, p_buyer_account_id: buyer.id, p_leave: leave })
+        : await (adminDb as any).rpc("reserve_share", { p_property_id: data.propertyId, p_buyer_account_id: buyer.id });
       if (error || !made) {
         if (error) console.error("reserve_share failed", error);
         return fail("error");
@@ -226,6 +236,7 @@ export const createReservation = createServerFn({ method: "POST" })
         systemLockApplied: Boolean(made.system_lock_applied),
         availableAfter: Number(made.available_after),
       };
+      if (leave.length) await afterGroupsLeft(adminDb as never, userId, made.left);
     }
 
     const after = await fetchPodComposition(data.propertyId);
@@ -410,79 +421,8 @@ export const withdrawReservation = createServerFn({ method: "POST" })
     if (error) return { ok: false, reason: "error" };
     if (!released?.length) return { ok: false, reason: "not_active" };
 
-    // Releasing System Lock needs to bypass seller-scoped RLS on properties.
-    let candidateCount = 0;
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
-      const { data: property } = await supabaseAdmin
-        .from("properties")
-        .select(
-          "id, address, city, state, zip, usage_tag, listing_price, listing_status, exit_type, retained_shares",
-        )
-        .eq("id", reservation.property_id)
-        .maybeSingle();
-
-      if (property?.listing_status === "system_lock") {
-        await supabaseAdmin
-          .from("properties")
-          .update({ listing_status: "forming" as const })
-          .eq("id", property.id);
-      }
-
-      if (property) {
-        // Cap table always reflects the current holders.
-        const { syncCapTable } = await import("@/lib/entity-genesis.server");
-        await syncCapTable(supabaseAdmin as never, {
-          propertyId: property.id,
-          actorId: userId,
-          reason: "reservation_withdrawn",
-        });
-
-        // A chosen Heavy Lifting Agent whose last buyer just left is cleared.
-        const { clearIfNoBuyerLeft } = await import("@/lib/hla-selection.server");
-        await clearIfNoBuyerLeft(supabaseAdmin as never, property.id, userId);
-
-        // Platform-driven substitution: remaining members get a redacted
-        // vacancy notice, and exactly one candidate is invited at a time.
-        const { openSubstitution } = await import("@/lib/substitution-invite.server");
-        const result = await openSubstitution(supabaseAdmin as never, {
-          propertyId: property.id,
-          vacatedReservationId: reservation.id,
-          actorId: userId,
-          cause: "withdrawal",
-        });
-        candidateCount = result.invited ? 1 : 0;
-
-        await supabase.from("audit_log").insert({
-          actor_id: userId,
-          actor_type: "buyer",
-          action_type: "substitution.pipeline_opened",
-          entity_type: "property",
-          entity_id: property.id,
-          metadata: {
-            reservation_id: reservation.id,
-            invitation_sent: result.invited,
-            invitation_id: result.invited ? result.invitationId : null,
-            outcome: result.invited ? "invited" : result.reason,
-          } as never,
-        });
-      }
-    } catch {
-      // withdrawal stands even if lock release / candidate scan fails
-    }
-
-    await supabase.from("audit_log").insert({
-      actor_id: userId,
-      actor_type: "buyer",
-      action_type: "buyer.reservation_withdrawn",
-      entity_type: "property",
-      entity_id: reservation.property_id,
-      metadata: {
-        reservation_id: reservation.id,
-        shares_released: reservation.shares_reserved,
-        candidates_identified: candidateCount,
-      } as never,
-    });
+    const { afterGroupLeft } = await import("@/lib/leave-group.server");
+    await afterGroupLeft(writer as never, { userId, reservationId: reservation.id, propertyId: reservation.property_id, shares: reservation.shares_reserved, cause: "withdrawal" });
 
     return { ok: true, reason: "ok" };
   });
@@ -502,7 +442,7 @@ export const getMyPodDetails = createServerFn({ method: "GET" })
 
     const { buyerAccountByLogin } = await import("@/lib/property-members.server");
     const { supabaseAdmin: lookup } = await import("@/integrations/supabase/admin.server");
-    const buyer = await buyerAccountByLogin<any>(lookup as never, userId, "id, priority_rank, priority_rank_timestamp, tethered_resident_agent_id");
+    const buyer = await buyerAccountByLogin<any>(lookup as never, userId, "id, tethered_resident_agent_id");
     if (!buyer) return { error: "Buyer account not found." };
     {
       // Show the buyer's agent on THIS property (per-property agent where one applies).
@@ -567,7 +507,8 @@ export const getMyPodDetails = createServerFn({ method: "GET" })
     const members = (reservations ?? []).map((r: any, i: number) => ({
       label: r.buyer_account_id === buyer.id ? "You" : `Member ${i + 1}`,
       shares: r.shares_reserved ?? 1,
-      reservedAt: r.reserved_at ?? null,
+      // Another member's reservation time can be their rank time, so only the buyer's own is shown.
+      reservedAt: r.buyer_account_id === buyer.id ? (r.reserved_at ?? null) : null,
       isMine: r.buyer_account_id === buyer.id,
     }));
 
@@ -628,8 +569,7 @@ export const getMyPodDetails = createServerFn({ method: "GET" })
       myShares: mine.shares_reserved ?? 0,
       myStatus: mine.status,
       myReservedAt: mine.reserved_at ?? null,
-      priorityRank: buyer.priority_rank ?? null,
-      priorityRankTimestamp: buyer.priority_rank_timestamp ?? null,
+      rankedAt: await (await import("@/lib/priority-rank.server")).ownRankTime(supabaseAdmin, buyer.id, data.propertyId),
       members,
       tetheredAgentName: buyer.tethered_resident_agent_id
         ? (names.get(buyer.tethered_resident_agent_id) ?? null)

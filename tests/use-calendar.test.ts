@@ -52,8 +52,8 @@ function seed() {
   installRpcs();
   db().seed("properties", [{ id: B, address: "77 Second St", city: "Casper", state: "WY", zip: "82601", seller_id: "seller-2" }]);
   db().seed("sellers", [{ id: IDS.seller, email: "seller@test.local", full_name: "Sam Seller" }]);
-  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { priority_rank: null, priority_rank_timestamp: "2026-01-01T00:00:00.000Z" });
-  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b2)!, { priority_rank: null, priority_rank_timestamp: "2026-02-01T00:00:00.000Z" });
+  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { priority_rank: null, enrollment_paid_at: "2026-01-01T00:00:00.000Z" });
+  Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b2)!, { priority_rank: null, enrollment_paid_at: "2026-02-01T00:00:00.000Z" });
   const cap = (property_id: string, share_number: number, holder: Record<string, unknown>) =>
     db().seed("cap_table_entries", [{ property_id, share_number, buyer_account_id: null, seller_id: null, account_member_names: [], ...holder }]);
   for (const n of [1, 2]) cap(A, n, { holder_type: "buyer_account", buyer_account_id: IDS.b1, account_member_names: ["Alice One", "Bob One"] });

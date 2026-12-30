@@ -48,7 +48,7 @@ function seed() {
   ]);
   db().rpcResults.complete_resale_transaction = mirrorSync;
 }
-const rank = (id: string, at: string) => (db().table("buyer_accounts").find((b) => b.id === id)!.priority_rank_timestamp = at);
+const rank = (id: string, at: string) => (db().table("buyer_accounts").find((b) => b.id === id)!.enrollment_paid_at = at);
 
 /** Stands in for complete_resale_transaction in resale-completion.sql. */
 function mirrorSync(args: { _transaction: string; _actor: string }) {

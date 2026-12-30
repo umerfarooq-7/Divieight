@@ -22,7 +22,7 @@ export interface UploadedDocument {
 interface Account {
   id: string;
   onboarding_status: string;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
   golden_ticket_issued: boolean;
   liquidity_verified: boolean;
   liquidity_status: string;
@@ -80,7 +80,7 @@ export async function saveLifestyle(db: Db, params: { userId: string; locations:
 
   let next: string | null = null;
   if (account.onboarding_status === "lifestyle_survey_pending") next = "payment_pending";
-  else if (["not_started", "verification_pending"].includes(account.onboarding_status) && !account.priority_rank_timestamp) {
+  else if (["not_started", "verification_pending"].includes(account.onboarding_status) && !account.enrollment_paid_at) {
     const { data: members } = await db.from("account_members").select("*").eq("buyer_account_id", account.id).eq("status", "active").eq("role", "primary");
     const holder = ((members ?? []) as Array<Parameters<typeof identityComplete>[0] & { id: string; id_document_url: string | null }>)[0];
     const { data: checks } = holder ? await db.from("member_liveness_checks").select("account_member_id, status, created_at").eq("account_member_id", holder.id) : { data: [] };
@@ -107,7 +107,7 @@ export async function finishVettingStep(db: Db, params: { userId: string; acting
   const steps = (await loadMemberSteps(db, account.id)).find((s) => s.memberId === member.id);
   if (!steps?.declaration) throw new Error("Complete your declaration first.");
   if (member.vetting_status !== "cleared") throw new Error("Your eligibility review isn't finished yet.");
-  if (!account.priority_rank_timestamp) throw new Error("Pay the enrollment fee first.");
+  if (!account.enrollment_paid_at) throw new Error("Pay the enrollment fee first.");
   const from = account.onboarding_status;
   // payment_pending stays on an account until every member has signed the PRA; this member may go on once their own is signed.
   const advanced = ["vetting_pending", "verification_pending"].includes(from) || (from === "payment_pending" && steps.pra);
@@ -127,7 +127,7 @@ export async function recordFailedLink(db: Db, params: { userId: string }) {
 /** Proof-of-funds documents, for divieight to review. */
 export async function submitLiquidityDocuments(db: Db, params: { userId: string; documents: Array<{ path: string; name: string }> }) {
   const account = await ownAccount(db, params.userId);
-  if (!account.priority_rank_timestamp) throw new Error("Pay the enrollment fee first.");
+  if (!account.enrollment_paid_at) throw new Error("Pay the enrollment fee first.");
   if (bankCheckComplete(account)) throw new Error("Your liquidity is already verified.");
   const documents = addDocuments(account.liquidity_documents, params.documents, params.userId);
   await change(db, account.id, {

@@ -109,10 +109,10 @@ function AdminSubstitutions() {
                       </div>
                       <div className="text-right">
                         <p className="text-sm font-semibold text-foreground">
-                          {c.priorityRank != null ? `#${c.priorityRank}` : "—"}
+                          {c.rankedAt ? "Interested in this home" : "Enrolled"}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
-                          {when(c.priorityRankTimestamp)}
+                          {when(c.rankedAt ?? c.enrolledAt)}
                         </p>
                       </div>
                     </li>

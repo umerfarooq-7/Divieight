@@ -43,7 +43,7 @@ type BuyerRow = {
   intent: string | null;
   target_budget: number | null;
   target_budget_bucket: string | null;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
   golden_ticket_issued: boolean;
   liquidity_status: string;
   liquidity_verified: boolean;
@@ -121,7 +121,7 @@ function AdminBuyers() {
         supabase
           .from("buyer_accounts")
           .select(
-            "id,auth_user_id,email,phone,onboarding_status,intent,target_budget,target_budget_bucket,priority_rank_timestamp,golden_ticket_issued,liquidity_status,liquidity_verified,last_activity_at,created_at",
+            "id,auth_user_id,email,phone,onboarding_status,intent,target_budget,target_budget_bucket,enrollment_paid_at,golden_ticket_issued,liquidity_status,liquidity_verified,last_activity_at,created_at",
           )
           .order("created_at", { ascending: false }),
         supabase
@@ -264,7 +264,7 @@ function AdminBuyers() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-xs text-muted-foreground">
-                          {when(r.priority_rank_timestamp)}
+                          {when(r.enrollment_paid_at)}
                         </td>
                         <td className="px-4 py-3 text-xs text-muted-foreground">
                           {when(r.last_activity_at)}

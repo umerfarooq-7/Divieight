@@ -135,7 +135,7 @@ function seed() {
   ] as const) {
     const buyer = db().table("buyer_accounts").find((b) => b.id === id)!;
     buyer.priority_rank = null;
-    buyer.priority_rank_timestamp = at;
+    buyer.enrollment_paid_at = at;
   }
   const cap = (property_id: string, share_number: number, holder: Record<string, unknown>) =>
     db().seed("cap_table_entries", [{ property_id, share_number, buyer_account_id: null, seller_id: null, acquisition_date: FAR, retention_lock_expires_at: FAR, ...holder }]);

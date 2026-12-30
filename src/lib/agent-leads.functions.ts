@@ -37,7 +37,6 @@ export interface TetheredBuyer {
   liquidityStatus: string;
   /** Platform Enrollment Fee: 'paid' | 'pending' | 'unpaid'. */
   pefStatus: "paid" | "pending" | "unpaid";
-  priorityRank: number | null;
   tetheredAt: string | null;
   /** Derived per transaction from the agent's markets — never a stored role. */
   residency: Residency;
@@ -61,7 +60,7 @@ export const listMyTetheredBuyers = createServerFn({ method: "POST" })
     const { data: buyers } = await db
       .from("buyer_accounts")
       .select(
-        "id, email, intent, primary_target_market, onboarding_status, golden_ticket_issued, golden_ticket_issued_at, liquidity_verified, liquidity_status, priority_rank, tethered_at",
+        "id, email, intent, primary_target_market, onboarding_status, golden_ticket_issued, golden_ticket_issued_at, liquidity_verified, liquidity_status, tethered_at",
       )
       .eq("tethered_resident_agent_id", agent.id)
       .order("created_at", { ascending: false });
@@ -139,7 +138,6 @@ export const listMyTetheredBuyers = createServerFn({ method: "POST" })
         liquidityVerified: Boolean(r.liquidity_verified),
         liquidityStatus: r.liquidity_status ?? "pending",
         pefStatus: pef,
-        priorityRank: r.priority_rank ?? null,
         tetheredAt: r.tethered_at ?? null,
         residency: residencyFor(agent.markets, (r.primary_target_market ?? "").trim()),
         reservations: byBuyer.get(r.id) ?? [],

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { EightSlicesTracker } from "@/components/EightSlicesTracker";
+import { InterestButton } from "@/components/InterestButton";
 import { getMarketplaceProperty } from "@/lib/marketplace.functions";
 import { knownAmenities } from "@/lib/amenities";
 import { getPodComposition } from "@/lib/reservations.functions";
@@ -422,12 +423,13 @@ function PropertyDetailPage() {
               />
             </div>
 
+            <InterestButton propertyId={id} signedIn={!!user} />
             <Link
               to="/reserve/$id"
               params={{ id }}
-              className="mt-6 flex w-full items-center justify-center rounded-full bg-ink px-4 py-3.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-accent"
+              className="mt-3 flex w-full items-center justify-center rounded-full bg-ink px-4 py-3.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-accent"
             >
-              Secure My Priority Rank
+              Reserve a share
             </Link>
             <button
               type="button"
@@ -438,8 +440,8 @@ function PropertyDetailPage() {
               {saved ? "Saved" : "Save this home"}
             </button>
             <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-              Reserving a rank does not purchase a share. Priority is assigned in the order buyers
-              complete enrollment.
+              Showing interest starts your Priority Rank in this home. It does not reserve or buy a share.
+              Reserving a share also starts it, if you had not shown interest before.
             </p>
           </div>
         </aside>

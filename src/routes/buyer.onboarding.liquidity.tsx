@@ -64,7 +64,7 @@ interface BuyerRow {
   liquidity_status: string;
   liquidity_institution: string | null;
   liquidity_documents: unknown;
-  priority_rank_timestamp: string | null;
+  enrollment_paid_at: string | null;
 }
 
 
@@ -123,7 +123,7 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
       }
       // Gate: liquidity only unlocks after the enrollment payment cleared.
       // The second person gives their own consents here at any time; the bank check itself still waits for the account.
-      if (!b.priority_rank_timestamp && !b.coBuyer) {
+      if (!b.enrollment_paid_at && !b.coBuyer) {
         navigate({ to: "/buyer/onboarding/payment", replace: true });
         return;
       }
@@ -356,12 +356,12 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
       </section>
 
       {/* Plaid Link */}
-      {!verified && !buyer.priority_rank_timestamp ? (
+      {!verified && !buyer.enrollment_paid_at ? (
         <p className="mt-6 rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground shadow-sm">
           The bank check is done once for the account. It opens when the account holder has finished setting up the account.
         </p>
       ) : null}
-      {!verified && buyer.priority_rank_timestamp ? (
+      {!verified && buyer.enrollment_paid_at ? (
         <section className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm">
           <h2 className="font-display text-lg font-semibold text-foreground">
             Connect your bank
