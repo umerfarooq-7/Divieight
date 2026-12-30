@@ -126,7 +126,7 @@ export const getMyHolidayLists = createServerFn({ method: "GET" })
     propertyId: required(input?.propertyId, "property"),
   }))
   .handler(async ({ data, context }) =>
-    (await server()).mySelection(await adminDb(), context.userId, data.propertyId),
+    (await server()).myUseSchedule(await adminDb(), context.userId, data.propertyId),
   );
 
 export const saveMyHolidayList = createServerFn({ method: "POST" })

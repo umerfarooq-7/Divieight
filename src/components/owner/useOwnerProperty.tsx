@@ -71,7 +71,7 @@ export function OwnershipPendingNotice({ label, propertyId }: { label: string; p
         ) : null}
         {propertyId ? (
           <Link to="/owner/properties/$propertyId/calendar" params={{ propertyId }} className="text-primary hover:underline">
-            Use Calendar
+            Use Schedule
           </Link>
         ) : null}
         {propertyId ? (

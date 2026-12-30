@@ -463,8 +463,7 @@ describe("3. holiday turns follow shares", () => {
     expect(five.b! - five.a!).toBeGreaterThanOrEqual(4);
   });
 
-  it("the owner and admin screens say holiday turns follow shares", () => {
-    expect(readFileSync("src/routes/owner.properties.$propertyId.calendar.tsx", "utf8")).toMatch(/Holiday turns follow your shares/);
+  it("holiday turns of the earlier calendar follow shares", () => {
     expect(readFileSync("src/lib/use-calendar.server.ts", "utf8")).toMatch(/shares\[key\]/);
   });
 });

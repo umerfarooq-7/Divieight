@@ -8,6 +8,7 @@ import {
   ADMIN,
   HOME,
   LOGIN,
+  OTHER_HOME,
   SECOND_LOGIN,
   SELLER,
   resetUseScheduleDb,
@@ -22,6 +23,7 @@ import {
   automaticWindow,
   closingDateChanged,
   makeDraft,
+  myUseSchedule,
   mySelection,
   noteClosingDate,
   openWindow,
@@ -339,6 +341,31 @@ describe.skipIf(!PGLITE_AVAILABLE)("on the database", () => {
         .map((p) => p.place_number),
     ).toEqual([8]);
     expect(JSON.stringify(await adminUseSchedule(db, HOME))).not.toContain("ranking");
+  });
+
+  it("the page: the order without names before closing, nothing about others' lists, and nothing for another home", async () => {
+    await accept();
+    expect(await myUseSchedule(db, LOGIN(1), HOME, NOW)).toMatchObject({
+      allowed: true,
+      selection: null,
+      opensAt: null,
+    });
+    await rows("DELETE FROM authorization_requests");
+    const id = await ready();
+    const before = (await myUseSchedule(db, LOGIN(1), HOME, NOW)).selection!;
+    expect(before.order.map((o) => o.name)).toEqual([...Array(7).fill("Another owner"), "You"]);
+    expect(before.order[7]).toEqual({ position: 8, name: "You", mine: 1 });
+    // The answer is the same whether or not another Owner has sent a list.
+    await saveMyList(db, LOGIN(2), { yearId: id, placeNumber: 7, ranking: ["christmas"] });
+    expect(await lists()).toHaveLength(1);
+    expect((await myUseSchedule(db, LOGIN(1), HOME, NOW)).selection).toEqual(before);
+    // The second person of the account has the same page.
+    expect((await myUseSchedule(db, SECOND_LOGIN(1), HOME, NOW)).selection!.places).toEqual(
+      before.places,
+    );
+    const nothing = { allowed: false, opensAt: null, timeZone: null, selection: null };
+    expect(await myUseSchedule(db, LOGIN(9), HOME, NOW)).toEqual(nothing);
+    expect(await myUseSchedule(db, LOGIN(1), OTHER_HOME, NOW)).toEqual(nothing);
   });
 
   it("(3) a list saved one second after closing is refused, (4) and so is one for another place", async () => {

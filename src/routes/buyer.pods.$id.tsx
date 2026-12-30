@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Home, Users, UserCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { getMyPodDetails } from "@/lib/reservations.functions";
+import { UseScheduleSelection } from "@/components/UseScheduleSelection";
 import { EightSlicesTracker } from "@/components/EightSlicesTracker";
 import { ListingStatusTimeline, type ListingStatus } from "@/components/ListingStatusTimeline";
 
@@ -162,6 +163,10 @@ function BuyerPodDetailsPage() {
           value={pod.myReservedAt ? new Date(pod.myReservedAt).toLocaleDateString() : "—"}
         />
       </section>
+
+      <div id="use-schedule">
+        <UseScheduleSelection propertyId={pod.propertyId} userId={authUserId} embedded />
+      </div>
 
       <section className="mt-6 rounded-xl border border-border bg-card p-6">
         <div className="flex items-center gap-2">

@@ -144,7 +144,7 @@ function Dashboard({ property: p }: { property: OwnerPropertyDetail }) {
           )}
         </Card>
 
-        <Card title="Use calendar">
+        <Card title="Use Schedule">
           {p.upcomingStays.length > 0 ? (
             <ul className="space-y-1.5 text-sm">
               {p.upcomingStays.map((s) => (
@@ -165,7 +165,7 @@ function Dashboard({ property: p }: { property: OwnerPropertyDetail }) {
             className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
           >
             <CalendarDays className="h-4 w-4" aria-hidden />
-            Open calendar
+            Open Use Schedule
           </Link>
         </Card>
       </div>

@@ -55,7 +55,7 @@ type PropLink = {
 
 const OVERVIEW: PropLink[] = [
   { to: "/owner/properties/$propertyId", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/owner/properties/$propertyId/calendar", label: "Use calendar", icon: CalendarDays },
+  { to: "/owner/properties/$propertyId/calendar", label: "Use Schedule", icon: CalendarDays },
   { to: "/owner/properties/$propertyId/votes", label: "Voting", icon: Vote },
 ];
 const MONEY: PropLink[] = [

@@ -598,7 +598,44 @@ export interface MySelection {
     endDate: string;
   }>;
   places: MyPlace[];
+  /** Everyone's position. Other Owners are named only once ownership is active. Never says who has sent a list. */
+  order: Array<{ position: number; name: string; mine: number | null }>;
+  /** The server's clock, so the time left is right on a device whose clock is wrong. */
+  now: string;
   note: string;
+}
+
+export interface MyUseSchedule {
+  /** The person holds a share of this home. */
+  allowed: boolean;
+  /** When the first window is due, before any window has opened. */
+  opensAt: string | null;
+  timeZone: string | null;
+  selection: MySelection | null;
+}
+
+/** What the Use Schedule page shows one person. Anyone without a share of the home gets nothing. */
+export async function myUseSchedule(
+  db: Db,
+  userId: string,
+  propertyId: string,
+  now = new Date(),
+): Promise<MyUseSchedule> {
+  const keys = await ownerKeys(db, userId);
+  if (!(await shareHolders(db, propertyId)).some((s) => keys.includes(s.ownerKey)))
+    return { allowed: false, opensAt: null, timeZone: null, selection: null };
+  const selection = await mySelection(db, userId, propertyId, now);
+  if (selection)
+    return { allowed: true, opensAt: null, timeZone: selection.timeZone, selection };
+  const next = (await loadYears(db, propertyId)).at(-1);
+  const waiting =
+    next?.status === "preparing" && Date.parse(next.window_closes_at ?? "") > now.getTime();
+  return {
+    allowed: true,
+    opensAt: waiting ? next.window_opens_at : null,
+    timeZone: (await loadSettings(db, propertyId))?.time_zone ?? null,
+    selection: null,
+  };
 }
 
 /** The person's own places and lists in the newest year whose window has opened. Null for anyone without a place. Nothing about other Owners' lists. */
@@ -609,7 +646,8 @@ export async function mySelection(
   now = new Date(),
 ): Promise<MySelection | null> {
   const keys = await ownerKeys(db, userId);
-  const mine = (await loadPlaces(db, propertyId)).filter((p) => keys.includes(p.owner_key));
+  const all = await loadPlaces(db, propertyId);
+  const mine = all.filter((p) => keys.includes(p.owner_key));
   if (!mine.length) return null;
   const year = (await loadYears(db, propertyId)).filter((y) => y.status !== "preparing").at(-1);
   const settings = await loadSettings(db, propertyId);
@@ -643,6 +681,13 @@ export async function mySelection(
       ? "You"
       : members.find((m) => m.auth_user_id === id)?.full_name || "The other person on your account";
   const at = now.getTime();
+  const { loadOwnerProperty } = await import("@/lib/owner.functions");
+  const access = await loadOwnerProperty(db as never, userId, propertyId);
+  const names = new Map<string, string>();
+  if (access.access === "active") {
+    const { rankedHolders } = await import("@/lib/use-calendar.server");
+    for (const h of await rankedHolders(db as never, propertyId)) names.set(h.holderKey, h.name);
+  }
   return {
     yearId: year.id,
     yearNumber: year.year_number,
@@ -676,6 +721,16 @@ export async function mySelection(
         };
       })
       .sort((a, b) => a.placeNumber - b.placeNumber),
+    order: year.selection_order!.map((n, i) => {
+      const owner = all.find((p) => p.place_number === n)?.owner_key;
+      const share = mine.findIndex((p) => p.place_number === n);
+      return {
+        position: i + 1,
+        name: share >= 0 ? "You" : ((owner && names.get(owner)) || "Another owner"),
+        mine: share >= 0 ? share + 1 : null,
+      };
+    }),
+    now: now.toISOString(),
     note: NO_LIST_TEXT,
   };
 }
