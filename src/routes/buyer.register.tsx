@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
+import { PEOPLE_ONLY_TEXT } from "@/lib/w9";
 import { supabase } from "@/integrations/supabase/client";
 import { signInWithGoogle } from "@/lib/google-auth";
 import { resolveSignIn } from "@/lib/account-routing";
@@ -176,7 +177,7 @@ function BuyerRegisterPage() {
           value={values.fullName}
           onChange={set("fullName")}
           error={errors.fullName}
-          hint="This becomes the primary member on your Buyer Account."
+          hint={`Your own legal name. ${PEOPLE_ONLY_TEXT}`}
           required
         />
         <Field

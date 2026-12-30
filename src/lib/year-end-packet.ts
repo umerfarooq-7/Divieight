@@ -24,7 +24,7 @@ export interface PacketMember {
   share_count: number;
   interest_percent: string;
   mailing_address: string | null;
-  tin_kind: "ssn" | "ein" | null;
+  tin_kind: "ssn" | "itin" | "ein" | null;
   tin_status: "on_file" | "missing";
   tin?: string;
 }

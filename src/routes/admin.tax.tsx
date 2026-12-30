@@ -23,6 +23,8 @@ import {
   viewBrokerFormFn,
   voidInfluencerPaymentFn,
 } from "@/lib/tax-forms.functions";
+import { listEntityOwnerW9s } from "@/lib/member-steps.functions";
+import { PEOPLE_ONLY_TEXT } from "@/lib/w9";
 import { INFLUENCER_FILING_ASSUMPTION, TREATMENT_LABELS, type InfluencerTreatment } from "@/lib/tax-forms";
 import { expenseMoney } from "@/lib/expenses";
 
@@ -43,7 +45,7 @@ const FIELD = "mt-1 w-full rounded-lg border border-border bg-background px-3 py
 const PRIMARY = "rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50";
 const SECONDARY = "rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
 const money = (c: number) => expenseMoney(c / 100);
-const TABS = [["brokers", "Broker tax forms"], ["influencers", "Influencers (1099-NEC)"], ["folder", "Tax-Ready Folder"], ["vault", "Tax vault access"]] as const;
+const TABS = [["brokers", "Broker tax forms"], ["owners", "Owner W-9s to review"], ["influencers", "Influencers (1099-NEC)"], ["folder", "Tax-Ready Folder"], ["vault", "Tax vault access"]] as const;
 
 function download(name: string, base64: string, type: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -72,6 +74,7 @@ function AdminTaxPage() {
         ))}
       </nav>
       {tab === "brokers" ? <BrokersSection /> : null}
+      {tab === "owners" ? <OwnersSection /> : null}
       {tab === "influencers" ? <InfluencersSection /> : null}
       {tab === "folder" ? <FolderSection /> : null}
       {tab === "vault" ? <VaultSection /> : null}
@@ -135,6 +138,29 @@ function BrokersSection() {
               <Why label="Reject this form" onSubmit={(reason) => rejectM.mutate({ formId: detail.id, reason })} />
             </div>
           ) : null}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function OwnersSection() {
+  const load = useServerFn(listEntityOwnerW9s);
+  const q = useQuery({ queryKey: ["entity-owner-w9s"], queryFn: () => load(), retry: false });
+  if (q.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (q.error) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-muted-foreground">
+        {PEOPLE_ONLY_TEXT} These W-9s of buyers, and of sellers who keep shares, were filed as a company or with an EIN before that rule. They stay as they were signed.
+      </p>
+      {q.data!.length === 0 ? <p className="text-foreground">None. Every owner&apos;s W-9 is an individual&apos;s.</p> : null}
+      {q.data!.map((w) => (
+        <section key={w.id} className="rounded-xl border border-border bg-card p-4">
+          <p className="font-medium text-foreground">{w.legalName}</p>
+          <p className="text-muted-foreground">
+            {w.filedBy === "buyer" ? "Buyer" : "Seller who keeps shares"} · {w.classification} · {w.tinKind.toUpperCase()} · signed {w.signedAt.slice(0, 10)}
+          </p>
         </section>
       ))}
     </div>

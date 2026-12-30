@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { OwnerClassificationField, OwnerTinField } from "@/components/OwnerTaxFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { getSellerW9, submitSellerW9Fn } from "@/lib/seller-w9.functions";
-import { TAX_CLASSIFICATIONS, maskedTin, type TinKind } from "@/lib/w9";
+import { classificationLabel, maskedTin, type TinKind } from "@/lib/w9";
 import type { SellerW9View } from "@/lib/seller-w9.server";
 
 export const Route = createFileRoute("/onboarding/w9")({
@@ -94,9 +95,9 @@ function SellerW9Screen() {
         <section className="mt-8 rounded-xl border border-border bg-card p-6">
           <p className="font-medium text-foreground">W-9 on file for {state.w9.legal_name}</p>
           <dl className="mt-3 grid gap-1 text-sm text-muted-foreground">
-            <div>Tax classification: {TAX_CLASSIFICATIONS.find((c) => c.value === state.w9!.tax_classification)?.label}</div>
+            <div>Tax classification: {classificationLabel(state.w9.tax_classification)}</div>
             <div>
-              {state.w9.tin_kind === "ein" ? "EIN" : "SSN"}: {maskedTin(state.w9.tin_last4, state.w9.tin_kind)}
+              {state.w9.tin_kind.toUpperCase()}: {maskedTin(state.w9.tin_last4, state.w9.tin_kind)}
             </div>
             <div>
               Signed “{state.w9.signed_name}” on {new Date(state.w9.signed_at).toLocaleString()}
@@ -131,32 +132,12 @@ function SellerW9Screen() {
             <Label htmlFor="w9-name">Name (as shown on your income tax return)</Label>
             <Input id="w9-name" value={legalName} onChange={(e) => setLegalName(e.target.value)} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="w9-class">Federal tax classification</Label>
-            <select id="w9-class" value={classification} onChange={(e) => setClassification(e.target.value)} className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
-              {TAX_CLASSIFICATIONS.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <OwnerClassificationField value={classification} onChange={setClassification} />
           <div className="space-y-1.5">
             <Label htmlFor="w9-address">Address</Label>
             <Input id="w9-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, city, state, ZIP" />
           </div>
-          <fieldset className="space-y-1.5">
-            <legend className="text-sm font-medium text-foreground">Taxpayer Identification Number</legend>
-            <div className="flex gap-4 text-sm">
-              {(["ssn", "ein"] as const).map((k) => (
-                <label key={k} className="flex items-center gap-2">
-                  <input type="radio" name="tin-kind" checked={tinKind === k} onChange={() => setTinKind(k)} />
-                  {k === "ssn" ? "Social Security number" : "Employer Identification Number"}
-                </label>
-              ))}
-            </div>
-            <Input aria-label="TIN" value={tin} onChange={(e) => setTin(e.target.value)} inputMode="numeric" autoComplete="off" placeholder={tinKind === "ssn" ? "123-45-6789" : "12-3456789"} />
-          </fieldset>
+          <OwnerTinField kind={tinKind} onKind={setTinKind} tin={tin} onTin={setTin} />
           <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
             Under penalties of perjury, I certify that the number shown on this form is my correct taxpayer identification number, and that I am a U.S. citizen or other U.S. person.
           </p>

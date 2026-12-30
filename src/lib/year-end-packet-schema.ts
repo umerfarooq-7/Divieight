@@ -156,7 +156,7 @@ export const PACKET_SCHEMA = {
           share_count: { type: "integer", minimum: 0 },
           interest_percent: { type: "string", pattern: "^[0-9]{1,3}\\.[0-9]{2}$" },
           mailing_address: { type: ["string", "null"] },
-          tin_kind: { type: ["string", "null"], enum: ["ssn", "ein", null] },
+          tin_kind: { type: ["string", "null"], enum: ["ssn", "itin", "ein", null] },
           tin_status: { type: "string", enum: ["on_file", "missing"] },
           // Only in the private file with TINs.
           tin: { type: "string", pattern: "^([0-9]{3}-[0-9]{2}-[0-9]{4}|[0-9]{2}-[0-9]{7})$" },

@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { legalNamesMatch } from "@/lib/eligibility-declaration";
 import { assertEncryptionKey, encryptPii } from "@/lib/pii-crypto.server";
-import { TAX_CLASSIFICATIONS, normalizeTin, tinLast4, type TaxClassification, type TinKind } from "@/lib/w9";
+import { TAX_CLASSIFICATIONS, assertOwnerIsPerson, normalizeTin, tinLast4, type TaxClassification, type TinKind } from "@/lib/w9";
 
 type Db = { from: (t: string) => any };
 export interface RequestContext {
@@ -59,7 +59,7 @@ export async function submitSellerW9(
 ): Promise<{ w9: SellerW9View }> {
   // No key, no save: checked before anything is read or written.
   assertEncryptionKey();
-  const { data: seller } = await db.from("sellers").select("id, full_name").eq("id", params.userId).maybeSingle();
+  const { data: seller } = await db.from("sellers").select("id, full_name, exit_type").eq("id", params.userId).maybeSingle();
   if (!seller) throw new Error("This step is for sellers.");
   const sellerName = ((seller.full_name as string | null) ?? "").trim();
   if (!sellerName) throw new Error("Complete the identity step first: the W-9 is signed with the legal name on your account.");
@@ -73,7 +73,9 @@ export async function submitSellerW9(
   if (!legalName) throw new Error("Enter the name shown on your tax return.");
   if (!address) throw new Error("Enter your address.");
   if (!TAX_CLASSIFICATIONS.some((c) => c.value === params.taxClassification)) throw new Error("Choose a federal tax classification.");
-  if (params.tinKind !== "ssn" && params.tinKind !== "ein") throw new Error("Choose SSN or EIN.");
+  if (!["ssn", "itin", "ein"].includes(params.tinKind)) throw new Error("Choose the kind of tax number.");
+  // A seller who keeps a share becomes an owner. One who sells every share can be a company.
+  if (await keepsShares(db, params.userId, seller.exit_type as string | null)) assertOwnerIsPerson(params.taxClassification, params.tinKind);
   const tin = normalizeTin(params.tin, params.tinKind);
   const signedName = params.signedName.trim();
   if (!legalNamesMatch(signedName, sellerName)) throw new Error(SELLER_W9_SIGNATURE_MISMATCH);

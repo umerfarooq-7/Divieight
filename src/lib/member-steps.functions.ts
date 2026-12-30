@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { asTinKind } from "@/lib/w9";
 import { rejectAuthorityAttempt } from "@/lib/member-authority";
 
 /** Callable surface for the member-level steps: W-9, Blocks 1 and 2, the Plaid link, and signatures. */
@@ -41,7 +42,7 @@ export const submitW9Fn = createServerFn({ method: "POST" })
     legalName: String(input?.legalName ?? "").slice(0, 200),
     taxClassification: String(input?.taxClassification ?? "").slice(0, 40),
     address: String(input?.address ?? "").slice(0, 500),
-    tinKind: (input?.tinKind === "ein" ? "ein" : "ssn") as "ssn" | "ein",
+    tinKind: asTinKind(input?.tinKind),
     // Normalised and validated on the server; never echoed back.
     tin: String(input?.tin ?? "").slice(0, 20),
     signedName: String(input?.signedName ?? "").slice(0, 200),
@@ -95,6 +96,15 @@ export const signMemberDocumentFn = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => (await import("@/lib/member-steps.server")).signMemberDocument(await adminDb(), { userId: context.userId, ...data, request: await request() }));
+
+/** Admin: W-9s of owners filed as a company, from before shares were for people only. No TIN. */
+export const listEntityOwnerW9s = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    if (!isAdmin) throw new Error("Not authorized");
+    return (await import("@/lib/w9.server")).entityOwnerW9s(await adminDb());
+  });
 
 // ---- Tax export (Month 6): the only TIN decryption ----------------------------
 

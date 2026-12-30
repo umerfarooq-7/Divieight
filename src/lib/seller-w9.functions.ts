@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { asTinKind } from "@/lib/w9";
 
 /** Callable surface for the W-9 of a seller who keeps shares. */
 
@@ -29,7 +30,7 @@ export const submitSellerW9Fn = createServerFn({ method: "POST" })
     legalName: String(input?.legalName ?? "").slice(0, 200),
     taxClassification: String(input?.taxClassification ?? "").slice(0, 40),
     address: String(input?.address ?? "").slice(0, 500),
-    tinKind: (input?.tinKind === "ein" ? "ein" : "ssn") as "ssn" | "ein",
+    tinKind: asTinKind(input?.tinKind),
     // Normalised and validated on the server; never echoed back.
     tin: String(input?.tin ?? "").slice(0, 20),
     signedName: String(input?.signedName ?? "").slice(0, 200),

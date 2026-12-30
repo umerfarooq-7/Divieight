@@ -509,6 +509,7 @@
             ],
             "enum": [
               "ssn",
+              "itin",
               "ein",
               null
             ]
