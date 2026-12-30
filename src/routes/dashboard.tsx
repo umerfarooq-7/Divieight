@@ -1,3 +1,6 @@
+import { ListingPeriodPanel } from "@/components/ListingPeriodPanel";
+import { isListingOver } from "@/lib/listing-lifecycle";
+import { getMyListingPeriods } from "@/lib/listing-lifecycle.functions";
 import { useEffect, useState } from "react";
 import { isListingLocked, LISTING_LOCKED_MESSAGE } from "@/lib/listing-lock";
 import { TitleStatusTracker } from "@/components/TitleStatusTracker";
@@ -91,6 +94,7 @@ function Dashboard() {
   });
 
   const { data: fee } = useQuery({ queryKey: ["seller-fee", user?.id], enabled: !!user, retry: false, queryFn: () => getEnrollmentFeeState({ data: { propertyId: null } }) });
+  const { data: periods = [] } = useQuery({ queryKey: ["listing-periods", user?.id], enabled: !!user, retry: false, queryFn: () => getMyListingPeriods() });
   const { data: vetting } = useQuery({ queryKey: ["seller-vetting", user?.id], enabled: !!user, retry: false, queryFn: () => getSellerVetting() });
 
   useEffect(() => {
@@ -186,8 +190,9 @@ function Dashboard() {
     };
   }, [user, authLoading, navigate]);
 
-  const totalProps = listings.length;
-  const totalAvailable = listings.reduce((acc, l) => {
+  const current = listings.filter((l) => !isListingOver(l.status));
+  const totalProps = current.length;
+  const totalAvailable = current.reduce((acc, l) => {
     const retained =
       l.exit_type === "hybrid_exit" ? Math.max(0, Math.min(7, l.retained_shares ?? 0)) : 0;
     return acc + (8 - retained);
@@ -345,7 +350,11 @@ function Dashboard() {
                           <h3 className="font-display text-lg font-semibold text-foreground">
                             {l.address}
                           </h3>
-                          {l.status !== "listed" ? (
+                          {isListingOver(l.status) ? (
+                            <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              Ended
+                            </span>
+                          ) : l.status !== "listed" ? (
                             <span className="inline-flex items-center rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
                               {l.status === "pending_review" ? "In review" : "Draft"}
                             </span>
@@ -394,7 +403,11 @@ function Dashboard() {
                       <TitleStatusTracker propertyId={l.id} />
                     </div>
 
-                    {l.listing_rejection_reason && (
+                    {periods.filter((p) => p.propertyId === l.id).map((p) => (
+                      <ListingPeriodPanel key={p.propertyId} period={p} onEnded={() => window.location.reload()} />
+                    ))}
+
+                    {!isListingOver(l.status) && l.listing_rejection_reason && (
                       <div className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-4">
                         <p className="text-sm font-medium text-foreground">
                           Action required: this listing needs changes before it can go live
@@ -434,7 +447,7 @@ function Dashboard() {
                       {/* Each step is scoped by ?property=<id>, so any listing —
                           draft or live — can be reopened at the right step without
                           repeating Identity verification. */}
-                      {isListingLocked(l.listing_status) ? (
+                      {isListingOver(l.status) ? null : isListingLocked(l.listing_status) ? (
                         <span className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-muted px-4 text-sm text-muted-foreground" title={LISTING_LOCKED_MESSAGE}>
                           <Lock className="h-3.5 w-3.5" /> Locked — pod full
                         </span>

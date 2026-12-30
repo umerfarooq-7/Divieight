@@ -99,14 +99,14 @@ describe("completeness inventory: every state-changing event, and whether it wri
 
   it("the inventory covers every kind of event the Audit Vault is meant to hold", () => {
     const text = AUDIT_INVENTORY.map((e) => `${e.area} ${e.event}`.toLowerCase()).join("\n");
-    for (const need of ["registers", "onboarding", "declaration", "result", "enrollment fee", "reserved", "tether", "hard-locked", "authorization", "earnest", "closing funds", "entity", "signed", "saga", "disbursement", "cap table", "vote", "resale", "expense", "capital call", "distribution", "journal", "statement", "cpa designated", "export", "tin is decrypted", "admin role", "settings", "audit vault is read"]) {
+    for (const need of ["registers", "onboarding", "declaration", "result", "enrollment fee", "reserved", "tether", "terms freeze", "hard-lock", "authorization", "earnest", "closing funds", "entity", "signed", "saga", "disbursement", "cap table", "vote", "resale", "expense", "capital call", "distribution", "journal", "statement", "cpa designated", "export", "tin is decrypted", "admin role", "settings", "audit vault is read"]) {
       expect(text, need).toContain(need);
     }
   });
 
   it("the gaps found by the audit are closed, and say how", () => {
     const fixed = AUDIT_INVENTORY.filter((e) => e.status === "fixed_app" || e.status === "fixed_db").map((e) => e.event);
-    for (const gap of ["Agent registers", "Broker of Record registers", "Buyer enrollment fee paid", "Pod hard-locked", "Admin role granted or removed", "Platform settings changed"]) expect(fixed, gap).toContain(gap);
+    for (const gap of ["Agent registers", "Broker of Record registers", "Buyer enrollment fee paid", "Terms Freeze: the first share is reserved", "Admin role granted or removed", "Platform settings changed"]) expect(fixed, gap).toContain(gap);
     expect(src("src/lib/reservations.functions.ts")).toContain("pod.hard_locked");
     expect(src("src/utils/payments.functions.ts")).toContain("payment.enrollment_fee_confirmed");
   });

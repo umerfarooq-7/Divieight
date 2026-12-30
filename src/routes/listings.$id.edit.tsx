@@ -1,3 +1,4 @@
+import { isListingOver } from "@/lib/listing-lifecycle";
 import { useCallback, useEffect, useState } from "react";
 import { ListingLockGuard } from "@/components/ListingLockGuard";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -69,6 +70,8 @@ function EditPropertyScreen() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [status, setStatus] = useState("draft");
   const live = status === "listed";
+  /** Terms Freeze: a buyer has reserved a share, so the price is fixed. */
+  const [frozen, setFrozen] = useState(false);
   const [change, setChange] = useState<{ status: string; reason: string | null; submittedAt: string } | null>(null);
   const [narrative, setNarrative] = useState("");
   const [narrativeId, setNarrativeId] = useState<string | null>(null);
@@ -94,7 +97,7 @@ function EditPropertyScreen() {
     const { data, error } = await supabase
       .from("properties")
       .select(
-        "id, seller_id, address, city, state, zip, property_type, bedrooms, bathrooms, square_footage, listing_price, description, usage_tag, amenities, status, listing_rejection_reason",
+        "id, seller_id, address, city, state, zip, property_type, bedrooms, bathrooms, square_footage, listing_price, description, usage_tag, amenities, status, hard_locked, listing_rejection_reason",
       )
       .eq("id", id)
       .eq("seller_id", user.id)
@@ -108,7 +111,15 @@ function EditPropertyScreen() {
     const isLive = saved["status"] === "listed";
     // A change that is waiting, or was sent back, is what the seller goes on editing.
     const waiting = isLive ? (await getListingReviewState({ data: { propertyId: id } }).catch(() => ({ change: null }))).change : null;
-    const p = { ...saved, ...(waiting?.facts ?? {}) } as Record<string, unknown>;
+    const isFrozen = saved["hard_locked"] === true;
+    if (isListingOver(saved["status"] as string)) {
+      toast.error("This listing has ended. To list the home again, start a new listing.");
+      navigate({ to: "/dashboard" });
+      return;
+    }
+    setFrozen(isFrozen);
+    // A change that was sent before Terms Freeze keeps its words, not its price.
+    const p = { ...saved, ...(waiting?.facts ?? {}), ...(isFrozen ? { listing_price: saved["listing_price"] } : {}) } as Record<string, unknown>;
     setStatus((saved["status"] as string) ?? "draft");
     setChange(waiting ? { status: waiting.status, reason: waiting.reason, submittedAt: waiting.submittedAt } : null);
     setRejectionReason((p["listing_rejection_reason"] as string | null) ?? null);
@@ -381,6 +392,8 @@ function EditPropertyScreen() {
         </div>
         <CurrencyInput
           label="Listing price"
+          disabled={frozen}
+          hint={frozen ? "A buyer has reserved a share, so the price is fixed (Terms Freeze)." : undefined}
           value={form.listing_price}
           onValueChange={(v) => setForm((f) => ({ ...f, listing_price: v }))}
         />

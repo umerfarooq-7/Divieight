@@ -18,7 +18,7 @@ export const OPEN_VERSION = ["agent_review", "admin_review", "approved"];
 
 async function call<T>(db: Db, fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await db.rpc(fn, args);
-  if (error) throw new Error(error.code === "PGRST202" || error.code === "42883" ? MISSING_SCHEMA : (error.message ?? "That didn't work. Please try again."));
+  if (error) throw new Error(error.code === "PGRST202" || error.code === "42883" ? MISSING_SCHEMA : (error.message?.replace(/^[A-Z_]+: /, "") ?? "That didn't work. Please try again."));
   return data as T;
 }
 

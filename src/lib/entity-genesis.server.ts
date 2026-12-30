@@ -1,7 +1,7 @@
 // Entity Genesis — Stage 1 server routines.
 //
-// Reacts to Hard-Lock (first 1/8th share reserved). It never changes
-// Hard-Lock's own price-freezing logic; it only observes the trigger.
+// Reacts to Terms Freeze (first 1/8th share reserved). It never changes
+// Terms Freeze's own price-freezing logic; it only observes the trigger.
 import {
   draftOperatingAgreement,
   placeholderLlcName,

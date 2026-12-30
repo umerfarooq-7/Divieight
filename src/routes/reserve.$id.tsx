@@ -359,8 +359,8 @@ function ReservePage() {
           title="Share reserved"
           body={[
             done.systemLocked
-              ? "All eight shares are now committed — this pod has entered System Lock."
-              : "Your 1/8th share is reserved and the pod price is now Hard-Locked.",
+              ? "All eight shares are now committed — this pod has entered Hard-Lock."
+              : "Your 1/8th share is reserved and its price and terms are now fixed (Terms Freeze).",
             done.agentChange
               ? ` For this property your agent is ${done.agentChange.newAgentName ?? "your new agent"}; your other properties keep your usual agent.`
               : "",
@@ -408,7 +408,7 @@ function ReservePage() {
           <div className="mt-6 rounded-xl border border-accent/40 bg-accent/5 p-6">
             <p className="inline-flex items-start gap-2 text-sm text-foreground">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-              Confirming reserves one 1/8th share and applies the Hard-Lock: the price per share
+              Confirming reserves one 1/8th share and puts Terms Freeze in place: the price per share
               and commission terms for this pod are frozen from the first reservation onward.
             </p>
             <button

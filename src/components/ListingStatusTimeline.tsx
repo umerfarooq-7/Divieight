@@ -22,7 +22,7 @@ const STAGES: {
   },
   {
     key: "system_lock",
-    label: "System-Lock",
+    label: "Hard-Lock",
     description: "All 8 shares reserved. Buyer paperwork in progress.",
   },
   {

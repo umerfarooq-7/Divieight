@@ -101,7 +101,7 @@ function Stage2Page() {
       </div>
 
       {!g ? (
-        <p className="mt-6 text-sm text-muted-foreground">Stage 1 opens at Hard-Lock (first share reserved).</p>
+        <p className="mt-6 text-sm text-muted-foreground">Stage 1 opens at Terms Freeze (first share reserved).</p>
       ) : (
         <ol className="mt-6 space-y-3">
           <Step

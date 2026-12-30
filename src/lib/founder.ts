@@ -100,8 +100,8 @@ const daysBetween = (a: string | null, b: string | null) => {
 export type UnitStatus = "live" | "hard_locked" | "system_locked" | "closing_ready" | "active";
 export const UNIT_STATUS_LABELS: Record<UnitStatus, string> = {
   live: "Live",
-  hard_locked: "Hard-locked",
-  system_locked: "System-locked",
+  hard_locked: "Terms Freeze",
+  system_locked: "Hard-Lock",
   closing_ready: "Closing-ready",
   active: "Active",
 };

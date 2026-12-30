@@ -1,5 +1,5 @@
 /**
- * Once a pod is full the listing is frozen for the seller: System Lock,
+ * Once a pod is full the listing is frozen for the seller: Hard-Lock,
  * Closing-Ready and (after closing) Active. listing-lock.sql enforces the
  * same rule in the database; this mirrors it for the UI.
  */

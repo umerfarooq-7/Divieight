@@ -167,7 +167,7 @@ function sellerEnd(f: Facts, seller: Record<string, any>, loginGone: boolean): {
   if (seller.archived_at || status === "archived") return { reason: "abandoned", at };
   if (status === "rejected") return { reason: "rejected", at };
   if (status === "withdrawn") return { reason: "withdrawn", at };
-  if (mine.length > 0 && mine.every((p) => ["rejected", "withdrawn", "removed", "archived"].includes(String(p.status ?? p.listing_status)))) return { reason: mine.some((p) => (p.status ?? p.listing_status) === "rejected") ? "rejected" : "withdrawn", at };
+  if (mine.length > 0 && mine.every((p) => ["rejected", "withdrawn", "expired", "ended", "cancelled", "removed", "archived"].includes(String(p.status ?? p.listing_status)))) return { reason: mine.some((p) => (p.status ?? p.listing_status) === "rejected") ? "rejected" : "withdrawn", at };
   if (loginGone) return { reason: "login_deleted", at: null };
   return null;
 }

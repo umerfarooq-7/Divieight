@@ -85,7 +85,7 @@ export const checkReservationEligibility = createServerFn({ method: "GET" })
 /**
  * Creates the reservation. reserve_share() (reservation-guard.sql) does it in one
  * transaction: it locks the home, checks the buyer and the free shares, reserves,
- * applies the Hard-Lock on the first reservation (freezing price-per-share /
+ * applies Terms Freeze (properties.hard_locked) on the first reservation (freezing price-per-share /
  * commission fields) and flips the listing to `system_lock` when all eight shares
  * are accounted for. The checks before it only decide what to tell the buyer.
  */
@@ -225,6 +225,8 @@ export const createReservation = createServerFn({ method: "POST" })
         : await (adminDb as any).rpc("reserve_share", { p_property_id: data.propertyId, p_buyer_account_id: buyer.id });
       if (error || !made) {
         if (error) console.error("reserve_share failed", error);
+        // Its period, or the seller's notice, ended a moment ago.
+        if (/LISTING_ENDED/.test(error?.message ?? "")) return fail("not_found");
         return fail("error");
       }
       // There was a free share a moment ago, so someone else took it.
@@ -274,7 +276,7 @@ export const createReservation = createServerFn({ method: "POST" })
       });
     }
 
-    // Entity Genesis Stage 1 reacts to the Hard-Lock trigger. It never
+    // Entity Genesis Stage 1 reacts to the Terms Freeze trigger. It never
     // touches the price-freeze itself; the cap table then stays live on
     // every subsequent reservation.
     await followUp("entity_genesis", async () => {
@@ -286,13 +288,19 @@ export const createReservation = createServerFn({ method: "POST" })
       });
     });
 
+    // Four committed shares make a seller's withdrawal notice void: the seller is told.
+    await followUp("withdrawal_notice", async () => {
+      const { tellNoticeVoid } = await import("@/lib/listing-lifecycle.server");
+      await tellNoticeVoid(adminDb as never, data.propertyId);
+    });
+
     // The Heavy Lifting Agent can be chosen from the first reservation.
     await followUp("heavy_lifting_selection", async () => {
       const { afterShareReserved } = await import("@/lib/hla-selection.server");
       await afterShareReserved(adminDb as never, data.propertyId);
     });
 
-    // Dual-agency safeguard at Hard-Lock. Should never fire; if it does,
+    // Dual-agency safeguard at Terms Freeze. Should never fire; if it does,
     // it logs a compliance alert because it means an earlier check missed.
     await followUp("dual_agency_check", async () => {
       const { verifyPodDualAgency } = await import("@/lib/dual-agency");
@@ -346,7 +354,8 @@ export const getMyReservations = createServerFn({ method: "GET" })
     const buyer = await buyerAccountByLogin<any>(lookup as never, userId, "id");
     if (!buyer) return [];
 
-    const { data: rows } = await supabase
+    // Through the server: a buyer can't read the row of a home whose listing has ended, but still sees which home it was.
+    const { data: rows } = await lookup
       .from("pod_reservations")
       .select(
         "id, property_id, shares_reserved, status, reserved_at, properties ( address, city, state, zip, listing_price, listing_status )",
@@ -374,7 +383,7 @@ export const getMyReservations = createServerFn({ method: "GET" })
 
 /**
  * Withdraw a reservation before closing. Frees the slice on the Eight-Slices
- * Tracker, releases System Lock if the pod was full, and opens the Member
+ * Tracker, releases Hard-Lock if the pod was full, and opens the Member
  * Substitution Pipeline (candidate identification is logged for the ops team).
  */
 export const withdrawReservation = createServerFn({ method: "POST" })
@@ -399,7 +408,7 @@ export const withdrawReservation = createServerFn({ method: "POST" })
     if (!reservation) return { ok: false, reason: "not_found" };
     if (reservation.status !== "reserved") return { ok: false, reason: "not_active" };
 
-    // Once the pod reaches System Lock the slice can no longer be self-released;
+    // Once the pod reaches Hard-Lock the slice can no longer be self-released;
     // exits run through the Member Substitution Pipeline instead.
     {
       const { fetchPodComposition } = await import("@/lib/pod.server");

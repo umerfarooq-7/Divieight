@@ -7,7 +7,7 @@
  * Enforced at three points:
  *   1. tethering time (Module 7 selection, buyer designation, "keep this buyer")
  *   2. when a seller tags/assigns a Listing Agent on a property
- *   3. at Hard-Lock, as a safeguard that logs a compliance alert if it fires
+ *   3. at Terms Freeze, as a safeguard that logs a compliance alert if it fires
  *   4. at reservation: a buyer whose agent holds THIS listing must take a
  *      different agent for this property (property-agent.server.ts)
  *
@@ -169,7 +169,7 @@ export async function clearTethersForListingAgent(
 }
 
 /**
- * Detection point 3 — Hard-Lock safeguard. Should never fire; if it does it
+ * Detection point 3 — Terms Freeze safeguard. Should never fire; if it does it
  * means points 1-2 missed something, so it logs a compliance alert.
  */
 export async function verifyPodDualAgency(
@@ -204,7 +204,7 @@ export async function verifyPodDualAgency(
       agentId: property.listing_agent_id,
       propertyId: params.propertyId,
       buyerAccountId,
-      resolution: "compliance alert — Listing Agent found tethered in pod at Hard-Lock",
+      resolution: "compliance alert — Listing Agent found tethered in pod at Terms Freeze",
     });
   }
   return { violations };

@@ -27,7 +27,7 @@ function AdminEntityGenesis() {
       <header className="mb-6">
         <h1 className="font-display text-2xl font-semibold text-foreground">Entity Genesis</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Stage 1 (Digital Genesis) opens automatically at Hard-Lock — the first 1/8th share
+          Stage 1 (Digital Genesis) opens automatically at Terms Freeze — the first 1/8th share
           reserved. Stage 2 (Delaware filing via Stripe Atlas, EIN, TIN matching and the executed
           Operating Agreement) opens at Closing-Ready. Each property is a standalone Delaware LLC managed by divieight, LLC; the cap
           table below reflects who holds what right now.
@@ -50,7 +50,7 @@ function AdminEntityGenesis() {
         <p className="text-sm text-muted-foreground">Loading entities…</p>
       ) : entities.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-          No property has reached Hard-Lock yet.
+          No property has reached Terms Freeze yet.
         </div>
       ) : (
         <div className="space-y-4">

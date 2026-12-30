@@ -42,7 +42,7 @@ import { SubstitutionInvitations } from "@/components/SubstitutionInvitations";
 
 // The pod's stage outranks the reservation's own status once it moves past forming.
 const POD_STAGE_LABELS: Record<string, string> = {
-  system_lock: "System Lock",
+  system_lock: "Hard-Lock",
   closing_ready: "Closing-Ready",
   active: "Active",
 };
@@ -513,6 +513,14 @@ function BuyerDashboardPage() {
             {reservations.map((r) => {
               const owned = ownedSince.has(r.property_id);
               const steps = actionsQuery.data?.progress[r.property_id];
+              // The home is gone from the platform, so there is nothing to open. No reason is given.
+              if (r.status === "listing_ended")
+                return (
+                  <li key={r.id} className="rounded-xl border border-border bg-muted/40 p-5 text-sm">
+                    <p className="font-display text-base font-semibold text-foreground">{r.address}</p>
+                    <p className="mt-1 text-muted-foreground">The listing for this home has ended. Your place there is released, and you can choose another home.</p>
+                  </li>
+                );
               return (
                 <li key={r.id} className="rounded-xl border border-border bg-card p-5 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">

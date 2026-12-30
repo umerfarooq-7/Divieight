@@ -56,13 +56,13 @@ export function PodCompositionPanel({
       {composition.hardLocked ? (
         <p className="mt-4 inline-flex items-start gap-2 text-xs text-muted-foreground">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          Hard-Lock applied — price per 1/8th share and commission terms are frozen for this pod.
+          Terms Freeze — price per 1/8th share and commission terms are frozen for this pod.
         </p>
       ) : null}
 
       {composition.listingStatus === "system_lock" ? (
         <p className="mt-3 rounded-lg border border-accent/40 bg-accent/5 px-3 py-2 text-xs text-foreground">
-          This pod is full and has entered <span className="font-semibold">System Lock</span> while
+          This pod is full and has entered <span className="font-semibold">Hard-Lock</span> while
           closing documents are prepared.
         </p>
       ) : null}

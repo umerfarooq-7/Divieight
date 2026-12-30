@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { ListingPeriodDecisions } from "@/components/admin/ListingPeriodDecisions";
 import { StatusToneClass, money, when } from "@/lib/admin";
 
 export const Route = createFileRoute("/admin/properties/")({
@@ -82,6 +83,8 @@ function AdminProperties() {
           </select>
         </div>
       </div>
+
+      <ListingPeriodDecisions />
 
       <div className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div className="overflow-x-auto">

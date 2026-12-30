@@ -107,7 +107,7 @@ export const RESERVATION_BLOCK_COPY: Record<
   },
   sold_out: {
     title: "All eight shares are accounted for",
-    body: "This pod is full and has moved into System Lock. Browse other homes to secure a rank.",
+    body: "This pod is full and has moved into Hard-Lock. Browse other homes to secure a rank.",
   },
   already_reserved: {
     title: "You already hold a share here",

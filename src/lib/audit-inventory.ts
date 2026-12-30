@@ -70,8 +70,8 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Tethering", "Resident Agent tethered", "covered", { actions: ["buyer.resident_agent_tethered"], files: ["src/lib/tethering.functions.ts"], tables: ["buyer_accounts"] }),
   E("Tethering", "Agent designated", "covered", { actions: ["buyer.agent_designated"], files: ["src/lib/designation.functions.ts"] }),
   E("Tethering", "Per-property agent assigned", "covered", { actions: ["buyer.property_agent_assigned"], files: ["src/lib/property-agent.server.ts"], tables: ["property_agent_overrides"] }),
-  E("Hard lock", "Pod hard-locked", "fixed_app", { actions: ["pod.hard_locked"], files: ["src/lib/reservations.functions.ts"], tables: ["properties"], note: "Only the Entity Genesis step that followed was logged, not the lock itself." }),
-  E("Hard lock", "Pod system-locked (all shares reserved)", "fixed_app", { actions: ["pod.system_locked"], files: ["src/lib/reservations.functions.ts"], tables: ["properties"] }),
+  E("Terms Freeze and Hard-Lock", "Terms Freeze: the first share is reserved", "fixed_app", { actions: ["pod.hard_locked"], files: ["src/lib/reservations.functions.ts"], tables: ["properties"], note: "Only the Entity Genesis step that followed was logged, not the lock itself." }),
+  E("Terms Freeze and Hard-Lock", "Hard-Lock: all eight shares are committed", "fixed_app", { actions: ["pod.system_locked"], files: ["src/lib/reservations.functions.ts"], tables: ["properties"] }),
   E("Heavy Lifting Agent", "Chosen, changed, cleared, accepted or declined", "covered", { actions: ["pod.heavy_lifter_selected", "pod.heavy_lifter_reselected", "pod.heavy_lifter_replaced", "pod.heavy_lifter_cleared"], files: ["src/lib/hla-selection.server.ts"] }),
   // ---- Authorizations, earnest money, closing funds -----------------------------------------------
   E("Authorizations", "Authorization requested", "covered", { actions: ["authorization.requested"], files: ["src/lib/authorization.functions.ts"], tables: ["authorization_requests"] }),
@@ -102,6 +102,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Listings", "Listing or change sent for approval", "new", { actions: ["listing.content_submitted_for_approval", "listing.change_submitted_for_approval"], files: ["src/lib/listing-review.server.ts"] }),
   E("Listings", "Listing Agent's decision on an item, and on the whole listing", "new", { actions: ["listing.content_approved", "listing.content_rejected", "listing.agent_approved", "listing.property_rejected_by_listing_agent"], files: ["src/lib/listing-review.server.ts"] }),
   E("Listings", "divieight approves or declines", "new", { actions: ["listing.admin_approved", "listing.admin_declined"], files: ["src/lib/listing-review.server.ts"] }),
+  E("Listings", "Listing extended, withdrawal notice, listing ended", "new", { actions: ["listing.extended", "listing.withdrawal_notice", "listing.withdrawal_notice_cancelled", "listing.withdrawal_notice_void", "listing.ended", "listing.kept_by_admin"], files: ["listing-lifecycle.sql"] }),
   E("Listings", "Listing or change published", "new", { actions: ["listing.published", "listing.change_published"], files: ["src/lib/listing-review.server.ts"], tables: ["properties"] }),
   E("Resale", "Owner with two shares passed over for a third", "new", { actions: ["resale.holding_limit_passed_over"], files: ["src/lib/resale.server.ts"] }),
   E("Resale", "Listing created, ROFR, offer, sale completed", "covered", { actions: ["resale.listing_created", "resale.rofr_exercised", "resale.sale_completed"], files: ["src/lib/resale.server.ts"], tables: ["resale_listings", "resale_transactions"] }),
