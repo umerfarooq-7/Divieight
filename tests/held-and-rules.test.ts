@@ -18,14 +18,14 @@ import { getMyAccountMembers, removeAccountMember } from "@/lib/account-members.
 import { grantAuthorityFn } from "@/lib/member-authority.functions";
 import { acceptAuthorizationFn, signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { AUTHORITY_SCOPES, NEVER_DELEGATED, REMOVED_AUTHORITY_SCOPES } from "@/lib/member-authority";
-import { GOVERNANCE_DEFAULTS, GOVERNANCE_KEYS, HELD_REMINDER_DAYS, HELD_SNOOZE_DAYS, governanceValueProblem } from "@/lib/governance-config";
+import { GOVERNANCE_DEFAULTS, GOVERNANCE_KEYS, HELD_REMINDER_DAYS, GATE_LISTING_ON_SELLER_ELIGIBILITY, HELD_SNOOZE_DAYS, governanceValueProblem } from "@/lib/governance-config";
 import { loadGovernanceConfig } from "@/lib/governance-config.server";
 import { JOINT_OWNERSHIP_ADMIN_NOTE, jointHolderLabel } from "@/lib/entity-genesis";
 import { KYO_REVIEW_BANNER } from "@/lib/kyo";
-import { sellerListingGate } from "@/lib/seller-vetting.server";
+import { sellerListingGate } from "@/lib/seller-eligibility.server";
 import { submitSellerEligibility } from "@/lib/seller-eligibility.functions";
 import { approveListingReview } from "@/lib/listing-approval.functions";
-import { VETTING_OPEN_MESSAGE } from "@/lib/seller-owner-terms";
+import { SELLER_INFORMATIONAL_NOTE } from "@/constants/eligibilityCheckCopy";
 import { HELD_BUYER_TEXT, evaluateEligibility } from "@/lib/eligibility-engine";
 import { ENGINE_RULE_SET, RULES_CHANGED_MESSAGE, canonicalJson, currentRulesDefinition, currentRulesHash, engineBehaviourFingerprint } from "@/lib/standard-rules-hash";
 import { assertStandardRules, checkStandardRules } from "@/lib/standard-rules-check.server";
@@ -371,12 +371,12 @@ describe("4. documented authority covers only the PRA, due-diligence acknowledgm
 // 5. Seller eligibility
 // ---------------------------------------------------------------------------
 
-describe("5. a seller who keeps shares is vetted before their listing is published", () => {
+describe("5. seller eligibility stays informational unless the setting is on", () => {
   const P = "prop-seller";
   beforeEach(() => {
     seedPod(db());
     db().seed("sellers", [{ id: IDS.seller, full_name: "Sam Seller", address: "9 Ranch Rd", date_of_birth: "1970-01-01", exit_type: "hybrid_exit" }]);
-    db().seed("properties", [{ id: P, address: "9 Ranch Rd", seller_id: IDS.seller, status: "pending", exit_type: "hybrid_exit", retained_shares: 1, listing_agent_id: null, content_approval_status: "approved", compliance_status: "waiting_review" }]);
+    db().seed("properties", [{ id: P, address: "9 Ranch Rd", seller_id: IDS.seller, status: "pending", listing_agent_id: null, content_approval_status: "approved", compliance_status: "waiting_review" }]);
     db().seed("listing_versions", [{ id: "rev-1", property_id: P, kind: "new", status: "admin_review", facts: {}, media: [], agent_approved_at: "2026-12-01T00:00:00Z", scanned_at: "2026-12-01T00:00:00Z", flagged_phrases: [] }]);
     // The database functions (listing-two-approvals.sql, tested in listing-two-approvals.test.ts).
     db().rpcResults.approve_listing_version = () => Object.assign(db().table("listing_versions")[0]!, { status: "approved", admin_approved_at: "2026-12-02T00:00:00Z" });
@@ -388,29 +388,65 @@ describe("5. a seller who keeps shares is vetted before their listing is publish
     as(USERS.admin);
     await approveListingReview({ data: { versionId: "rev-1" } });
   };
+  const flagOn = () => db().seed("governance_settings", [{ key: "gateListingOnSellerEligibility", value: 1 }]);
 
-  it("a held seller, a not-eligible one and one with no declaration can't publish, and read the same neutral words when under review", async () => {
-    await publish();
-    expect(prop().status).toBe("pending");
-    expect(await sellerListingGate(db() as never, IDS.seller, prop())).toMatchObject({ blocked: true, review: false, message: VETTING_OPEN_MESSAGE });
-    expect(db().audits("listing.publish_blocked_seller_eligibility")).toHaveLength(1);
-    await declare({ ...yes, q1: "no" });
-    await publish();
-    expect(prop().status).toBe("pending");
-    expect(db().notificationsFor(IDS.seller).some((n) => /not eligible|held|charge/i.test(n.message))).toBe(false);
+  it("the flag defaults to false", async () => {
+    expect(GATE_LISTING_ON_SELLER_ELIGIBILITY).toBe(false);
+    expect(GOVERNANCE_DEFAULTS.gateListingOnSellerEligibility).toBe(0);
+    expect((await loadGovernanceConfig(db() as never)).gateListingOnSellerEligibility).toBe(0);
   });
 
-  it("a Full Exit seller has no vetting, so it never stops them", async () => {
-    db().table("sellers")[0]!.exit_type = "full_exit";
-    prop().exit_type = "full_exit";
-    expect((await sellerListingGate(db() as never, IDS.seller, prop())).blocked).toBe(false);
+  it("with the flag off, a held seller, a not-eligible seller and one with no declaration all publish", async () => {
+    await declare({ ...yes, q3: "no" }); // held
+    await publish();
+    expect(prop().status).toBe("listed");
+    expect((await sellerListingGate(db() as never, IDS.seller)).blocked).toBe(false);
+  });
+
+  it("with the flag on, a held seller can't publish and is told it is held", async () => {
+    flagOn();
+    await declare({ ...yes, q3: "no" });
+    await publish();
+    expect(prop().status).toBe("pending");
+    expect(prop().published_at ?? null).toBeNull();
+    expect(await sellerListingGate(db() as never, IDS.seller)).toEqual({ blocked: true, held: true, message: HELD_BUYER_TEXT });
+    expect(db().notificationsFor(IDS.seller).some((n) => n.message === HELD_BUYER_TEXT)).toBe(true);
+    expect(db().audits("listing.publish_blocked_seller_eligibility")).toHaveLength(1);
+  });
+
+  it("with the flag on, a not-eligible seller can't publish, and neither can one who hasn't declared", async () => {
+    flagOn();
+    await declare({ ...yes, q1: "no" });
+    expect((await sellerListingGate(db() as never, IDS.seller)).blocked).toBe(true);
+    await publish();
+    expect(prop().status).toBe("pending");
+    db().table("seller_eligibility_declarations").splice(0, db().table("seller_eligibility_declarations").length);
+    const gate = await sellerListingGate(db() as never, IDS.seller);
+    expect(gate.blocked).toBe(true);
+    expect(gate.message).toMatch(/Make your eligibility declaration/);
+  });
+
+  it("with the flag on, a seller whose declaration is clear publishes (a seller has no liveness or sanctions step to wait for)", async () => {
+    flagOn();
+    await declare(yes);
+    expect((await sellerListingGate(db() as never, IDS.seller)).blocked).toBe(false);
     await publish();
     expect(prop().status).toBe("listed");
   });
 
-  it("there is no setting to switch it off", () => {
-    expect(GOVERNANCE_KEYS).not.toContain("gateListingOnSellerEligibility");
-    expect(readFileSync("src/routes/onboarding.eligibility.tsx", "utf8")).toContain("VETTING_REVIEW_MESSAGE");
+  it("a Full Exit seller has no eligibility check, so it never gates them", async () => {
+    flagOn();
+    db().table("sellers")[0]!.exit_type = "full_exit";
+    expect((await sellerListingGate(db() as never, IDS.seller)).blocked).toBe(false);
+    await publish();
+    expect(prop().status).toBe("listed");
+  });
+
+  it("the declaration screen is labelled informational while the flag is off", () => {
+    expect(SELLER_INFORMATIONAL_NOTE).toMatch(/informational/);
+    const page = readFileSync("src/routes/onboarding.eligibility.tsx", "utf8");
+    expect(page).toMatch(/!state\.gatesListing/);
+    expect(page).toContain("SELLER_INFORMATIONAL_NOTE");
   });
 });
 

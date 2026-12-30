@@ -93,9 +93,6 @@ interface Facts {
 async function loadFacts(db: Db, scope: { accountId?: string } = {}): Promise<Facts> {
   const only = <T extends Record<string, any>>(rows: T[], col: string) => (scope.accountId ? rows.filter((r) => r[col] === scope.accountId) : rows);
   const accounts = only(await readAll<Record<string, any>>(db, "buyer_accounts", "id, auth_user_id, onboarding_status, archived_at, archive_reason, priority_forfeited_at, last_activity_at, updated_at"), "id");
-  // A seller's vetting record is kept as long as the seller: it goes by their login and their homes.
-  const vettingSeller = new Map((await readAll<{ id: string; vetting_account_id: string | null }>(db, "sellers", "id, vetting_account_id")).filter((s) => s.vetting_account_id).map((s) => [s.vetting_account_id!, s.id]));
-  for (const a of accounts) if (vettingSeller.has(a.id)) a.auth_user_id = vettingSeller.get(a.id);
   const members = only(await readAll<Record<string, any>>(db, "account_members", "id, buyer_account_id, status, removed_at, created_at, id_document_url"), "buyer_account_id");
   const sellers = scope.accountId ? [] : await readAll<Record<string, any>>(db, "sellers", "id, onboarding_status, archived_at, updated_at");
   const properties = scope.accountId ? [] : await readAll<Record<string, any>>(db, "properties", "id, seller_id, status, listing_status, updated_at");
@@ -118,7 +115,6 @@ async function loadFacts(db: Db, scope: { accountId?: string } = {}): Promise<Fa
     add(sellerProps, h.to_seller_id, h.property_id);
   }
   for (const p of properties) add(sellerProps, p.seller_id, p.id);
-  for (const [accountId, sellerId] of vettingSeller) for (const id of sellerProps.get(sellerId) ?? []) add(accountProps, accountId, id);
   const signedProps = new Map<string, Set<string>>();
   for (const s of await readAll<Record<string, any>>(db, "operating_agreement_signatures", "id, account_member_id, property_id")) add(signedProps, s.account_member_id, s.property_id);
 

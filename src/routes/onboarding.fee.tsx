@@ -1,52 +1,59 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { EnrollmentCheckout } from "@/components/EnrollmentCheckout";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
 import { OnboardingStepper, useIdentityDone } from "@/components/OnboardingStepper";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
-import { useAuth } from "@/hooks/use-auth";
-import { supabase } from "@/integrations/supabase/client";
+import { EnrollmentCheckout } from "@/components/EnrollmentCheckout";
+import {
+  billableShares,
+  enrollmentFeeCents,
+  formatUsd,
+  getStripeEnvironment,
+  ENROLLMENT_FEE_CENTS_PER_SHARE,
+} from "@/lib/stripe";
+import { confirmEnrollmentPayment } from "@/utils/payments.functions";
 import { logAudit } from "@/lib/audit";
-import { enrollmentFeeCents, formatUsd, getStripeEnvironment } from "@/lib/stripe";
-import { confirmEnrollmentPayment, getEnrollmentFeeState } from "@/utils/payments.functions";
 
 export const Route = createFileRoute("/onboarding/fee")({
-  // Optional ?property=<id>: the fee for one listing the seller already has.
-  validateSearch: (search: Record<string, unknown>): { session_id?: string; property?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { session_id?: string } => ({
     session_id: typeof search.session_id === "string" ? search.session_id : undefined,
-    property: typeof search.property === "string" ? search.property : undefined,
   }),
   head: () => ({
     meta: [
-      { title: "Listing Commitment — divieight" },
-      { name: "description", content: "The Platform Enrollment Fee for a second kept share." },
+      { title: "Platform enrollment fee — divieight" },
+      {
+        name: "description",
+        content:
+          "Pay the one-time platform enrollment fee for the 1/8th shares you're retaining as a co-owner.",
+      },
+      { property: "og:title", content: "Platform enrollment fee — divieight" },
+      {
+        property: "og:description",
+        content: "One-time enrollment fee for Hybrid Exit sellers retaining shares.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: ListingCommitment,
+  component: FeeScreen,
 });
 
-type Fee = Awaited<ReturnType<typeof getEnrollmentFeeState>>;
-
-function ListingCommitment() {
+function FeeScreen() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
-  const { session_id: sessionId, property } = Route.useSearch();
+  const { session_id: sessionId } = Route.useSearch();
   const identityDone = useIdentityDone();
-  const [fee, setFee] = useState<Fee | null>(null);
-  const [error, setError] = useState<string | null>(null);
+
+  const [retained, setRetained] = useState<number | null>(null);
+  const [exitType, setExitType] = useState<string | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [paid, setPaid] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
-  const amount = formatUsd(enrollmentFeeCents(2));
 
-  const load = useCallback(async () => {
-    try {
-      setFee(await getEnrollmentFeeState({ data: { propertyId: property ?? null } }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The fee could not be loaded.");
-    }
-  }, [property]);
-
+  // Load the seller's election and any existing unconsumed payment.
   useEffect(() => {
     if (loading) return;
     if (!user) {
@@ -55,28 +62,82 @@ function ListingCommitment() {
     }
     let cancelled = false;
     (async () => {
-      // Back from Stripe: the server asks Stripe and records the payment before the page says anything about it.
-      if (sessionId) {
-        const result = await confirmEnrollmentPayment({ data: { sessionId, environment: getStripeEnvironment() } });
-        if (cancelled) return;
-        if ("error" in result) toast.error(result.error);
-        else if (!result.paid) toast.error("Payment was not completed.");
-        else {
-          toast.success("Enrollment fee received.");
-          void logAudit({ actorId: user.id, actionType: "seller.enrollment_fee_paid", entityType: "payment", entityId: sessionId, metadata: { retained_shares: 2 } });
-        }
+      const { data: seller } = await supabase
+        .from("sellers")
+        .select("exit_type, retained_shares")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (cancelled) return;
+      setExitType(seller?.exit_type ?? null);
+      setRetained(seller?.retained_shares ?? null);
+
+      // The fee covers the listing currently being onboarded: a paid record
+      // counts only if it was made after the seller's most recent property.
+      const { data: lastProperty } = await supabase
+        .from("properties")
+        .select("created_at")
+        .eq("seller_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      let paidQuery = supabase
+        .from("enrollment_payments")
+        .select("id")
+        .eq("seller_id", user.id)
+        .eq("status", "paid");
+      if (lastProperty?.created_at) {
+        paidQuery = paidQuery.gt("created_at", lastProperty.created_at);
       }
-      if (!cancelled) await load();
+      const { data: existing } = await paidQuery.limit(1);
+      if (cancelled) return;
+      if (existing && existing.length > 0) setPaid(true);
+      setChecking(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [sessionId, user, loading, navigate, load]);
+  }, [user, loading, navigate]);
 
-  async function goNext() {
-    if (property) return navigate({ to: "/onboarding/agreement", search: { property } });
-    const { data: seller } = user ? await supabase.from("sellers").select("exit_type").eq("id", user.id).maybeSingle() : { data: null };
-    navigate({ to: !identityDone ? "/onboarding/identity" : seller?.exit_type === "hybrid_exit" ? "/onboarding/w9" : "/onboarding/property" });
+  // Returning from Stripe checkout — confirm and record the payment.
+  useEffect(() => {
+    if (!sessionId || !user) return;
+    let cancelled = false;
+    (async () => {
+      const result = await confirmEnrollmentPayment({
+        data: { sessionId, environment: getStripeEnvironment() },
+      });
+      if (cancelled) return;
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      if (result.paid) {
+        setPaid(true);
+        setShowCheckout(false);
+        toast.success("Enrollment fee received.");
+        void logAudit({
+          actorId: user.id,
+          actionType: "seller.enrollment_fee_paid",
+          entityType: "payment",
+          entityId: sessionId,
+          metadata: { retained_shares: retained },
+        });
+      } else {
+        toast.error("Payment was not completed.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, user, retained]);
+
+  const shares = billableShares(retained);
+  const totalCents = enrollmentFeeCents(retained);
+  const noFeeDue = !checking && (exitType !== "hybrid_exit" || shares === 0);
+
+  function goNext() {
+    navigate({ to: !identityDone ? "/onboarding/identity" : exitType === "hybrid_exit" ? "/onboarding/w9" : "/onboarding/property" });
   }
 
   return (
@@ -84,47 +145,104 @@ function ListingCommitment() {
       <PaymentTestModeBanner />
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
         <OnboardingStepper current={1} />
+
         <div className="mt-10 text-center">
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">Listing Commitment</h1>
-          <p className="mt-3 text-base text-muted-foreground">The first share you keep is free. The second costs one Platform Enrollment Fee of {amount}.</p>
-          {fee?.home ? <p className="mt-2 text-sm text-foreground">{fee.home.line}</p> : null}
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
+            Platform enrollment fee
+          </p>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+            One-time fee for retained shares
+          </h1>
+          <p className="mt-3 text-base text-muted-foreground">
+            Hybrid Exit sellers pay a one-time enrollment fee for each retained
+            1/8th share beyond the first.
+          </p>
         </div>
 
-        {error ? (
-          <p role="alert" className="mt-10 rounded-xl border border-border bg-card p-6 text-center text-sm text-foreground">{error}</p>
-        ) : !fee ? (
+        {checking ? (
           <div className="mt-10 h-40 animate-pulse rounded-xl border border-border bg-muted/40" />
-        ) : !fee.due ? (
+        ) : noFeeDue ? (
           <div className="mt-10 rounded-xl border border-border bg-card p-6 text-center shadow-sm">
-            <p className="text-sm text-foreground">{fee.paid ? `Your enrollment fee of ${amount} is paid.` : "You have no fee to pay."}</p>
-            <Button onClick={() => void goNext()} className="mt-4">Continue</Button>
+            <p className="text-sm text-muted-foreground">
+              No enrollment fee is due for your selection.
+            </p>
+            <button
+              type="button"
+              onClick={goNext}
+              className="mt-4 inline-flex h-11 items-center justify-center rounded-md bg-primary px-8 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+            >
+              Continue
+            </button>
           </div>
         ) : (
           <>
-            {fee.credits.map((c) => (
-              <div key={c.address} className="mt-8 rounded-xl border border-border bg-muted/40 p-5 text-sm text-foreground">
-                <p>
-                  You paid this fee for {c.address}, and that listing ended without a closing. If you are listing the same home again, the fee is still good until{" "}
-                  {new Date(c.until).toLocaleDateString()} and you pay nothing.
+            <div className="mt-10 rounded-xl border border-border bg-card p-6 shadow-sm">
+              <h2 className="font-display text-lg font-semibold text-foreground">
+                Fee breakdown
+              </h2>
+              <dl className="mt-4 space-y-3 text-sm">
+                <div className="flex items-center justify-between">
+                  <dt className="text-muted-foreground">Shares retained</dt>
+                  <dd className="font-medium text-foreground">{retained} / 8</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-muted-foreground">Billable shares (first is free)</dt>
+                  <dd className="font-medium text-foreground">{shares}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-muted-foreground">Rate per share</dt>
+                  <dd className="font-medium text-foreground">
+                    {formatUsd(ENROLLMENT_FEE_CENTS_PER_SHARE)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between border-t border-border pt-3">
+                  <dt className="font-semibold text-foreground">Total due</dt>
+                  <dd className="font-display text-xl font-semibold text-accent">
+                    {formatUsd(totalCents)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            {paid ? (
+              <div className="mt-6 rounded-xl border border-border bg-card p-6 text-center shadow-sm">
+                <p className="text-sm font-medium text-foreground">
+                  Enrollment fee paid — {formatUsd(totalCents)}
                 </p>
-                <Button variant="outline" onClick={() => void goNext()} className="mt-3">I am listing the same home</Button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  className="mt-4 inline-flex h-11 items-center justify-center rounded-md bg-primary px-8 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                >
+                  Continue onboarding
+                </button>
               </div>
-            ))}
-            {showCheckout ? (
+            ) : showCheckout ? (
               <EnrollmentCheckout
-                propertyId={property}
-                returnUrl={`${window.location.origin}/onboarding/fee?${property ? `property=${encodeURIComponent(property)}&` : ""}session_id={CHECKOUT_SESSION_ID}`}
+                returnUrl={`${window.location.origin}/onboarding/fee?session_id={CHECKOUT_SESSION_ID}`}
               />
             ) : (
-              <div className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm">
-                <p className="text-sm text-muted-foreground">
-                  The fee is earned when you pay it and is not refunded. If your listing ends without a closing, it stays good for twelve months from the payment for the same home.
-                </p>
-                <label className="mt-4 flex items-start gap-3 text-sm text-foreground">
-                  <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-input" />
-                  <span>I understand that this fee is not refunded.</span>
+              <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm">
+                <label className="flex items-start gap-3 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(e) => setAgreed(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-input"
+                  />
+                  <span>
+                    I understand this platform enrollment fee is{" "}
+                    <strong>non-refundable</strong>.
+                  </span>
                 </label>
-                <Button disabled={!agreed} onClick={() => setShowCheckout(true)} className="mt-5 w-full">Pay {amount}</Button>
+                <button
+                  type="button"
+                  disabled={!agreed}
+                  onClick={() => setShowCheckout(true)}
+                  className="mt-5 inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-8 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                >
+                  Pay {formatUsd(totalCents)} now
+                </button>
               </div>
             )}
           </>

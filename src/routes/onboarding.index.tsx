@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { OnboardingStepper, useIdentityDone } from "@/components/OnboardingStepper";
-import { enrollmentFeeCents, formatUsd } from "@/lib/stripe";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/onboarding/")({
@@ -35,8 +34,8 @@ function IntentScreen() {
       navigate({ to: "/login" });
       return;
     }
-    if (selected === "hybrid_exit" && (retained !== 1 && retained !== 2)) {
-      toast.error("In a Hybrid Exit you keep one or two shares.");
+    if (selected === "hybrid_exit" && (retained < 1 || retained > 7)) {
+      toast.error("Retained shares must be between 1 and 7.");
       return;
     }
 
@@ -117,8 +116,8 @@ function IntentScreen() {
         />
         <IntentCard
           title="Hybrid Exit"
-          subtitle="I want to sell some shares and keep one or two shares as a co-owner."
-          badge="1 or 2 / 8"
+          subtitle="I want to sell some shares and keep 1–7 shares as a co-owner."
+          badge="1–7 / 8"
           active={selected === "hybrid_exit"}
           onClick={() => setSelected("hybrid_exit")}
         />
@@ -129,16 +128,21 @@ function IntentScreen() {
 
       {selected === "hybrid_exit" ? (
         <div className="mx-auto mt-8 max-w-md rounded-xl border border-border bg-card p-6 shadow-sm">
-          <fieldset>
-            <legend className="text-sm font-medium text-foreground">How many shares do you want to keep?</legend>
-            {[1, 2].map((n) => (
-              <label key={n} className="mt-3 flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 text-sm text-foreground">
-                <input type="radio" name="retained" checked={retained === n} onChange={() => setRetained(n)} className="mt-0.5" />
-                <span>{n === 1 ? "One share. No fee." : `Two shares. The second costs one Platform Enrollment Fee of ${formatUsd(enrollmentFeeCents(2))}.`}</span>
-              </label>
-            ))}
-          </fieldset>
-          <p className="mt-3 text-xs text-muted-foreground">Two shares is the most one owner can hold.</p>
+          <label htmlFor="retained" className="text-sm font-medium text-foreground">
+            How many 1/8th shares do you want to retain?
+          </label>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Enter a number between 1 and 7.
+          </p>
+          <input
+            id="retained"
+            type="number"
+            min={1}
+            max={7}
+            value={retained}
+            onChange={(e) => setRetained(Number(e.target.value))}
+            className="mt-3 flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
+          />
         </div>
       ) : null}
 

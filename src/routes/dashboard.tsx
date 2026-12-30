@@ -10,8 +10,6 @@ import { useAuth } from "@/hooks/use-auth";
 import { EightSlicesTracker } from "@/components/EightSlicesTracker";
 import { ListingStatusTimeline, type ListingStatus } from "@/components/ListingStatusTimeline";
 import { resumeRouteForStep } from "@/lib/listing-progress";
-import { getSellerVetting } from "@/lib/seller-vetting.functions";
-import { getEnrollmentFeeState } from "@/utils/payments.functions";
 import { loadAccountForPage } from "@/lib/buyer";
 
 import { CheckCircle2, Home, LayoutGrid, Lock, Wallet } from "lucide-react";
@@ -89,9 +87,6 @@ function Dashboard() {
     retry: false,
     queryFn: () => loadOwnerNav(),
   });
-
-  const { data: fee } = useQuery({ queryKey: ["seller-fee", user?.id], enabled: !!user, retry: false, queryFn: () => getEnrollmentFeeState({ data: { propertyId: null } }) });
-  const { data: vetting } = useQuery({ queryKey: ["seller-vetting", user?.id], enabled: !!user, retry: false, queryFn: () => getSellerVetting() });
 
   useEffect(() => {
     if (authLoading) return;
@@ -193,7 +188,7 @@ function Dashboard() {
     return acc + (8 - retained);
   }, 0);
 
-  const feeStatus = !fee ? "…" : fee.due ? "Due" : fee.paid ? "Paid" : "None due";
+  const feeStatus = seller?.exit_type === "hybrid_exit" ? "Due" : "N/A";
 
   const fullyOnboarded = seller?.onboarding_status === "active";
   const displayName =
@@ -246,17 +241,6 @@ function Dashboard() {
           </Link>
         </div>
       </div>
-
-      {vetting?.required && !vetting.complete ? (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-5 text-sm">
-          <p className="min-w-0 flex-1 text-foreground">
-            {vetting.message ?? "You are keeping shares, so you complete the same vetting as a buyer. Your listing is published after it."}
-          </p>
-          <Link to="/onboarding/vetting" className="font-medium text-primary underline">
-            Open my vetting ({vetting.steps.filter((s) => s.done).length} of {vetting.steps.length} done)
-          </Link>
-        </div>
-      ) : null}
 
       {/* Quick Stats */}
       <div className="mt-8 grid gap-4 sm:grid-cols-3">

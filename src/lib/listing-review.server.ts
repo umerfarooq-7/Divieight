@@ -30,10 +30,10 @@ const tell = (db: Db, userId: string | null | undefined, message: string, type: 
   userId ? db.from("notifications").insert({ seller_id: userId, message, type }) : Promise.resolve();
 
 async function parties(db: Db, propertyId: string) {
-  const { data: p } = await db.from("properties").select("id, address, seller_id, listing_agent_id, status, exit_type").eq("id", propertyId).maybeSingle();
+  const { data: p } = await db.from("properties").select("id, address, seller_id, listing_agent_id, status").eq("id", propertyId).maybeSingle();
   if (!p) throw new Error("Property not found.");
   const { data: agent } = p.listing_agent_id ? await db.from("agents").select("id, full_name, auth_user_id").eq("id", p.listing_agent_id).maybeSingle() : { data: null };
-  return { property: p as { id: string; address: string; seller_id: string; listing_agent_id: string | null; status: string; exit_type: string | null }, agent: agent as { id: string; full_name: string; auth_user_id: string | null } | null };
+  return { property: p as { id: string; address: string; seller_id: string; listing_agent_id: string | null; status: string }, agent: agent as { id: string; full_name: string; auth_user_id: string | null } | null };
 }
 
 /** The version waiting for a decision, if there is one. */
@@ -49,7 +49,6 @@ export async function submitListing(db: Db, params: { userId: string; propertyId
   if (!property || property.seller_id !== params.userId) throw new Error("Property not found.");
   // A seller who keeps shares becomes a member of the LLC: their W-9 must be on file before the home goes for approval.
   await (await import("@/lib/seller-w9.server")).assertSellerW9ForProperty(db as never, { userId: params.userId, propertyId: property.id });
-  await (await import("@/lib/enrollment-fee.server")).assertSecondShareFee(db as never, property.id);
   if (property.status === "listed" && !params.change) throw new Error("This listing is live. Use Edit listing to send a change for approval.");
 
   const res = await call<{ version_id: string; kind: "new" | "change"; item_count: number }>(db, "submit_listing_version", {
@@ -163,13 +162,13 @@ export async function tryPublish(db: Db, versionId: string, actorId: string): Pr
   if (!v || v.status !== "approved" || !v.agent_approved_at || !v.admin_approved_at) return { published: false, message: "This listing needs both approvals before it is published." };
   const { property, agent } = await parties(db, v.property_id);
 
-  // A seller who keeps shares is vetted like a buyer before the listing is published. A change to a listing that is already live is not held up.
-  const { sellerListingGate } = await import("@/lib/seller-vetting.server");
-  const gate = property.status === "listed" ? { blocked: false, review: false, message: null, open: [] } : await sellerListingGate(db as never, property.seller_id, property);
+  // When the setting is on, a seller whose eligibility result isn't 'eligible' can't publish. Off by default.
+  const { sellerListingGate } = await import("@/lib/seller-eligibility.server");
+  const gate = await sellerListingGate(db as never, property.seller_id);
   if (gate.blocked) {
-    await auditListing(db, actorId, "admin", "listing.publish_blocked_seller_eligibility", property.id, { version_id: v.id, under_review: gate.review, open: gate.open });
+    await auditListing(db, actorId, "admin", "listing.publish_blocked_seller_eligibility", property.id, { version_id: v.id, held: gate.held });
     await tell(db, property.seller_id, gate.message ?? "", "compliance");
-    return { published: false, message: `Approved, but not published: the seller's vetting isn't complete (${gate.open.join(", ")}). Publish it from this page once it is.` };
+    return { published: false, message: "Approved, but not published: the seller's eligibility isn't clear yet. Publish it from this page once it is." };
   }
 
   try {

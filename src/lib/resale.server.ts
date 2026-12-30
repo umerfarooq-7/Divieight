@@ -21,7 +21,6 @@ import {
   type ResaleTransactionStatus,
   type RofrPosition,
 } from "@/lib/resale";
-import { atHoldingLimit, HOLDING_LIMIT_ADMIN_MESSAGE, HOLDING_LIMIT_MESSAGE } from "@/lib/holding-limit";
 import { signsInSeparately } from "@/lib/account-members";
 import { accountLogin, buyerAccountByLogin } from "@/lib/property-members.server";
 import { assertShareListable, shareLock } from "@/lib/retention.server";
@@ -115,18 +114,6 @@ async function liveTransaction(db: Db, listingId: string): Promise<ResaleTransac
   return (data as ResaleTransactionRow) ?? null;
 }
 
-/** Everyone who elected already has two shares: the share goes on to the open market, as if nobody had elected. */
-async function toOpenMarket(db: Db, listing: ResaleListingRow) {
-  const days = (await loadGovernanceConfig(db)).openMarketExpiryDays;
-  const { data } = await db.from("resale_listings").update({ status: "open_market", offer_holder_key: null, offer_closes_at: null, expires_at: openMarketExpiresAt(new Date(), days).toISOString() }).eq("id", listing.id).eq("status", "rofr_exercised").select("id").maybeSingle();
-  if (!data) return;
-  const { data: passed } = await db.from("resale_rofr_elections").update({ status: "lost" }).eq("listing_id", listing.id).eq("status", "active").select("*");
-  const over = (passed ?? []) as ElectionRow[];
-  await audit(db, { id: null, type: "system" }, "resale.holding_limit_passed_over", listing, { holder_keys: over.map((e) => e.holder_key), result: "open_market" });
-  await tell(db, listing, await Promise.all(over.filter((e) => e.user_id).map((e) => userRecipient(db, e.user_id!))), "You can't buy this share", `Share #${listing.share_number}: ${HOLDING_LIMIT_MESSAGE}`);
-  await tell(db, listing, [await userRecipient(db, listing.seller_user_id)], "Your share is on the open market", `No co-owner can buy share #${listing.share_number}, so it is now on the open market. It stays listed for ${days} days.`);
-}
-
 /**
  * Conflict resolution: the best rank wins and the sale opens. Creating the sale
  * comes first because only one can exist per listing, which makes this safe to
@@ -136,32 +123,21 @@ async function resolveElections(db: Db, listing: ResaleListingRow): Promise<bool
   const elections = await activeElections(db, listing.id);
   let sale = await liveTransaction(db, listing.id);
   if (!sale) {
-    // An owner who reached two shares since they elected is passed over (Operating Agreement 6.h).
-    const allowed: ElectionRow[] = [];
-    for (const e of elections) if (!(await atHoldingLimit(db, listing.property_id, e.holder_key))) allowed.push(e);
-    // Read again: a sale another run has just opened for this listing would count as the winner's second share.
-    sale = await liveTransaction(db, listing.id);
-    if (!sale && elections.length > 0 && allowed.length === 0) {
-      await toOpenMarket(db, listing);
-      return false;
-    }
-    const winner = pickRofrWinner(allowed);
-    if (!sale && !winner?.user_id) return false;
-    if (!sale && winner) {
-      const { data, error } = await db
-        .from("resale_transactions")
-        .insert({
-          listing_id: listing.id,
-          buyer_holder_key: winner.holder_key,
-          buyer_user_id: winner.user_id,
-          price: listing.asking_price,
-          flat_fee: listing.flat_fee,
-          status: "pending_closing",
-        })
-        .select("*")
-        .maybeSingle();
-      sale = error ? await liveTransaction(db, listing.id) : ((data as ResaleTransactionRow) ?? null);
-    }
+    const winner = pickRofrWinner(elections);
+    if (!winner?.user_id) return false;
+    const { data, error } = await db
+      .from("resale_transactions")
+      .insert({
+        listing_id: listing.id,
+        buyer_holder_key: winner.holder_key,
+        buyer_user_id: winner.user_id,
+        price: listing.asking_price,
+        flat_fee: listing.flat_fee,
+        status: "pending_closing",
+      })
+      .select("*")
+      .maybeSingle();
+    sale = error?.code === "23505" ? await liveTransaction(db, listing.id) : ((data as ResaleTransactionRow) ?? null);
     if (!sale) return false; // before resale-completion.sql is run
   }
 
@@ -251,9 +227,7 @@ export async function settleRofr(db: Db, propertyId?: string): Promise<{ openMar
  */
 async function offerToNextElector(db: Db, listing: ResaleListingRow): Promise<{ election: ElectionRow; closesAt: string; hours: number } | null> {
   const { data } = await db.from("resale_rofr_elections").select("*").eq("listing_id", listing.id).eq("status", "lost");
-  const able: ElectionRow[] = [];
-  for (const e of (data ?? []) as ElectionRow[]) if (e.user_id && !(await atHoldingLimit(db, listing.property_id, e.holder_key))) able.push(e);
-  const next = pickNextElector(able, []);
+  const next = pickNextElector(((data ?? []) as ElectionRow[]).filter((e) => e.user_id), []);
   if (!next) return null;
   const hours = (await loadGovernanceConfig(db)).rofrNextOfferHours;
   const closesAt = new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -395,8 +369,6 @@ export interface CoOwnerResaleListing {
   canElect: boolean;
   /** This share was offered to this co-owner after a cancelled sale: they can confirm until this time. */
   offer: { closesAt: string } | null;
-  /** They already have two shares of this home, so they can't buy another. */
-  limitReached: boolean;
   consensus: { state: ConsensusState; choice: string | null; members: MemberPosition[] };
 }
 
@@ -423,7 +395,6 @@ export async function ownerResale(db: Db, userId: string, propertyId: string): P
 
   const mine: OwnerResaleListing[] = [];
   const coOwners: CoOwnerResaleListing[] = [];
-  const full = await atHoldingLimit(db, propertyId, holder.holderKey);
   for (const l of listings) {
     const saleStatus = (await liveTransaction(db, l.id))?.status ?? null;
     if (l.seller_holder_key === holder.holderKey) {
@@ -458,8 +429,7 @@ export async function ownerResale(db: Db, userId: string, propertyId: string): P
       rofrClosesAt: l.rofr_closes_at,
       saleStatus: myElection === "won" ? saleStatus : null,
       myElection,
-      canElect: !rofrProblem(l) && myElection !== "active" && myElection !== "offered" && !full,
-      limitReached: full,
+      canElect: !rofrProblem(l) && myElection !== "active" && myElection !== "offered",
       offer: myElection === "offered" && l.offer_holder_key === holder.holderKey && l.offer_closes_at ? { closesAt: l.offer_closes_at } : null,
       consensus: { ...consensusState(memberRows), members: memberRows },
     });
@@ -582,7 +552,6 @@ export async function exerciseRofr(db: Db, params: { userId: string; propertyId:
   if (listing.seller_holder_key === holder.holderKey) return { error: "You can't exercise on your own listing." };
   const problem = rofrProblem(listing);
   if (problem) return { error: problem };
-  if (await atHoldingLimit(db, listing.property_id, holder.holderKey)) return { error: HOLDING_LIMIT_MESSAGE };
 
   const memberRows = await members(db, holder, listing.id);
   const consensus = consensusState(memberRows);
@@ -597,7 +566,6 @@ export async function exerciseRofr(db: Db, params: { userId: string; propertyId:
   const { error } = existing
     ? await db.from("resale_rofr_elections").update(row).eq("id", existing.id)
     : await db.from("resale_rofr_elections").insert({ listing_id: listing.id, holder_key: holder.holderKey, ...row });
-  if (error?.message?.includes("HOLDING_LIMIT")) return { error: HOLDING_LIMIT_MESSAGE };
   if (error) return { error: /not open/i.test(error.message) ? "The right of first refusal isn't open on this share." : "You've already exercised on this share." };
 
   await audit(db, { id: params.userId, type: holder.type }, "resale.rofr_exercised", listing, { holder_key: holder.holderKey, priority_rank_at_election: rank, asking_price: listing.asking_price });
@@ -703,7 +671,6 @@ export async function expressInterest(db: Db, params: { userId: string; listingI
   const { data } = await db.from("resale_listings").select("*").eq("id", params.listingId).maybeSingle();
   const listing = data as ResaleListingRow | null;
   if (!listing || listing.status !== "open_market" || listing.seller_user_id === buyer.auth_user_id) return { error: "This listing isn't available." };
-  if (await atHoldingLimit(db, listing.property_id, buyer.id)) return { error: HOLDING_LIMIT_MESSAGE };
   const { error } = await db.from("resale_interest_requests").insert({ listing_id: listing.id, buyer_account_id: buyer.id, user_id: params.userId });
   if (error?.code === "23505") return { error: "You've already expressed interest in this share." };
   if (error) return { error: "This isn't available yet. Please try again later." };
@@ -908,7 +875,6 @@ export async function confirmOffer(db: Db, params: { userId: string; propertyId:
   const { holder, listing } = found;
   if (listing.offer_holder_key !== holder.holderKey || !listing.offer_closes_at) return { error: "This share isn't offered to you." };
   if (Date.now() >= new Date(listing.offer_closes_at).getTime()) return { error: "Your time to confirm this share has run out." };
-  if (await atHoldingLimit(db, listing.property_id, holder.holderKey)) return { error: HOLDING_LIMIT_MESSAGE };
   const { data: election, error } = await db
     .from("resale_rofr_elections")
     .update({ status: "active", elected_at: new Date().toISOString() })
@@ -952,14 +918,12 @@ export async function convertInterestToSale(db: Db, params: { adminId: string; l
   if (!buyer) throw new Error("Buyer not found.");
   if (buyer.golden_ticket_issued !== true) throw new Error(GOLDEN_TICKET_REQUIRED);
   if (await liveTransaction(db, listing.id)) throw new Error("This share already has a sale.");
-  if (await atHoldingLimit(db, listing.property_id, buyer.id)) throw new Error(HOLDING_LIMIT_ADMIN_MESSAGE);
   const { data, error } = await db
     .from("resale_transactions")
     .insert({ listing_id: listing.id, buyer_holder_key: buyer.id, buyer_user_id: buyer.auth_user_id, price: listing.asking_price, flat_fee: listing.flat_fee, status: "pending_closing" })
     .select("*")
     .maybeSingle();
   if (error?.code === "23505") throw new Error("This share already has a sale.");
-  if (error?.message?.includes("HOLDING_LIMIT")) throw new Error(HOLDING_LIMIT_ADMIN_MESSAGE);
   if (error || !data) throw new Error("Database is missing the resale sales — run resale-completion.sql in Supabase.");
   const sale = data as ResaleTransactionRow;
   await audit(db, { id: params.adminId, type: "admin" }, "resale.interest_converted", listing, { transaction_id: sale.id, buyer_account_id: buyer.id, price: sale.price });

@@ -106,9 +106,6 @@ function SellerW9Screen() {
           <div className="mt-5 flex flex-wrap gap-3">
             <Button onClick={goOn}>Continue</Button>
             <Button asChild variant="outline">
-              <Link to="/onboarding/vetting">Your vetting steps</Link>
-            </Button>
-            <Button asChild variant="outline">
               <Link to="/dashboard">Back to dashboard</Link>
             </Button>
           </div>

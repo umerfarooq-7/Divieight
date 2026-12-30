@@ -99,7 +99,6 @@
   "saga_step_executions",
   "saga_test_log",
   "seller_eligibility_declarations",
-  "seller_owner_acknowledgments",
   "seller_w9",
   "seller_w9_tin_secrets",
   "sellers",
@@ -503,6 +502,14 @@
    "roles": "{authenticated}",
    "using_": "has_role(auth.uid(), 'admin'::app_role)",
    "check_": ""
+  },
+  {
+   "tablename": "enrollment_payments",
+   "policyname": "Sellers create own enrollment payments",
+   "cmd": "INSERT",
+   "roles": "{authenticated}",
+   "using_": "",
+   "check_": "(auth.uid() = seller_id)"
   },
   {
    "tablename": "enrollment_payments",
@@ -1465,7 +1472,7 @@
   {
    "table_name": "enrollment_payments",
    "grantee": "authenticated",
-   "privs": "SELECT"
+   "privs": "INSERT,SELECT"
   },
   {
    "table_name": "entity_genesis",

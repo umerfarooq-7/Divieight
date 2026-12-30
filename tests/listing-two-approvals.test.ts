@@ -10,7 +10,7 @@ import { approveListing, decideItem, declineListing, returnListing, reviewQueue,
 import { VERSION_STATUS_LABELS, exitText, type ListingChangeInput } from "@/lib/listing-approval";
 
 vi.mock("@/lib/seller-w9.server", () => ({ assertSellerW9ForProperty: async () => undefined }));
-vi.mock("@/lib/seller-vetting.server", () => ({ sellerListingGate: async () => ({ blocked: gate.blocked, review: false, open: ["Selfie"], message: "Your eligibility isn't clear." }) }));
+vi.mock("@/lib/seller-eligibility.server", () => ({ sellerListingGate: async () => ({ blocked: gate.blocked, held: false, message: "Your eligibility isn't clear." }) }));
 const gate = { blocked: false };
 
 let n = 100;

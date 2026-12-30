@@ -18,9 +18,7 @@ export const checkInviteEmailFn = createServerFn({ method: "POST" })
       ["buyer_accounts", "buyer"],
       ["sellers", "seller"],
     ] as const) {
-      const { data: row } = await db.from(table).select(table === "buyer_accounts" ? "id, intent" : "id").ilike("email", data.email).limit(1).maybeSingle();
-      // A seller's vetting record has the seller's email. They are a seller.
-      if ((row as { intent?: string | null } | null)?.intent === "seller_vetting") continue;
+      const { data: row } = await db.from(table).select("id").ilike("email", data.email).limit(1).maybeSingle();
       if (row) return { kind };
     }
     return { kind: null };

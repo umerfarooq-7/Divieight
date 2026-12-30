@@ -52,8 +52,6 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Onboarding", "Entity formation authorization (Block 2)", "covered", { actions: ["buyer.block2_accepted"], files: ["src/lib/member-steps.server.ts"], note: "Logged as buyer.block2_lpoa_accepted before December 2026." }),
   E("Onboarding", "Member Perks choice (Block 3)", "covered", { actions: ["buyer.perks_consent_given", "buyer.perks_consent_declined", "buyer.perks_consent_withdrawn"], files: ["src/lib/member-steps.server.ts"] }),
   E("Onboarding", "Independent advice notice (Block 5)", "covered", { actions: ["buyer.advice_notice_accepted"], files: ["src/lib/co-buyer-members.server.ts"], tables: ["signed_documents"] }),
-  E("Onboarding", "Seller who keeps shares accepts the owner terms", "new", { actions: ["seller.owner_terms_accepted"], files: ["src/lib/seller-vetting.server.ts"] }),
-  E("Payments", "Second-share fee tied to a home", "new", { actions: ["payment.second_share_fee_applied"], files: ["two-share-limit.sql"] }),
   E("Onboarding", "W-9 submitted", "covered", { actions: ["buyer.w9_submitted"], files: ["src/lib/w9.server.ts"] }),
   E("Onboarding", "Golden Ticket issued", "covered", { actions: ["buyer.golden_ticket_issued"], files: ["src/lib/golden-ticket.server.ts"], tables: ["buyer_accounts"] }),
   // ---- Declarations and results -------------------------------------------------------------------
@@ -103,7 +101,6 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Listings", "Listing Agent's decision on an item, and on the whole listing", "new", { actions: ["listing.content_approved", "listing.content_rejected", "listing.agent_approved", "listing.property_rejected_by_listing_agent"], files: ["src/lib/listing-review.server.ts"] }),
   E("Listings", "divieight approves or declines", "new", { actions: ["listing.admin_approved", "listing.admin_declined"], files: ["src/lib/listing-review.server.ts"] }),
   E("Listings", "Listing or change published", "new", { actions: ["listing.published", "listing.change_published"], files: ["src/lib/listing-review.server.ts"], tables: ["properties"] }),
-  E("Resale", "Owner with two shares passed over for a third", "new", { actions: ["resale.holding_limit_passed_over"], files: ["src/lib/resale.server.ts"] }),
   E("Resale", "Listing created, ROFR, offer, sale completed", "covered", { actions: ["resale.listing_created", "resale.rofr_exercised", "resale.sale_completed"], files: ["src/lib/resale.server.ts"], tables: ["resale_listings", "resale_transactions"] }),
   // ---- Money --------------------------------------------------------------------------------------
   E("Expenses", "Expense created and paid", "covered", { actions: ["expense.created", "expense.marked_paid"], files: ["src/lib/expenses.server.ts"], tables: ["expenses"] }),

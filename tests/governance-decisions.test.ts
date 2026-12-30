@@ -60,6 +60,7 @@ describe("1. the governance config", () => {
       rofrNextOfferHours: 48,
       openMarketExpiryDays: 180,
       heldReminderDays: 30,
+      gateListingOnSellerEligibility: 0,
     });
     expect(GOVERNANCE_SETTINGS.map((s) => s.key).sort()).toEqual([...GOVERNANCE_KEYS].sort());
   });
@@ -644,12 +645,7 @@ describe("4b. Express interest turns into a sale only for a Golden Ticket buyer"
 });
 
 describe("5. a cancelled ROFR sale goes to the next co-owner who elected", () => {
-  beforeEach(() => {
-    seedResale();
-    // Two shares is the most an owner can hold: B1 has one here, so they can buy another.
-    const cap = db().table("cap_table_entries");
-    cap.splice(cap.findIndex((c) => c.share_number === 2), 1);
-  });
+  beforeEach(seedResale);
   const cancel = (reason = "Buyer's funds fell through") => {
     as(USERS.admin);
     return cancelResaleSale({ data: { transactionId: sales().find((s) => s.status === "pending_closing")!.id, reason } });

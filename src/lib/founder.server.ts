@@ -29,11 +29,8 @@ export async function loadFounderFacts(db: Db): Promise<FounderFacts & { refresh
     readAll<FounderFacts["exceptions"][number]>(db, "founder_mv_exceptions", "id"),
     readAll<FounderFacts["resale"][number]>(db, "founder_mv_resale", "id"),
   ]);
-  // A seller's vetting record (two-share-limit.sql) is not a buyer.
-  const { data: vetted } = await db.from("sellers").select("vetting_account_id").not("vetting_account_id", "is", null);
-  const notBuyers = new Set(((vetted ?? []) as Array<{ vetting_account_id: string }>).map((s) => s.vetting_account_id));
   const { data: stamp } = await db.from("founder_dashboard_refreshes").select("refreshed_at").eq("id", 1).maybeSingle();
-  return { properties, pef, commissions, buyers: buyers.filter((b) => !notBuyers.has(b.id)), shares, exceptions, resale, refreshedAt: (stamp?.refreshed_at as string | undefined) ?? null };
+  return { properties, pef, commissions, buyers, shares, exceptions, resale, refreshedAt: (stamp?.refreshed_at as string | undefined) ?? null };
 }
 
 export async function founderDashboard(db: Db, filters: FounderFilters) {

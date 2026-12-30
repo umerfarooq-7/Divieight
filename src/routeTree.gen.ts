@@ -131,7 +131,6 @@ import { Route as OnboardingListingRouteImport } from './routes/onboarding.listi
 import { Route as OnboardingListingAgentRouteImport } from './routes/onboarding.listing-agent'
 import { Route as OnboardingMediaRouteImport } from './routes/onboarding.media'
 import { Route as OnboardingPropertyRouteImport } from './routes/onboarding.property'
-import { Route as OnboardingVettingRouteImport } from './routes/onboarding.vetting'
 import { Route as OnboardingW9RouteImport } from './routes/onboarding.w9'
 import { Route as OwnerIndexRouteImport } from './routes/owner.index'
 import { Route as OwnerLoginRouteImport } from './routes/owner.login'
@@ -867,11 +866,6 @@ const OnboardingMediaRoute = OnboardingMediaRouteImport.update({
 const OnboardingPropertyRoute = OnboardingPropertyRouteImport.update({
   id: '/onboarding/property',
   path: '/onboarding/property',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const OnboardingVettingRoute = OnboardingVettingRouteImport.update({
-  id: '/onboarding/vetting',
-  path: '/onboarding/vetting',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingW9Route = OnboardingW9RouteImport.update({
@@ -1662,7 +1656,6 @@ export interface FileRoutesByFullPath {
   '/onboarding/listing-agent': typeof OnboardingListingAgentRoute
   '/onboarding/media': typeof OnboardingMediaRoute
   '/onboarding/property': typeof OnboardingPropertyRoute
-  '/onboarding/vetting': typeof OnboardingVettingRoute
   '/onboarding/w9': typeof OnboardingW9Route
   '/owner/login': typeof OwnerLoginRoute
   '/owner/notifications': typeof OwnerNotificationsRoute
@@ -1901,7 +1894,6 @@ export interface FileRoutesByTo {
   '/onboarding/listing-agent': typeof OnboardingListingAgentRoute
   '/onboarding/media': typeof OnboardingMediaRoute
   '/onboarding/property': typeof OnboardingPropertyRoute
-  '/onboarding/vetting': typeof OnboardingVettingRoute
   '/onboarding/w9': typeof OnboardingW9Route
   '/owner/login': typeof OwnerLoginRoute
   '/owner/notifications': typeof OwnerNotificationsRoute
@@ -2148,7 +2140,6 @@ export interface FileRoutesById {
   '/onboarding/listing-agent': typeof OnboardingListingAgentRoute
   '/onboarding/media': typeof OnboardingMediaRoute
   '/onboarding/property': typeof OnboardingPropertyRoute
-  '/onboarding/vetting': typeof OnboardingVettingRoute
   '/onboarding/w9': typeof OnboardingW9Route
   '/owner/login': typeof OwnerLoginRoute
   '/owner/notifications': typeof OwnerNotificationsRoute
@@ -2396,7 +2387,6 @@ export interface FileRouteTypes {
     | '/onboarding/listing-agent'
     | '/onboarding/media'
     | '/onboarding/property'
-    | '/onboarding/vetting'
     | '/onboarding/w9'
     | '/owner/login'
     | '/owner/notifications'
@@ -2635,7 +2625,6 @@ export interface FileRouteTypes {
     | '/onboarding/listing-agent'
     | '/onboarding/media'
     | '/onboarding/property'
-    | '/onboarding/vetting'
     | '/onboarding/w9'
     | '/owner/login'
     | '/owner/notifications'
@@ -2881,7 +2870,6 @@ export interface FileRouteTypes {
     | '/onboarding/listing-agent'
     | '/onboarding/media'
     | '/onboarding/property'
-    | '/onboarding/vetting'
     | '/onboarding/w9'
     | '/owner/login'
     | '/owner/notifications'
@@ -3066,7 +3054,6 @@ export interface RootRouteChildren {
   OnboardingListingAgentRoute: typeof OnboardingListingAgentRoute
   OnboardingMediaRoute: typeof OnboardingMediaRoute
   OnboardingPropertyRoute: typeof OnboardingPropertyRoute
-  OnboardingVettingRoute: typeof OnboardingVettingRoute
   OnboardingW9Route: typeof OnboardingW9Route
   OwnerLoginRoute: typeof OwnerLoginRoute
   OwnerNotificationsRoute: typeof OwnerNotificationsRoute
@@ -4006,13 +3993,6 @@ declare module '@tanstack/react-router' {
       path: '/onboarding/property'
       fullPath: '/onboarding/property'
       preLoaderRoute: typeof OnboardingPropertyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/onboarding/vetting': {
-      id: '/onboarding/vetting'
-      path: '/onboarding/vetting'
-      fullPath: '/onboarding/vetting'
-      preLoaderRoute: typeof OnboardingVettingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding/w9': {
@@ -5205,7 +5185,6 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingListingAgentRoute: OnboardingListingAgentRoute,
   OnboardingMediaRoute: OnboardingMediaRoute,
   OnboardingPropertyRoute: OnboardingPropertyRoute,
-  OnboardingVettingRoute: OnboardingVettingRoute,
   OnboardingW9Route: OnboardingW9Route,
   OwnerLoginRoute: OwnerLoginRoute,
   OwnerNotificationsRoute: OwnerNotificationsRoute,

@@ -39,8 +39,7 @@ async function readAll<T>(db: Db, table: string, cols: string, key = "id"): Prom
 
 /** Everything the analytics need beyond the founder facts. Columns are chosen so that no personal information is ever read. */
 export async function loadAnalyticsFacts(db: Db, now: Date = new Date()): Promise<AnalyticsFacts> {
-  // A seller's vetting record is not a buyer.
-  const accountRows = (await readAll<Record<string, any>>(db, "buyer_accounts", "id, intent, created_at, onboarding_status, enrollment_paid_at, golden_ticket_issued, golden_ticket_issued_at, primary_target_market, last_activity_at, stall_warning_sent_at, liquidity_verified, liquidity_status")).filter((b) => b.intent !== "seller_vetting");
+  const accountRows = await readAll<Record<string, any>>(db, "buyer_accounts", "id, created_at, onboarding_status, enrollment_paid_at, golden_ticket_issued, golden_ticket_issued_at, primary_target_market, last_activity_at, stall_warning_sent_at, liquidity_verified, liquidity_status");
   const buyers = accountRows.map(
     (b): BuyerAcct => ({ id: b.id, created_at: b.created_at, onboarding_status: b.onboarding_status ?? null, enrollment_paid_at: b.enrollment_paid_at ?? null, golden_ticket_issued: b.golden_ticket_issued ?? null, golden_ticket_issued_at: b.golden_ticket_issued_at ?? null, market: b.primary_target_market ?? null, last_activity_at: b.last_activity_at ?? null, stall_warning_sent_at: b.stall_warning_sent_at ?? null }),
   );

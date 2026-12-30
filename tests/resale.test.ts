@@ -43,12 +43,6 @@ function seed() {
   cap(B, 1, { holder_type: "buyer_account", buyer_account_id: IDS.b3 });
 }
 
-/** Two shares is the most an owner can hold (Operating Agreement 6.h), so B2 can only buy when they have one. */
-const b2HasOneShare = () => {
-  const cap = db().table("cap_table_entries");
-  cap.splice(cap.findIndex((c) => c.property_id === A && c.share_number === 3), 1);
-};
-
 const list = (user: string, shareNumber: number, propertyId = A, askingPrice = 300000, feeAcknowledged = true) => {
   as(user);
   return createResaleListing({ data: { propertyId, shareNumber, askingPrice, feeAcknowledged } });
@@ -137,7 +131,6 @@ describe("creating a listing", () => {
 describe("exercising the right of first refusal", () => {
   it("a co-owner of the same property elects at the asking price, with their rank", async () => {
     seed();
-    b2HasOneShare();
     const { id } = await list(IDS.seller, 4);
     db().table("buyer_accounts").find((b) => b.id === IDS.b2)!.enrollment_paid_at = "2026-01-01T00:00:00.000Z";
     db().table("buyer_accounts").find((b) => b.id === IDS.b1)!.enrollment_paid_at = "2026-02-01T00:00:00.000Z";
@@ -206,7 +199,6 @@ describe("exercising the right of first refusal", () => {
 
   it("an election can be withdrawn during the window, and made again", async () => {
     seed();
-    b2HasOneShare();
     const { id } = await list(IDS.seller, 4);
     await exercise(USERS.b2, id!);
     as(USERS.b2);
@@ -234,7 +226,6 @@ describe("when the window closes", () => {
 
   it("an election goes to conflict resolution and never reaches the open market", async () => {
     seed();
-    b2HasOneShare();
     const { id } = await list(IDS.seller, 4);
     await exercise(USERS.b2, id!);
     pastWindow(id!);
@@ -331,7 +322,6 @@ describe("the open market", () => {
 
   it("an exercised listing stays hidden", async () => {
     seed();
-    b2HasOneShare();
     onboard(IDS.b3);
     const { id } = await list(IDS.seller, 4);
     await exercise(USERS.b2, id!);

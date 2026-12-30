@@ -44,8 +44,6 @@ export const checkSellerW9ForProperty = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ ok: boolean; message: string | null }> => {
     try {
       await (await import("@/lib/seller-w9.server")).assertSellerW9ForProperty(await adminDb(), { userId: context.userId, propertyId: data.propertyId });
-      // Also the fee for a second kept share: the agreement can't be signed before both.
-      await (await import("@/lib/enrollment-fee.server")).assertSecondShareFee((await adminDb()) as never, data.propertyId);
       return { ok: true, message: null };
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : "The W-9 could not be checked." };

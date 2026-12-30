@@ -5,8 +5,8 @@ import { OnboardingStepper } from "@/components/OnboardingStepper";
 import { EligibilityDeclaration, type DeclarationSubmit, type DeclarationSummary } from "@/components/EligibilityDeclaration";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
-import { eligibilityCheckScreen, fullExitSellerNotice, hybridSellerNotice } from "@/constants/eligibilityCheckCopy";
-import { VETTING_REVIEW_MESSAGE } from "@/lib/seller-owner-terms";
+import { eligibilityCheckScreen, fullExitSellerNotice, hybridSellerNotice, SELLER_INFORMATIONAL_NOTE } from "@/constants/eligibilityCheckCopy";
+import { HELD_BUYER_TEXT, RESULT_LABELS, RESULT_TONES } from "@/lib/eligibility-engine";
 import { getSellerEligibility, submitSellerEligibility } from "@/lib/seller-eligibility.functions";
 
 export const Route = createFileRoute("/onboarding/eligibility")({
@@ -56,6 +56,11 @@ function SellerEligibilityScreen() {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">The Eligibility Check</p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">{eligibilityCheckScreen.heading}</h1>
         <p className="mt-3 text-base text-muted-foreground">{eligibilityCheckScreen.body}</p>
+        {state && state.required && !state.gatesListing ? (
+          <p className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-foreground" role="note">
+            {SELLER_INFORMATIONAL_NOTE}
+          </p>
+        ) : null}
       </div>
 
       {!state ? (
@@ -87,18 +92,22 @@ function SellerEligibilityScreen() {
               onSubmit={onSubmit}
             />
           )}
-          {state.result === "held" || state.result === "not_eligible" ? (
-            <p role="status" className="mt-6 rounded-xl border border-border bg-muted/40 p-5 text-sm text-foreground">{VETTING_REVIEW_MESSAGE}</p>
+          {state.result === "held" ? (
+            <div className={`mt-6 rounded-xl border p-5 ${RESULT_TONES.held}`}>
+              <p className="font-display text-base font-semibold">{RESULT_LABELS.held}</p>
+              <p className="mt-1 text-sm">{HELD_BUYER_TEXT}</p>
+            </div>
+          ) : null}
+          {state.result === "not_eligible" ? (
+            <div className={`mt-6 rounded-xl border p-5 ${RESULT_TONES.not_eligible}`}>
+              <p className="font-display text-base font-semibold">{RESULT_LABELS.not_eligible}</p>
+              <p className="mt-1 text-sm">Under the Participant Eligibility Standard, this declaration doesn't qualify. If an answer was recorded wrongly, you can correct it and resubmit.</p>
+            </div>
           ) : null}
           {state.current?.status === "complete" ? (
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Button asChild>
-                <Link to="/onboarding/w9">Continue</Link>
-              </Button>
-              <Button asChild variant="outline">
-                <Link to="/onboarding/vetting">Your vetting steps</Link>
-              </Button>
-            </div>
+            <Button asChild className="mt-6">
+              <Link to="/onboarding/w9">Continue</Link>
+            </Button>
           ) : null}
         </>
       )}
