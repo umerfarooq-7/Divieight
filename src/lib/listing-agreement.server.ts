@@ -156,6 +156,7 @@ export async function signListingAgreement(
   let id = before?.id ?? null;
   if (!id) {
     await (await import("@/lib/seller-w9.server")).assertSellerW9ForProperty(db as never, { userId: params.userId, propertyId: p.id });
+    await (await import("@/lib/enrollment-fee.server")).assertSecondShareFee(db as never, p.id);
     const now = await draft(db, p, validDay(params.day));
     if (!now.sellerName) throw new Error("Complete your identity step first: the agreement needs your legal name.");
     if (!legalNamesMatch(params.typedName, now.sellerName)) throw new Error(AGREEMENT_NAME_MISMATCH);

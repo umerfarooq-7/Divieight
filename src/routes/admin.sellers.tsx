@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { formatUsd } from "@/lib/stripe";
 import { StatusToneClass, when } from "@/lib/admin";
 
 export const Route = createFileRoute("/admin/sellers")({
@@ -17,6 +18,45 @@ type SellerRow = {
   retained_shares: number | null;
   created_at: string;
 };
+
+interface OverLimit {
+  id: string;
+  seller_id: string;
+  address: string;
+  city: string;
+  status: string;
+  retained_shares: number;
+  paidCents: number;
+}
+
+/** Listings from before the two-share limit. They are shown, never changed by the platform. */
+function OverLimitListings() {
+  const [rows, setRows] = useState<OverLimit[]>([]);
+  useEffect(() => {
+    (async () => {
+      const { data: homes } = await supabase.from("properties").select("id, seller_id, address, city, status, retained_shares").eq("exit_type", "hybrid_exit").gt("retained_shares", 2);
+      const list = (homes ?? []) as Array<Omit<OverLimit, "paidCents">>;
+      if (!list.length) return;
+      const { data: paid } = await supabase.from("enrollment_payments").select("seller_id, amount_cents").eq("status", "paid").in("seller_id", list.map((h) => h.seller_id));
+      setRows(list.map((h) => ({ ...h, paidCents: ((paid ?? []) as Array<{ seller_id: string; amount_cents: number }>).filter((p) => p.seller_id === h.seller_id).reduce((t, p) => t + p.amount_cents, 0) })));
+    })();
+  }, []);
+  if (rows.length === 0) return null;
+  return (
+    <section className="mt-6 rounded-xl border border-border bg-card p-5 text-sm">
+      <h2 className="font-display text-lg font-semibold text-foreground">Listings that keep more than two shares</h2>
+      <p className="mt-1 text-muted-foreground">An owner can now hold two at most. These are older listings. Nothing was changed or refunded: agree with each seller what to do.</p>
+      <ul className="mt-3 divide-y divide-border">
+        {rows.map((r) => (
+          <li key={r.id} className="flex flex-wrap justify-between gap-2 py-2">
+            <span className="text-foreground">{r.address}, {r.city}</span>
+            <span className="text-muted-foreground">keeps {r.retained_shares} of 8 · {r.status} · seller paid {formatUsd(r.paidCents)} in fees</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function AdminSellers() {
   const [rows, setRows] = useState<SellerRow[]>([]);
@@ -58,6 +98,8 @@ function AdminSellers() {
           className="h-10 w-72 rounded-md border border-input bg-background px-3 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
         />
       </div>
+
+      <OverLimitListings />
 
       <div className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div className="overflow-x-auto">

@@ -62,6 +62,8 @@ interface AccountRow {
   liquidity_status?: string | null;
   /** Set when this is the second person's own login: the only member they can act as is this one. */
   viaMemberId?: string | null;
+  /** A seller's vetting record (seller-vetting.server.ts), never a buyer's account: nobody can be added to it. */
+  sellerVetting?: true;
 }
 
 /**
@@ -72,10 +74,23 @@ export async function accountFor(db: Db, userId: string): Promise<AccountRow> {
   const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, enrollment_paid_at, liquidity_verified, liquidity_status").eq("auth_user_id", userId).maybeSingle();
   if (data) return data as AccountRow;
   const { data: member } = await db.from("account_members").select("id, buyer_account_id").eq("auth_user_id", userId).eq("status", "active").maybeSingle();
-  if (!member) throw new Error("No buyer account");
+  if (!member) {
+    const vetting = await sellerVettingAccount(db, userId);
+    if (!vetting) throw new Error("No buyer account");
+    return vetting;
+  }
   const { data: account } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, enrollment_paid_at, liquidity_verified, liquidity_status").eq("id", (member as { buyer_account_id: string }).buyer_account_id).maybeSingle();
   if (!account) throw new Error("No buyer account");
   return { ...(account as AccountRow), viaMemberId: (member as { id: string }).id };
+}
+
+/** The vetting record of a seller who keeps shares. They go through the buyers' own steps on it (two-share-limit.sql). */
+async function sellerVettingAccount(db: Db, userId: string): Promise<AccountRow | null> {
+  const { data: seller } = await db.from("sellers").select("vetting_account_id").eq("id", userId).maybeSingle();
+  const id = (seller as { vetting_account_id?: string | null } | null)?.vetting_account_id;
+  if (!id) return null;
+  const { data } = await db.from("buyer_accounts").select("id, email, golden_ticket_issued, enrollment_paid_at, liquidity_verified, liquidity_status").eq("id", id).eq("intent", "seller_vetting").maybeSingle();
+  return data ? { ...(data as AccountRow), sellerVetting: true } : null;
 }
 
 export async function activeMembers(db: Db, accountId: string): Promise<MemberRow[]> {
@@ -85,7 +100,7 @@ export async function activeMembers(db: Db, accountId: string): Promise<MemberRo
 
 /** Golden Ticket issued, or the account sits on a locked cap table. */
 export async function membersLocked(db: Db, account: AccountRow): Promise<boolean> {
-  if (account.golden_ticket_issued) return true;
+  if (account.golden_ticket_issued || account.sellerVetting) return true;
   const { data: cap } = await db.from("cap_table_entries").select("property_id").eq("buyer_account_id", account.id);
   const properties = [...new Set(((cap ?? []) as Array<{ property_id: string }>).map((c) => c.property_id))];
   if (properties.length === 0) return false;

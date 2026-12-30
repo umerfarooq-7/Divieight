@@ -83,12 +83,12 @@ describe("the onboarding screens follow the order", () => {
   });
 
   it("the account holder goes on to the account steps after liveness; the second member goes to the Eligibility Standard", () => {
-    const src = readFileSync("src/routes/buyer.onboarding.liveness.tsx", "utf8");
+    const src = readFileSync("src/components/LivenessForMember.tsx", "utf8");
     expect(src).toContain('isPrimary ? "/buyer/onboarding/lifestyle" : "/buyer/onboarding/eligibility"');
   });
 
   it("the last screen hands over to the other member", () => {
-    expect(readFileSync("src/routes/buyer.onboarding.liquidity.tsx", "utf8")).toContain("<JourneyHandoverCard");
+    expect(readFileSync("src/components/LiquidityForMember.tsx", "utf8")).toContain("<JourneyHandoverCard");
     expect(readFileSync("src/components/AccountMembersCard.tsx", "utf8")).toContain("<JourneyHandoverCard");
   });
 });

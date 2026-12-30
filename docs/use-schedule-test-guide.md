@@ -2,6 +2,8 @@
 
 Use a test home that is **not closed yet**, with all eight shares taken and an accepted offer.
 
+Nobody can hold more than two shares, and a seller keeps one or two. So a home with a seller who keeps two needs **six more shares taken**: six buyers with one share each, or three buyers with two each. An older test home where the seller keeps more than two still works, but a new one can't be made that way.
+
 ## 1. The database
 
 Run these in the Supabase SQL editor, in this order. Skip the ones you have already run.

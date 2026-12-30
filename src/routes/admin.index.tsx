@@ -28,7 +28,7 @@ function AdminOverview() {
       const [sellers, buyers, tickets, properties, listed, contacts, sellerPay, buyerPay] =
         await Promise.all([
           supabase.from("sellers").select("id", count),
-          supabase.from("buyer_accounts").select("id", count),
+          supabase.from("buyer_accounts").select("id", count).or("intent.is.null,intent.neq.seller_vetting"),
           supabase.from("buyer_accounts").select("id", count).eq("golden_ticket_issued", true),
           supabase.from("properties").select("id", count),
           supabase.from("properties").select("id", count).eq("status", "listed"),

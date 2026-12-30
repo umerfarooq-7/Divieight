@@ -149,6 +149,8 @@ export async function recordPlaidLink(db: Db, params: { userId: string; actingMe
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
   const waiting = await waitingOnBlock(db, account.id, "block1");
   if (waiting.length) throw new Error(`Every member must consent to account linking first. Waiting on: ${waiting.join(" and ")}.`);
+  // A seller who keeps shares: the check is made against the value of those shares.
+  if (account.sellerVetting) await (await import("@/lib/seller-vetting.server")).setBankFigure(db, params.userId);
   const { data: acct } = await db.from("buyer_accounts").select("id, target_budget, golden_ticket_issued").eq("id", account.id).maybeSingle();
   const budget = (acct as { target_budget: number | null } | null)?.target_budget ?? null;
   const balances = sandboxBalanceFor(budget);

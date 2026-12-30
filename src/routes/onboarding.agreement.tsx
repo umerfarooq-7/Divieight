@@ -185,9 +185,15 @@ function SignForm({ state, w9Block, reload, onSigned }: { state: State; w9Block:
       {w9Block ? (
         <div role="alert" className="mt-6 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-foreground">
           <p>{w9Block}</p>
-          <Link to="/onboarding/w9" className="mt-2 inline-block font-medium text-primary underline">
-            Complete your W-9
-          </Link>
+          {/fee/i.test(w9Block) ? (
+            <Link to="/onboarding/fee" search={{ property: state.property.id }} className="mt-2 inline-block font-medium text-primary underline">
+              Pay the fee
+            </Link>
+          ) : (
+            <Link to="/onboarding/w9" className="mt-2 inline-block font-medium text-primary underline">
+              Complete your W-9
+            </Link>
+          )}
         </div>
       ) : null}
 
@@ -315,6 +321,15 @@ function ElectionForm({ state, onSaved }: { state: State; onSaved: () => Promise
         <p className="mt-2 text-muted-foreground">You can ask for a change once your Listing Agent has accepted the engagement. They confirm it.</p>
       ) : (
         <>
+          {(p.exitType === "hybrid_exit" ? p.retainedShares : 0) < 2 ? (
+            <p className="mt-2 text-muted-foreground">
+              A second share costs one Platform Enrollment Fee.{" "}
+              <Link to="/onboarding/fee" search={{ property: p.id }} className="font-medium text-primary underline">
+                Pay it here
+              </Link>{" "}
+              before you ask for two shares.
+            </p>
+          ) : null}
           <p className="mt-2 text-muted-foreground">You can change this until the first share is reserved. Your Listing Agent confirms the change. Your signed agreement stays as it is, and the change is shown next to it.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <select aria-label="New choice" value={choice} onChange={(e) => setChoice(e.target.value)} className="h-10 rounded-md border border-input bg-background px-3 text-sm">

@@ -52,35 +52,38 @@ async function resolveCustomer(
 
 export const createEnrollmentCheckout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { returnUrl: string; environment: StripeEnv }) => data)
+  .inputValidator((data: { returnUrl: string; environment: StripeEnv; propertyId?: string | null }) => ({ ...data, propertyId: data?.propertyId ? String(data.propertyId).slice(0, 64) : null }))
   .handler(async ({ data, context }): Promise<CheckoutResult> => {
-    const { supabase, userId } = context;
-
-    const { data: seller } = await supabase
-      .from("sellers")
-      .select("email, exit_type, retained_shares")
-      .eq("id", userId)
-      .maybeSingle();
-
-    const retained = seller?.retained_shares ?? 0;
-    if (seller?.exit_type !== "hybrid_exit" || retained <= 1) {
-      return { error: "No enrollment fee is due for this exit type." };
-    }
-    const quantity = retained - 1;
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
+    const db = supabaseAdmin as unknown as { from: (t: string) => any; rpc: (fn: string, args: Record<string, unknown>) => any };
 
     try {
+      // The fee is for the second share, once for each home. The server decides whether one is owed, so nobody pays twice.
+      const { data: seller } = await db.from("sellers").select("email, exit_type, retained_shares").eq("id", userId).maybeSingle();
+      if (!seller) return { error: "No seller account." };
+      const { secondShareFeeState } = await import("@/lib/enrollment-fee.server");
+      const fee = await secondShareFeeState(db, { userId, propertyId: data.propertyId });
+      if (fee.paid) return { error: "This fee is already paid. You have nothing to pay." };
+      if (!fee.due) return { error: "No enrollment fee is due. The first share you keep is free." };
+      if (!fee.home && seller.retained_shares !== 2) return { error: "In a Hybrid Exit you keep one or two shares. Choose again on the first step." };
+
       const stripe = createStripeClient(data.environment);
+      // A payment page that was opened before and is still open is used again.
+      let open = db.from("enrollment_payments").select("id, stripe_session_id").eq("seller_id", userId).eq("status", "pending").eq("environment", data.environment);
+      open = fee.home ? open.eq("property_id", fee.home.id) : open.is("property_id", null);
+      const { data: pending } = await open.order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (pending?.stripe_session_id) {
+        const before = await stripe.checkout.sessions.retrieve(pending.stripe_session_id).catch(() => null);
+        if (before?.payment_status === "paid") return { error: "We already have your payment. Reload this page in a minute." };
+        if (before?.status === "open" && before.client_secret) return { clientSecret: before.client_secret };
+      }
+
       const prices = await stripe.prices.list({ lookup_keys: [ENROLLMENT_PRICE_ID] });
       if (!prices.data.length) return { error: "Enrollment fee price not found." };
-      const price = prices.data[0];
-
-      const customerId = await resolveCustomer(stripe, {
-        userId,
-        email: seller?.email ?? undefined,
-      });
-
+      const customerId = await resolveCustomer(stripe, { userId, email: seller.email ?? undefined });
       const session = await stripe.checkout.sessions.create({
-        line_items: [{ price: price.id, quantity }],
+        line_items: [{ price: prices.data[0].id, quantity: 1 }],
         mode: "payment",
         ui_mode: "embedded_page",
         return_url: data.returnUrl,
@@ -89,26 +92,34 @@ export const createEnrollmentCheckout = createServerFn({ method: "POST" })
         // tax_behavior), which made the embedded checkout fail to render.
         billing_address_collection: "required",
         payment_intent_data: { description: "Platform Enrollment Fee" },
-        metadata: {
-          userId,
-          retainedShares: String(retained),
-          kind: "enrollment_fee",
-        },
+        metadata: { userId, retainedShares: "2", kind: "enrollment_fee", ...(fee.home ? { propertyId: fee.home.id } : {}) },
       });
 
-      await supabase.from("enrollment_payments").insert({
+      const { error } = await db.from("enrollment_payments").insert({
         seller_id: userId,
-        retained_shares: retained,
-        amount_cents: quantity * PER_SHARE_CENTS,
+        property_id: fee.home?.id ?? null,
+        retained_shares: 2,
+        amount_cents: PER_SHARE_CENTS,
         status: "pending",
         stripe_session_id: session.id,
         environment: data.environment,
       });
+      // Without our own record a payment could not be matched to the seller, so the payment page is not shown.
+      if (error) return { error: "The payment could not be started. Please try again." };
 
       return { clientSecret: session.client_secret ?? "" };
     } catch (error) {
       return { error: getStripeErrorMessage(error) };
     }
+  });
+
+/** What the Listing Commitment page shows: whether a fee is owed, for one home or for the listing being started. */
+export const getEnrollmentFeeState = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { propertyId?: string | null }) => ({ propertyId: data?.propertyId ? String(data.propertyId).slice(0, 64) : null }))
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
+    return (await import("@/lib/enrollment-fee.server")).secondShareFeeState(supabaseAdmin as never, { userId: context.userId, propertyId: data.propertyId });
   });
 
 export const confirmEnrollmentPayment = createServerFn({ method: "POST" })
@@ -129,11 +140,15 @@ export const confirmEnrollmentPayment = createServerFn({ method: "POST" })
       if (!paid) return { paid: false };
 
       const { supabaseAdmin } = await import("@/integrations/supabase/admin.server");
-      await supabaseAdmin
+      const { data: marked } = await supabaseAdmin
         .from("enrollment_payments")
         .update({ status: "paid" })
         .eq("stripe_session_id", session.id)
-        .eq("seller_id", context.userId);
+        .eq("seller_id", context.userId)
+        .neq("status", "paid")
+        .select("id");
+      // Opening the page again after paying records nothing twice.
+      if (!marked?.length) return { paid: true };
       // The server's own record that Stripe confirmed it (the browser also logs it, but a closed tab leaves nothing).
       await supabaseAdmin.from("audit_log").insert({
         actor_id: context.userId,
