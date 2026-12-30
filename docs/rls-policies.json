@@ -117,6 +117,13 @@
   "use_calendar_priority",
   "use_calendar_weeks",
   "use_calendar_years",
+  "use_schedule_changes",
+  "use_schedule_notices",
+  "use_schedule_places",
+  "use_schedule_preferences",
+  "use_schedule_settings",
+  "use_schedule_weeks",
+  "use_schedule_years",
   "user_roles",
   "vendor_1099_copies",
   "vote_ballots",
@@ -1151,6 +1158,38 @@
    "check_": ""
   },
   {
+   "tablename": "use_schedule_preferences",
+   "policyname": "Owners read their own list",
+   "cmd": "SELECT",
+   "roles": "{authenticated}",
+   "using_": "(is_my_use_schedule_place(property_id, place_number) OR (has_role(auth.uid(), 'admin'::app_role) AND use_schedule_window_is_over(year_id)))",
+   "check_": ""
+  },
+  {
+   "tablename": "use_schedule_settings",
+   "policyname": "Owners read the off-season dates",
+   "cmd": "SELECT",
+   "roles": "{authenticated}",
+   "using_": "(has_role(auth.uid(), 'admin'::app_role) OR is_property_owner(auth.uid(), property_id))",
+   "check_": ""
+  },
+  {
+   "tablename": "use_schedule_weeks",
+   "policyname": "Owners read published weeks",
+   "cmd": "SELECT",
+   "roles": "{authenticated}",
+   "using_": "(has_role(auth.uid(), 'admin'::app_role) OR (use_schedule_is_published(year_id) AND is_property_owner(auth.uid(), property_id)))",
+   "check_": ""
+  },
+  {
+   "tablename": "use_schedule_years",
+   "policyname": "Owners read the use years",
+   "cmd": "SELECT",
+   "roles": "{authenticated}",
+   "using_": "(has_role(auth.uid(), 'admin'::app_role) OR is_property_owner(auth.uid(), property_id))",
+   "check_": ""
+  },
+  {
    "tablename": "user_roles",
    "policyname": "Admins can view all roles",
    "cmd": "SELECT",
@@ -1712,6 +1751,16 @@
   },
   {
    "table_name": "use_calendar_years",
+   "grantee": "authenticated",
+   "privs": "SELECT"
+  },
+  {
+   "table_name": "use_schedule_preferences",
+   "grantee": "authenticated",
+   "privs": "SELECT"
+  },
+  {
+   "table_name": "use_schedule_weeks",
    "grantee": "authenticated",
    "privs": "SELECT"
   },

@@ -126,6 +126,11 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Configuration", "Standard version published", "covered", { actions: ["standard.version_published"], files: ["src/lib/standard-version.server.ts"] }),
   E("Configuration", "Terms and Conditions published", "covered", { actions: ["tc.version_published", "tc.implicit_acceptance"], files: ["src/lib/tc.server.ts"] }),
   E("Configuration", "Platform settings changed", "fixed_db", { tables: ["platform_settings"], note: "No audit row was written when a setting changed." }),
+  // ---- Use Schedule (Exhibit C) -------------------------------------------------------------------
+  E("Use Schedule", "Selection order set, window set and opened", "new", { actions: ["use_schedule.places_set", "use_schedule.window_set", "use_schedule.window_opened"], files: ["use-schedule.sql"] }),
+  E("Use Schedule", "Holiday list saved", "new", { actions: ["use_schedule.list_saved"], files: ["use-schedule.sql"], note: "Who and when, never the list: nobody reads it before the window closes." }),
+  E("Use Schedule", "Dates moved with the closing, draft saved, schedule published", "new", { actions: ["use_schedule.dates_moved", "use_schedule.draft_saved", "use_schedule.published"], files: ["use-schedule.sql"] }),
+  E("Use Schedule", "Published weeks exchanged, transferred or corrected", "new", { actions: ["use_schedule.weeks_changed"], files: ["use-schedule.sql"], note: "The change log use_schedule_changes keeps before and after." }),
   // ---- Know Your Owner retention ------------------------------------------------------------------
   E("KYO retention", "Account archived", "new", { actions: ["retention.account_archived"], files: ["src/lib/kyo-retention.server.ts"] }),
   E("KYO retention", "Nightly retention run and review opened", "new", { actions: ["retention.sweep_run", "retention.review_opened"], files: ["src/lib/kyo-retention.server.ts"] }),
