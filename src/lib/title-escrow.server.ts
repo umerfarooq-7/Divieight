@@ -328,6 +328,8 @@ export async function ingestTitleWebhook(
   if (event.milestone === "closing_scheduled" && event.closingDate) {
     await db.from("properties").update({ anticipated_closing_date: event.closingDate.slice(0, 10) }).eq("id", propertyId);
     await audit(db, null, "closing_date_set", propertyId, { closing_date: event.closingDate.slice(0, 10) });
+    const { noteClosingDate } = await import("@/lib/use-schedule.server");
+    await noteClosingDate(db as never, propertyId);
   }
   if (event.milestone === "funded_and_recorded") discrepancies = await checkFundingPreconditions(db, propertyId, inserted.id);
 

@@ -186,6 +186,9 @@ function steps(db: Db, propertyId: string): SagaStep[] {
         .from("cap_table_entries")
         .update({ retention_lock_started_at: effective, retention_lock_expires_at: lockEnds.toISOString() })
         .eq("property_id", propertyId);
+      // Use year 1 starts on the first Friday after the real closing.
+      const { noteClosingDate } = await import("@/lib/use-schedule.server");
+      await noteClosingDate(db as never, propertyId);
       return { recordedAt: effective, instrumentNumber: reference, retentionLockExpiresAt: lockEnds.toISOString() };
     },
   };

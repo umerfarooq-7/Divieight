@@ -127,6 +127,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Configuration", "Terms and Conditions published", "covered", { actions: ["tc.version_published", "tc.implicit_acceptance"], files: ["src/lib/tc.server.ts"] }),
   E("Configuration", "Platform settings changed", "fixed_db", { tables: ["platform_settings"], note: "No audit row was written when a setting changed." }),
   // ---- Use Schedule (Exhibit C) -------------------------------------------------------------------
+  E("Use Schedule", "Settings saved; closing date changed or could not be applied", "new", { actions: ["use_schedule.settings_saved", "use_schedule.closing_date_changed", "use_schedule.closing_date_failed"], files: ["src/lib/use-schedule.server.ts"] }),
   E("Use Schedule", "Selection order set, window set and opened", "new", { actions: ["use_schedule.places_set", "use_schedule.window_set", "use_schedule.window_opened"], files: ["use-schedule.sql"] }),
   E("Use Schedule", "Holiday list saved", "new", { actions: ["use_schedule.list_saved"], files: ["use-schedule.sql"], note: "Who and when, never the list: nobody reads it before the window closes." }),
   E("Use Schedule", "Dates moved with the closing, draft saved, schedule published", "new", { actions: ["use_schedule.dates_moved", "use_schedule.draft_saved", "use_schedule.published"], files: ["use-schedule.sql"] }),
