@@ -396,9 +396,25 @@ describe("the Use Schedule after a sale", () => {
   it("with a published schedule; and the sale stands when moving the weeks fails", async () => {
     seed();
     db().seed("use_schedule_years", [{ id: "y1", property_id: A, status: "published" }]);
-    db().seed("use_schedule_places", [{ property_id: A, place_number: 1, share_number: 1, owner_key: IDS.b2, valid_to: null }]);
+    db().seed("use_schedule_settings", [{ property_id: A, dates_locked_at: "2027-01-01T00:00:00Z" }]);
+    // All eight shares: the seller has the rest.
+    db().seed("cap_table_entries", [5, 6, 7, 8].map((share_number) => ({ property_id: A, share_number, holder_type: "retained_seller", buyer_account_id: null, seller_id: IDS.seller, account_member_names: [] })));
+    const holders = db().table("cap_table_entries").filter((c) => c.property_id === A);
+    db().seed("use_schedule_places", holders.map((c, i) => ({ property_id: A, place_number: i + 1, share_number: c.share_number, owner_key: c.buyer_account_id ?? `seller:${c.seller_id}`, valid_to: null })));
+    const calls: Array<[string, any]> = [];
+    for (const fn of ["set_use_schedule_places", "move_transferred_weeks"])
+      db().rpcResults[fn] = (args: any) => {
+        calls.push([fn, args]);
+        if (fn === "move_transferred_weeks") throw new Error("the database stopped");
+        return 1;
+      };
     await soldToB1();
     await complete();
+    // Only the place of the sold share changes hands, and then the weeks go after it.
+    expect(calls.map(([fn]) => fn)).toEqual(["set_use_schedule_places", "move_transferred_weeks"]);
+    const changed = calls[0]![1]._places.filter((p: any) => db().table("use_schedule_places").every((o) => o.place_number !== p.place_number || o.owner_key !== p.owner_key));
+    expect(changed).toHaveLength(1);
+    expect(changed[0].owner_key).toBe(IDS.b1);
     const [message] = db().notificationsFor(USERS.b2).map((n) => n.message).filter((m) => /is complete/.test(m));
     expect(message).toMatch(/new Owner has its place in the Use Schedule and its later weeks\. A week that has already begun stays yours/);
     expect(message).not.toMatch(/you already picked/);

@@ -11,6 +11,14 @@ import { calendarFile } from "@/lib/use-schedule/calendar-file";
 import { stayText } from "@/lib/use-schedule/ranking";
 import { cn } from "@/lib/utils";
 
+/** "04-15" as "April 15" */
+const monthDay = (d: string) =>
+  new Date(`2028-${d}T12:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    day: "numeric",
+  });
+
 const what = (w: OwnerWeek) =>
   w.kind === "holiday"
     ? w.label
@@ -73,6 +81,9 @@ export function PublishedScheduleView({ data }: { data: OwnerSchedule }) {
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {home.label}. Times are local time at the home.
+        {home.offSeason.length
+          ? ` Off-season dates: ${home.offSeason.map(monthDay).join(" and ")}.`
+          : ""}
       </p>
       <div className="no-print mt-4 flex flex-wrap gap-2">
         {data.years.length > 1

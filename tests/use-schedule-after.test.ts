@@ -97,7 +97,7 @@ describe("the screens", () => {
   });
   const data = {
     allowed: true,
-    home: { id: "h1", label: "1 Ski Rd", timeZone: "America/Denver" },
+    home: { id: "h1", label: "1 Ski Rd", timeZone: "America/Denver", offSeason: ["04-15", "10-15"] },
     years: [
       {
         number: 1,
@@ -125,6 +125,7 @@ describe("the screens", () => {
       "Cleaning, maintenance and inspection",
       "Cy",
       "$50.00",
+      "Off-season dates: April 15 and October 15.",
       "Print",
     ])
       expect(html).toContain(text);

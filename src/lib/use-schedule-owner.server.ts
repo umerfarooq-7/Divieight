@@ -21,7 +21,7 @@ export interface OwnerWeek extends Omit<Week, "owner" | "place"> {
 }
 export interface OwnerSchedule {
   allowed: boolean;
-  home: { id: string; label: string; timeZone: string } | null;
+  home: { id: string; label: string; timeZone: string; offSeason: string[] } | null;
   /** The newest first. */
   years: Array<{ number: number; startDate: string; endDate: string; weeks: OwnerWeek[] }>;
   /** Credits for set-aside weeks (Operating Agreement 5.a.4), the newest first. */
@@ -55,6 +55,7 @@ export async function ownerSchedule(
       id: propertyId,
       label: homeLabel(await loadHome(db, propertyId)),
       timeZone: settings.time_zone,
+      offSeason: [settings.spring_date, settings.fall_date].filter((d): d is string => Boolean(d)),
     },
     years: published.map((y, i) => ({
       number: y.year_number,
