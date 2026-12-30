@@ -123,6 +123,8 @@ function AdminBuyers() {
           .select(
             "id,auth_user_id,email,phone,onboarding_status,intent,target_budget,target_budget_bucket,enrollment_paid_at,golden_ticket_issued,liquidity_status,liquidity_verified,last_activity_at,created_at",
           )
+          // Sellers who keep shares have a vetting record here; they are not buyers.
+          .or("intent.is.null,intent.neq.seller_vetting")
           .order("created_at", { ascending: false }),
         supabase
           .from("account_members")

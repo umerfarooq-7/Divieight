@@ -105,7 +105,7 @@ describe.skipIf(!PGLITE_AVAILABLE)("RLS audit: every table", () => {
   it("only these tables can be written from the browser (INSERT, UPDATE or DELETE for the signed-in role); each is held to its owner by a policy", async () => {
     const g = await ok("SELECT table_name FROM information_schema.role_table_grants WHERE table_schema = 'public' AND grantee = 'authenticated' AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE') GROUP BY 1 ORDER BY 1");
     expect(g.map((r) => r.table_name)).toEqual([
-      "audit_log", "buyer_accounts", "contact_submissions", "enrollment_payments", "governance_rules", "notifications", "owner_notices",
+      "audit_log", "buyer_accounts", "contact_submissions", "governance_rules", "notifications", "owner_notices",
       "properties", "property_documents", "property_media", "sellers", "signed_documents", "support_tickets", "wishlist",
     ]);
     // Two tables take only these columns on a new row, and account_members takes no change at all.
@@ -114,7 +114,7 @@ describe.skipIf(!PGLITE_AVAILABLE)("RLS audit: every table", () => {
     expect(on("buyer_accounts")).toEqual(["auth_user_id", "email", "phone"]);
     expect(on("account_members")).toEqual(["buyer_account_id", "email", "full_name", "role"]);
     // Every one of them has a row-level policy that names who may write: a write grant with no policy would be deny-all, and one with a loose policy is what this guards.
-    for (const t of ["account_members", "buyer_accounts", "enrollment_payments", "governance_rules", "notifications", "owner_notices", "properties", "property_documents", "property_media", "sellers", "signed_documents", "wishlist"]) {
+    for (const t of ["account_members", "buyer_accounts", "governance_rules", "notifications", "owner_notices", "properties", "property_documents", "property_media", "sellers", "signed_documents", "wishlist"]) {
       const n = await ok("SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'public' AND tablename = $1 AND cmd IN ('INSERT', 'UPDATE', 'DELETE', 'ALL')", [t]);
       expect(n[0]!.n, t).toBeGreaterThan(0);
     }

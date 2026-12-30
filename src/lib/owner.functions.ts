@@ -136,9 +136,11 @@ async function retainedShareLabels(db: Db, propertyId: string, userId: string, r
   const created = ((listings ?? []) as Array<{ id: string; created_at: string }>).map((l) => ({ id: l.id, at: new Date(l.created_at).getTime() }));
   const listingOf = (paidAt: string) =>
     created.filter((l) => l.at <= new Date(paidAt).getTime()).sort((a, b) => b.at - a.at)[0]?.id ?? null;
-  const payment = ((payments ?? []) as Array<{ property_id: string | null; retained_shares: number; amount_cents: number; created_at: string }>).find(
-    (p) => p.retained_shares === originallyRetained && (p.property_id ?? listingOf(p.created_at)) === propertyId,
+  const own = ((payments ?? []) as Array<{ property_id: string | null; retained_shares: number; amount_cents: number; created_at: string }>).filter(
+    (p) => (p.property_id ?? listingOf(p.created_at)) === propertyId,
   );
+  // A seller who raised the number later has paid in more than one part.
+  const payment = own.some((p) => p.retained_shares === originallyRetained) ? { amount_cents: own.reduce((t, p) => t + p.amount_cents, 0) } : null;
 
   return retained.map((shareNumber) => ({
     shareNumber,

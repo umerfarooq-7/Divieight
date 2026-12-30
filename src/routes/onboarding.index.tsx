@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { OnboardingStepper, useIdentityDone } from "@/components/OnboardingStepper";
+import { enrollmentFeeCents, formatUsd } from "@/lib/stripe";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/onboarding/")({
@@ -34,8 +35,8 @@ function IntentScreen() {
       navigate({ to: "/login" });
       return;
     }
-    if (selected === "hybrid_exit" && (retained < 1 || retained > 7)) {
-      toast.error("Retained shares must be between 1 and 7.");
+    if (selected === "hybrid_exit" && (!Number.isInteger(retained) || retained < 1 || retained > 7)) {
+      toast.error("In a Hybrid Exit you keep 1 to 7 shares.");
       return;
     }
 
@@ -129,10 +130,10 @@ function IntentScreen() {
       {selected === "hybrid_exit" ? (
         <div className="mx-auto mt-8 max-w-md rounded-xl border border-border bg-card p-6 shadow-sm">
           <label htmlFor="retained" className="text-sm font-medium text-foreground">
-            How many 1/8th shares do you want to retain?
+            How many shares do you want to keep?
           </label>
           <p className="mt-1 text-xs text-muted-foreground">
-            Enter a number between 1 and 7.
+            From 1 to 7. The first is free. Each further share costs one Platform Enrollment Fee of {formatUsd(enrollmentFeeCents(2))}.
           </p>
           <input
             id="retained"
@@ -143,6 +144,7 @@ function IntentScreen() {
             onChange={(e) => setRetained(Number(e.target.value))}
             className="mt-3 flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
           />
+          {retained > 1 && retained <= 7 ? <p className="mt-3 text-sm text-foreground">Your fee: {formatUsd(enrollmentFeeCents(retained))}</p> : null}
         </div>
       ) : null}
 

@@ -20,7 +20,7 @@ import {
   recordResalePosition,
   withdrawResaleListing,
 } from "@/lib/resale.functions";
-import { settleRofr } from "@/lib/resale.server";
+import { convertInterestToSale, expressInterest, settleRofr } from "@/lib/resale.server";
 import { castVoteBallot, closeVoteAsAdmin, createVoteAsAdmin, getVoteForOwner, openVoteAsAdmin } from "@/lib/votes.functions";
 
 const as = (user: string) => (harness.userId = user);
@@ -28,25 +28,26 @@ const db = () => harness.db;
 const A = IDS.property;
 const PAST = new Date(Date.now() - 86_400_000).toISOString();
 
-/** A: B1 (shares 1-2), B2 (share 3), retained seller (share 4). B1 and B2 ranked by reservation time. */
+/** A: B1 (share 1; two is the most an owner can hold, so one leaves room to buy), B2 (share 3), retained seller (share 4). B1 and B2 ranked by reservation time. */
 function seed() {
   seedPod(db());
   const cap = (share_number: number, holder: Record<string, unknown>) =>
     db().seed("cap_table_entries", [{ property_id: A, share_number, buyer_account_id: null, seller_id: null, account_member_names: [], acquisition_date: PAST, retention_lock_started_at: PAST, retention_lock_expires_at: PAST, ...holder }]);
   cap(1, { holder_type: "buyer_account", buyer_account_id: IDS.b1, account_member_names: ["Alice One", "Bob One"] });
-  cap(2, { holder_type: "buyer_account", buyer_account_id: IDS.b1, account_member_names: ["Alice One", "Bob One"] });
   cap(3, { holder_type: "buyer_account", buyer_account_id: IDS.b2, account_member_names: ["Carol Two"] });
   cap(4, { holder_type: "retained_seller", seller_id: IDS.seller });
   rank(IDS.b1, "2026-01-01T00:00:00.000Z");
   rank(IDS.b2, "2026-02-01T00:00:00.000Z");
   db().seed("entity_genesis", [{ property_id: A, llc_name: "D8 Lusk, LLC", ein_status: "verified", oa_executed_at: PAST }]);
   db().seed("co_owner_digital_keys", [
-    { property_id: A, holder_type: "buyer_account", buyer_account_id: IDS.b1, seller_id: null, shares: 2 },
+    { property_id: A, holder_type: "buyer_account", buyer_account_id: IDS.b1, seller_id: null, shares: 1 },
     { property_id: A, holder_type: "buyer_account", buyer_account_id: IDS.b2, seller_id: null, shares: 1 },
     { property_id: A, holder_type: "retained_seller", buyer_account_id: null, seller_id: IDS.seller, shares: 1 },
   ]);
   db().rpcResults.complete_resale_transaction = mirrorSync;
 }
+const secondShareB1 = () =>
+  db().seed("cap_table_entries", [{ property_id: A, share_number: 2, holder_type: "buyer_account", buyer_account_id: IDS.b1, seller_id: null, account_member_names: ["Alice One", "Bob One"], acquisition_date: PAST, retention_lock_expires_at: PAST }]);
 const rank = (id: string, at: string) => (db().table("buyer_accounts").find((b) => b.id === id)!.enrollment_paid_at = at);
 
 /** Stands in for complete_resale_transaction in resale-completion.sql. */
@@ -309,7 +310,7 @@ describe("after the sync, everything reads the new holder", () => {
     expect(await getOwnerProperty({ data: { propertyId: A } })).toEqual({ access: "none" });
     expect((await castVoteBallot({ data: { propertyId: A, voteId: id, choice: "No" } })).error).toBe("This vote isn't available.");
     as(USERS.b1);
-    expect((await getVoteForOwner({ data: { propertyId: A, voteId: id } }))?.myWeight).toBe(3);
+    expect((await getVoteForOwner({ data: { propertyId: A, voteId: id } }))?.myWeight).toBe(2);
     // A ballot cast before the sale carries no weight once its holder has sold.
     as(USERS.admin);
     await closeVoteAsAdmin({ data: { voteId: id } });
@@ -319,6 +320,7 @@ describe("after the sync, everything reads the new holder", () => {
 
   it("a partial seller keeps their other shares", async () => {
     seed();
+    secondShareB1();
     const id = await list(USERS.b1, 2);
     await elect(USERS.b2, id);
     await closeWindow(id);
@@ -348,6 +350,7 @@ describe("after the sync, everything reads the new holder", () => {
 
   it("selling a retained share doesn't relabel the seller's others", async () => {
     seed();
+    secondShareB1();
     Object.assign(db().table("properties").find((p) => p.id === A)!, { exit_type: "hybrid_exit", retained_shares: 3 });
     const cap = db().table("cap_table_entries");
     Object.assign(cap.find((c) => c.share_number === 1)!, { holder_type: "retained_seller", seller_id: IDS.seller, buyer_account_id: null });
@@ -398,7 +401,7 @@ describe("the Use Schedule after a sale", () => {
     db().seed("use_schedule_years", [{ id: "y1", property_id: A, status: "published" }]);
     db().seed("use_schedule_settings", [{ property_id: A, dates_locked_at: "2027-01-01T00:00:00Z" }]);
     // All eight shares: the seller has the rest.
-    db().seed("cap_table_entries", [5, 6, 7, 8].map((share_number) => ({ property_id: A, share_number, holder_type: "retained_seller", buyer_account_id: null, seller_id: IDS.seller, account_member_names: [] })));
+    db().seed("cap_table_entries", [2, 5, 6, 7, 8].map((share_number) => ({ property_id: A, share_number, holder_type: "retained_seller", buyer_account_id: null, seller_id: IDS.seller, account_member_names: [] })));
     const holders = db().table("cap_table_entries").filter((c) => c.property_id === A);
     db().seed("use_schedule_places", holders.map((c, i) => ({ property_id: A, place_number: i + 1, share_number: c.share_number, owner_key: c.buyer_account_id ?? `seller:${c.seller_id}`, valid_to: null })));
     const calls: Array<[string, any]> = [];
@@ -418,5 +421,59 @@ describe("the Use Schedule after a sale", () => {
     const [message] = db().notificationsFor(USERS.b2).map((n) => n.message).filter((m) => /is complete/.test(m));
     expect(message).toMatch(/new Owner has its place in the Use Schedule and its later weeks\. A week that has already begun stays yours/);
     expect(message).not.toMatch(/you already picked/);
+  });
+});
+
+describe("no owner reaches a third share (Operating Agreement 6.h)", () => {
+  const LIMIT = /two shares of this home/;
+
+  it("the right of first refusal is refused to an owner with two shares, and their screen says so", async () => {
+    seed();
+    secondShareB1();
+    const id = await list(USERS.b2, 3);
+    await agreeB1(id);
+    as(USERS.b1);
+    expect((await exerciseResaleRofr({ data: { propertyId: A, listingId: id } })).error).toMatch(LIMIT);
+    expect(db().table("resale_rofr_elections")).toHaveLength(0);
+    expect((await getOwnerResale({ data: { propertyId: A } })).coOwners[0]).toMatchObject({ canElect: false, limitReached: true });
+  });
+
+  it("a purchase waiting to close counts: the same owner can't win two shares at once", async () => {
+    seed();
+    const first = await list(USERS.b2, 3);
+    const second = await list(IDS.seller, 4);
+    for (const id of [first, second]) {
+      await agreeB1(id);
+      await elect(USERS.b1, id);
+    }
+    await closeWindow(first);
+    await closeWindow(second);
+    expect(db().table("resale_transactions")).toHaveLength(1);
+    expect(listing(second).status).toBe("open_market");
+    expect(db().audits("resale.holding_limit_passed_over")).toHaveLength(1);
+    expect(db().notificationsFor(USERS.b1).some((n) => LIMIT.test(n.message))).toBe(true);
+  });
+
+  it("the next co-owner wins when the best-ranked one has reached two shares since they elected", async () => {
+    seed();
+    const id = await list(IDS.seller, 4);
+    await agreeB1(id);
+    await elect(USERS.b1, id);
+    await elect(USERS.b2, id);
+    secondShareB1();
+    await closeWindow(id);
+    expect(sale().buyer_holder_key).toBe(IDS.b2);
+  });
+
+  it("on the open market, neither the buyer nor the admin can take a third share", async () => {
+    seed();
+    secondShareB1();
+    const id = await list(USERS.b2, 3);
+    await closeWindow(id);
+    Object.assign(db().table("buyer_accounts").find((b) => b.id === IDS.b1)!, { onboarding_status: "active", golden_ticket_issued: true });
+    expect((await expressInterest(db() as never, { userId: USERS.b1, listingId: id })).error).toMatch(LIMIT);
+    db().seed("resale_interest_requests", [{ listing_id: id, buyer_account_id: IDS.b1, user_id: USERS.b1 }]);
+    await expect(convertInterestToSale(db() as never, { adminId: USERS.admin, listingId: id, buyerAccountId: IDS.b1 })).rejects.toThrow(LIMIT);
+    expect(db().table("resale_transactions")).toHaveLength(0);
   });
 });

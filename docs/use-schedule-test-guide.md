@@ -2,6 +2,8 @@
 
 Use a test home that is **not closed yet**, with all eight shares taken and an accepted offer.
 
+A seller can still keep up to seven shares, so two buyers and six kept shares are enough for a test home. (The limit of two kept shares in the Listing Agreement is not enforced yet.) A seller who keeps shares completes their vetting, on **Dashboard → Your vetting**, before the listing can be published.
+
 ## 1. The database
 
 Run these in the Supabase SQL editor, in this order. Skip the ones you have already run.

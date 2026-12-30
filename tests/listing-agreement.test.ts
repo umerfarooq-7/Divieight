@@ -20,7 +20,7 @@ vi.mock("@/lib/seller-w9.server", () => ({
   sellerW9State: async () => ({ w9: w9.onFile ? { id: "w" } : null }),
   SELLER_W9_REQUIRED: "A seller who keeps shares must complete a W-9 first.",
 }));
-vi.mock("@/lib/seller-eligibility.server", () => ({ sellerListingGate: async () => ({ blocked: false, held: false, message: "" }) }));
+vi.mock("@/lib/seller-vetting.server", () => ({ sellerListingGate: async () => ({ blocked: false, review: false, open: ["Selfie"], message: "" }) }));
 
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 const words = (s: string) => s.replace(/\s+/g, " ").trim();

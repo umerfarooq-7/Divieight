@@ -9,6 +9,7 @@ import { OwnerLoading, OwnerPageShell } from "@/components/owner/useOwnerPropert
 import { useAuth } from "@/hooks/use-auth";
 import { formatDate } from "@/lib/format-date";
 import { GOVERNANCE_DEFAULTS, hoursAsText } from "@/lib/governance-config";
+import { HOLDING_LIMIT_MESSAGE } from "@/lib/holding-limit";
 import { RESALE_FLAT_FEE, RESALE_STATUS_LABELS, RESALE_UNPAID_NOTICE, resaleMoney, ROFR_WINNER_RULE, type RofrPosition } from "@/lib/resale";
 import {
   confirmResaleOffer,
@@ -329,6 +330,8 @@ function CoOwnerListing({ propertyId, listing: l }: { propertyId: string; listin
           </div>
         </div>
       ) : null}
+
+      {l.limitReached && l.status === "rofr_open" && !l.myElection ? <p className="mt-3 text-sm text-muted-foreground">{HOLDING_LIMIT_MESSAGE}</p> : null}
 
       {l.canElect && multiMember ? (
         <div className="mt-3 space-y-2">

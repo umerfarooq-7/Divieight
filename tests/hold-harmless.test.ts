@@ -76,7 +76,7 @@ describe("the signed copy in the person's documents", () => {
 });
 
 it("the page shows the whole text and leaves the name for the person to type", () => {
-  const page = readFileSync("src/routes/buyer.onboarding.hold-harmless.tsx", "utf8");
+  const page = readFileSync("src/components/HoldHarmlessForMember.tsx", "utf8");
   expect(page).toContain("{shown.text}");
   expect(page).not.toMatch(/<details|Accordion|Collapsible|line-clamp|max-h-/);
   expect(page).toContain('const [signedName, setSignedName] = useState("");');
