@@ -25,7 +25,7 @@ describe("the second person's screens", () => {
         readFileSync(f, "utf8")
           .split(/\r?\n/)
           // The old address and the file names stay; everything else a person could read must not.
-          .map((l) => l.replace(/\/buyer\/co-buyer\/join/g, "").replace(/@\/lib\/co-buyer-members[\w.]*/g, "").replace(/co-buyer-members\.sql/g, ""))
+          .map((l) => l.replace(/\/buyer\/co-buyer\/join/g, "").replace(/(?:@|src)\/lib\/co-buyer-members[\w.]*/g, "").replace(/co-buyer-members\.sql/g, ""))
           .filter((l) => /co-buyer|co buyer/i.test(l))
           .map((l) => `${f}: ${l.trim()}`),
       );

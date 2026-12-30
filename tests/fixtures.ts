@@ -117,7 +117,7 @@ export function hoursFromNow(h: number) {
   return new Date(Date.now() + h * 3600_000).toISOString();
 }
 
-/** Every active member of every buyer account has accepted Block 2 (the LPOA), as Entity Genesis Stage 2 requires. */
+/** Every active member of every buyer account has accepted Block 2, as Entity Genesis Stage 2 requires. */
 export function acceptBlock2ForAll(db: FakeDb) {
   db.seed(
     "member_block2_authorizations",

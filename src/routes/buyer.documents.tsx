@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { listMyPropertyRecords } from "@/lib/ownership.functions";
 import { MemberDocuments } from "@/components/MemberDocuments";
-import { BLOCK_5_TEXT } from "@/components/Block5AdviceNotice";
+import { Block5Notice } from "@/components/Block5AdviceNotice";
 
 export const Route = createFileRoute("/buyer/documents")({
   head: () => ({
@@ -47,11 +47,8 @@ function BuyerDocumentsPage() {
         <MemberDocuments role="buyer" />
       </div>
 
-      <div className="mt-6 rounded-xl border border-border bg-card p-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
-          Block 5 · Independent professional advice
-        </p>
-        <p className="mt-3 text-sm leading-relaxed text-foreground/90">{BLOCK_5_TEXT}</p>
+      <div className="mt-6">
+        <Block5Notice />
       </div>
 
       {owned.map((prop) => (

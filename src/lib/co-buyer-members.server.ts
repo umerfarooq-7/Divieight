@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { BLOCK5, BLOCK5_DOCUMENT_TYPE } from "@/constants/authorizationsCopy";
 import { ACCOUNT_PAGE_COLUMNS, type AccountForPage } from "@/lib/account-page";
 import { LOCKED_MESSAGE, normalizeEmail, signsInSeparately } from "@/lib/account-members";
 import { accountFor, activeMembers, checkEmail, membersLocked, refuseLocked } from "@/lib/account-members.server";
@@ -214,31 +215,32 @@ export async function accountRowForLogin(db: Db, params: { userId: string }): Pr
 }
 
 /** One person's own Independent Professional Advice acknowledgment (Block 5), recorded on the server for them alone. */
-export async function acceptAdviceNotice(db: Db, params: { userId: string; actingMemberId: string; documentHash: string; documentVersion: string; ip: string | null }): Promise<void> {
+export async function acceptAdviceNotice(db: Db, params: { userId: string; actingMemberId: string; request: { ip: string | null; userAgent: string | null } }): Promise<void> {
   const { requireActingMember } = await import("@/lib/account-members.server");
+  const { adviceAccepted } = await import("@/lib/member-steps.server");
+  const { sha256 } = await import("@/lib/entity-genesis-stage2.server");
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
-  const { data: existing } = await db.from("signed_documents").select("id").eq("buyer_account_id", account.id).eq("account_member_id", member.id).eq("document_type", "block_5_independent_advice").limit(1);
-  if (((existing ?? []) as unknown[]).length > 0) return;
+  if (await adviceAccepted(db, account.id, member.id)) return;
+  const hash = sha256(BLOCK5.text);
   const { error } = await db.from("signed_documents").insert({
     buyer_account_id: account.id,
     account_member_id: member.id,
-    document_type: "block_5_independent_advice",
-    document_version: params.documentVersion,
+    document_type: BLOCK5_DOCUMENT_TYPE,
+    document_version: BLOCK5.version,
     signed_name: (member.full_name ?? "Account Member").trim(),
-    document_hash: params.documentHash,
-    ip_address: params.ip,
+    document_hash: hash,
+    ip_address: params.request.ip,
+    user_agent: params.request.userAgent,
   });
   if (error) throw new Error(error.message);
-  await audit(db, params.userId, account.id, "buyer.pra_signed", { block: "block_5_independent_advice", document_hash: params.documentHash, account_member_id: member.id, ip_address: params.ip });
+  await audit(db, params.userId, account.id, "buyer.advice_notice_accepted", { document_hash: hash, document_version: BLOCK5.version, account_member_id: member.id, ip_address: params.request.ip, user_agent: params.request.userAgent });
 }
 
 /** Whether this member has acknowledged the Independent Professional Advice notice (the member's own record). */
 export async function adviceNoticeState(db: Db, params: { userId: string; actingMemberId: string }): Promise<{ accepted: boolean }> {
   const { requireActingMember } = await import("@/lib/account-members.server");
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
-  const { data } = await db.from("signed_documents").select("account_member_id").eq("buyer_account_id", account.id).eq("document_type", "block_5_independent_advice");
-  // Acknowledgments from before members were named on them belong to the account holder.
-  return { accepted: ((data ?? []) as Array<{ account_member_id: string | null }>).some((d) => d.account_member_id === member.id || (!d.account_member_id && member.role === "primary")) };
+  return { accepted: await (await import("@/lib/member-steps.server")).adviceAccepted(db, account.id, member.id) };
 }
 
 const everyoneIn = (rows: unknown, ids: string[]) => ids.every((id) => ((rows ?? []) as Array<{ account_member_id: string }>).some((r) => r.account_member_id === id));

@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { harness } from "./setup";
 import { IDS, USERS, seedPod } from "./fixtures";
 import { ensureBuyerAccount } from "@/lib/buyer";
+import { signPra } from "./helpers/pra";
 import { saveMemberIdentityFn } from "@/lib/account-members.functions";
 import { submitLivenessSelfie } from "@/lib/liveness.functions";
 import { acknowledgeEligibilityStandard } from "@/lib/eligibility-standard.functions";
@@ -41,7 +42,7 @@ async function register() {
 const identity = () => saveMemberIdentityFn({ data: { actingMemberId: holder().id, fullName: NAME, address: "1 Main St, Lusk, WY", dateOfBirth: "1980-02-03", idDocumentNumber: "D1", idDocumentPath: `${NEW}/id.jpg` } } as never);
 const selfie = (file = "selfie.jpg") => submitLivenessSelfie({ data: { actingMemberId: holder().id, selfiePath: `${NEW}/${file}`, selfieFileName: file, contentType: "image/jpeg" } });
 const survey = () => saveLifestyleFn({ data: { locations: [{ zip: "82225", area: "Lusk" }], amenities: ["Pool"] } });
-const sign = (documentType: string) => signMemberDocumentFn({ data: { actingMemberId: holder().id, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "h" }), typedName: NAME } });
+const sign = (documentType: string) => documentType === "PRA" ? signPra({ actingMemberId: holder().id, typedName: NAME }) : signMemberDocumentFn({ data: { actingMemberId: holder().id, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "h" }), typedName: NAME } });
 const declare = () => submitEligibilityDeclaration({ data: { actingMemberId: holder().id, answers: yes, attestedPersonally: true, signedName: NAME, supersedesId: null } });
 const paid = () => (account().enrollment_paid_at = "2026-12-01T00:00:00.000Z");
 

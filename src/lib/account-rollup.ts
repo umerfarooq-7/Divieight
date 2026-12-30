@@ -7,11 +7,11 @@
  *  - pending: anything else. A not_eligible member leaves the account pending and blocks the
  *    Golden Ticket; the primary may continue without that member (before the ticket).
  *
- * Block 2 (LPOA) is tracked per member but is not a Golden Ticket condition: it gates
+ * Block 2 (entity formation) is tracked per member but is not a Golden Ticket condition: it gates
  * Entity Genesis Stage 2 instead.
  */
 import { DECISION_PAGE_SPEC_VERSION, STANDARD_VERSION as BUNDLED_STANDARD_VERSION } from "@/constants/eligibilityCopy";
-import { BLOCK1_VERSION, BLOCK2_VERSION } from "@/constants/authorizationsCopy";
+import { acceptedVersion, BLOCK1_VERSIONS, BLOCK2_VERSIONS } from "@/constants/authorizationsCopy";
 import { identityComplete } from "@/lib/account-members";
 import { currentResultOf, type EligibilityResult } from "@/lib/eligibility-engine";
 import { latestLiveness } from "@/lib/liveness";
@@ -104,8 +104,8 @@ export async function loadMemberSteps(db: Db, accountId: string): Promise<Member
         // A newer version going live doesn't send an existing participant back to read it again.
         standardRead: acks.some((a) => a.account_member_id === m.id && a.standard_version === (decl?.standard_version ?? liveVersion) && a.page_spec_version === DECISION_PAGE_SPEC_VERSION),
         declaration: Boolean(decl),
-        block1: b1.some((r) => r.account_member_id === m.id && r.text_version === BLOCK1_VERSION),
-        block2: b2.some((r) => r.account_member_id === m.id && r.text_version === BLOCK2_VERSION),
+        block1: b1.some((r) => r.account_member_id === m.id && acceptedVersion(BLOCK1_VERSIONS, r.text_version)),
+        block2: b2.some((r) => r.account_member_id === m.id && acceptedVersion(BLOCK2_VERSIONS, r.text_version)),
         holdHarmless: signedBy("HOLD_HARMLESS", m.id),
         w9: w9.some((r) => r.account_member_id === m.id),
         pra: signedBy("PRA", m.id),

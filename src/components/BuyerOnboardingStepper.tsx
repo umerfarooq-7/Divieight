@@ -2,12 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { useSecondLogin } from "@/hooks/use-second-login";
 
-const STEPS = ["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity", "Hold Harmless"] as const;
+const STEPS = ["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Entity", "Liquidity", "Hold Harmless"] as const;
 /** The second person on an account signs the agreement on the same page, and never pays. */
-const SECOND_PERSON_STEPS = ["Identity", "Lifestyle", "Agreement", "Vetting", "W-9", "Liquidity", "Hold Harmless"] as const;
+const SECOND_PERSON_STEPS = ["Identity", "Lifestyle", "Agreement", "Vetting", "W-9", "Entity", "Liquidity", "Hold Harmless"] as const;
 
 /** 1 is Identity, the first step; each page passes its own number. */
-export type BuyerOnboardingStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type BuyerOnboardingStep = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export function BuyerOnboardingStepper({ current }: { current: BuyerOnboardingStep }) {
   const { second, lifestyleDone } = useSecondLogin();
@@ -20,7 +20,7 @@ export function BuyerOnboardingStepper({ current }: { current: BuyerOnboardingSt
         const isActive = step === current;
         const isDone = second && step === 2 ? lifestyleDone : step < current;
         return (
-          <li key={label} className="flex flex-1 items-center gap-1.5 sm:gap-2">
+          <li key={label} title={label} className="flex flex-1 items-center gap-1.5 sm:gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span
                 className={cn(
@@ -34,8 +34,8 @@ export function BuyerOnboardingStepper({ current }: { current: BuyerOnboardingSt
               </span>
               <span
                 className={cn(
-                  "hidden truncate text-xs font-medium uppercase tracking-wider md:inline",
-                  isActive ? "text-foreground" : "text-muted-foreground",
+                  // Eight names do not fit side by side: the current step shows its name, the others keep theirs for screen readers.
+                  isActive ? "hidden truncate text-xs font-medium uppercase tracking-wider text-foreground sm:inline" : "sr-only",
                 )}
               >
                 {label}

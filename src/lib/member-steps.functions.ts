@@ -80,9 +80,15 @@ export const getSignatureState = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => (await import("@/lib/member-steps.server")).signatureState(await adminDb(), { userId: context.userId, ...data }));
 
+/** Block 3, Member Perks: the account's one choice, given or withdrawn at any time. */
+export const setPerksChoiceFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { consent: boolean }) => ({ consent: input?.consent === true }))
+  .handler(async ({ data, context }) => (await import("@/lib/member-steps.server")).setPerksChoice(await adminDb(), { userId: context.userId, ...data, request: await request() }));
+
 export const signMemberDocumentFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { actingMemberId: string; documentType: string; documentVersion: string; documentHash: string; typedName: string; onBehalfOfMemberId?: string | null }) => {
+  .inputValidator((input: { actingMemberId: string; documentType: string; documentVersion: string; documentHash: string; typedName: string; onBehalfOfMemberId?: string | null; /** PRA: the date in the text that was shown. */ day?: string | null }) => {
     if (input?.documentType !== "PRA" && input?.documentType !== "HOLD_HARMLESS") throw new Error("Unknown document");
     // Authority can cover the PRA (with a live grant) but never the Hold Harmless.
     if (input.documentType === "HOLD_HARMLESS") rejectAuthorityAttempt(input, "hold_harmless");
@@ -93,6 +99,7 @@ export const signMemberDocumentFn = createServerFn({ method: "POST" })
       documentVersion: text(input.documentVersion, "document version", 40),
       documentHash: text(input.documentHash, "document hash", 200),
       typedName: String(input.typedName ?? "").slice(0, 200),
+      day: input.day ? String(input.day).slice(0, 10) : null,
     };
   })
   .handler(async ({ data, context }) => (await import("@/lib/member-steps.server")).signMemberDocument(await adminDb(), { userId: context.userId, ...data, request: await request() }));

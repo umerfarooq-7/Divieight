@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { signPra } from "./helpers/pra";
 import { seedPod, IDS, USERS, acceptBlock2ForAll, seedOfferDocuments } from "./fixtures";
 
 // Record every email the platform would send, instead of sending it.
@@ -111,12 +112,14 @@ describe("the typed signature is verified on the server", () => {
   it("the PRA and the Hold Harmless: a wrong typed name is rejected; the record carries the member, name, time, IP, browser and hash", async () => {
     as(USERS.b1);
     for (const documentType of ["PRA", "HOLD_HARMLESS"] as const) {
-      await expect(signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType, documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob One" } })).rejects.toThrow("The signature must be");
-      await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "djb2_x" }), typedName: "alice one" } });
+      const sign = (typedName: string) =>
+        documentType === "PRA" ? signPra({ actingMemberId: ALICE, typedName }) : signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType, documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName } });
+      await expect(sign("Bob One")).rejects.toThrow("The signature must be");
+      await sign("alice one");
     }
-    const rows = db().table("signed_documents");
+    const rows = db().table("signed_documents").filter((d) => d.document_type !== "block_5_independent_advice");
     expect(rows).toHaveLength(2);
-    for (const r of rows) expect(r).toMatchObject({ account_member_id: ALICE, acted_by_member_id: ALICE, signed_name: "alice one", document_hash: r.document_type === "PRA" ? "djb2_x" : CURRENT_HOLD_HARMLESS.hash, ip_address: harness.ip, authority_grant_id: null });
+    for (const r of rows) expect(r).toMatchObject({ account_member_id: ALICE, acted_by_member_id: ALICE, signed_name: "alice one", document_hash: r.document_type === "PRA" ? expect.stringMatching(/^sha256_[0-9a-f]{64}$/) : CURRENT_HOLD_HARMLESS.hash, ip_address: harness.ip, authority_grant_id: null });
     expect(rows.every((r) => r.created_at)).toBe(true);
     expect(rows.every((r) => "user_agent" in r)).toBe(true);
   });
@@ -296,13 +299,13 @@ describe("acting under authority", () => {
   });
 
   it("the PRA: signed for the grantor under a 'pra' grant, with the actor's own typed name", async () => {
-    const sign = (typedName: string) => (as(USERS.b1), signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName, onBehalfOfMemberId: BOB } }));
+    const sign = (typedName: string) => (as(USERS.b1), signPra({ actingMemberId: ALICE, typedName, onBehalfOfMemberId: BOB }));
     await expect(sign("Alice One")).rejects.toThrow("hasn't given you live authority");
     await grant(["pra"]);
     await expect(sign("Bob One")).rejects.toThrow("The signature must be"); // the actor types their own name, not the grantor's
     sent.length = 0;
     await sign("Alice One");
-    expect(db().table("signed_documents")[0]).toMatchObject({ account_member_id: BOB, acted_by_member_id: ALICE, on_behalf_of_member_id: BOB, signed_name: "Alice One", authority_grant_id: grants()[0]!.id });
+    expect(db().table("signed_documents").find((d) => d.document_type === "PRA")).toMatchObject({ account_member_id: BOB, acted_by_member_id: ALICE, on_behalf_of_member_id: BOB, signed_name: "Alice One", authority_grant_id: grants()[0]!.id });
     expect(db().audits("buyer.pra_signed")[0]!.metadata).toMatchObject({ account_member_id: BOB, acted_by_member_id: ALICE, on_behalf_of_member_id: BOB });
     expect(sent.filter((m) => m.email === "bob@test.local")).toHaveLength(1);
   });
@@ -410,7 +413,7 @@ describe("revoking authority", () => {
 
     await revoke(gid);
     await expect(respond(second)).rejects.toThrow("hasn't given you live authority");
-    await expect((as(USERS.b1), signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: "v1", documentHash: "h", typedName: "Alice One", onBehalfOfMemberId: BOB } }))).rejects.toThrow("hasn't given you live authority");
+    await expect((as(USERS.b1), signPra({ actingMemberId: ALICE, typedName: "Alice One", onBehalfOfMemberId: BOB }))).rejects.toThrow("hasn't given you live authority");
 
     // The earlier record, the grant and the audit entries are untouched.
     expect(JSON.stringify(db().table("authorization_responses")[0])).toBe(before);

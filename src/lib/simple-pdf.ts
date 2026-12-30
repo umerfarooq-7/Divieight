@@ -13,11 +13,14 @@ const MAX_CHARS = 110;
 
 function escapePdf(s: string) {
   return s
-    .replace(/[^\x20-\x7E]/g, (c) => (c === "—" || c === "–" ? "-" : c === "·" || c === "•" ? "*" : "?"))
     .replace(/\\/g, "\\\\")
     .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
+    .replace(/\)/g, "\\)")
+    .replace(/[^\x20-\x7E]/g, (c) => WIN_ANSI[c] ?? "?");
 }
+
+/** The characters our documents use beyond plain ASCII, as PDF octal codes for WinAnsiEncoding. */
+const WIN_ANSI: Record<string, string> = { "‘": "\\221", "’": "\\222", "“": "\\223", "”": "\\224", "•": "\\225", "–": "\\226", "—": "\\227", "§": "\\247", "·": "\\267", "½": "\\275", "×": "\\327" };
 
 function wrap(line: string): string[] {
   if (line.length <= MAX_CHARS) return [line];

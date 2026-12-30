@@ -15,7 +15,7 @@ export const PLACEHOLDER_WARNING =
   "PLACEHOLDER VALUES — must be replaced with real minimums from platform compliance before the first live closing.";
 
 export const BLOCK2_AUTHORITY_NOTICE =
-  "divieight, LLC procures this coverage as Manager under the authority you granted at Block 2 of the Required Buyer Authorizations. The premium is an operating expense of the property's LLC, paid from its operating account.";
+  "divieight, LLC procures this coverage as Manager of the property's company, under the authorization you gave in Block 2. The premium is an operating expense of the property's LLC, paid from its operating account.";
 
 export const RIGHT_TO_SHOP_NOTICE =
   "You may propose an alternative carrier. If it meets the coverage requirements it is approved, and the Manager procures it instead of the default policy. If members propose different approved alternatives, the pod decides by a simple vote — one vote per Buyer Account; a tie keeps the Manager's default policy.";

@@ -1,13 +1,16 @@
 /** Document access stages on the records: the Pre-Payment Review gate, executed copies pinned to what was signed, and Member Documents. */
 import { describe, it, expect, beforeEach } from "vitest";
 import { harness } from "./setup";
+import { signPra } from "./helpers/pra";
 import { seedPod, IDS, USERS } from "./fixtures";
-import { acknowledgePraReview, getMyExecutedCopy, getPraReviewState, keepExecutedText, listMyExecutedDocuments } from "@/lib/document-access.functions";
+import { acknowledgePraReview, getMyExecutedCopy, getPraReviewState, getPraToSign, listMyExecutedDocuments } from "@/lib/document-access.functions";
 import { signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { createBuyerEnrollmentCheckout } from "@/utils/payments.functions";
-import { saveExecutedSnapshot } from "@/lib/document-access.server";
 import { PRE_PAYMENT_BLOCKED } from "@/lib/document-access";
-import { buildListingAgreementV2, buildPRA, hashDocument, PRA_VERSION, LISTING_VERSION_V2 } from "@/lib/legal-documents";
+import { buildListingAgreementV2, buildPraV2, hashDocument, PRA_VERSION_V2, LISTING_VERSION_V2 } from "@/lib/legal-documents";
+import { buildPra, PRA_CHANGED, PRA_VERSION } from "@/lib/pra";
+import { acceptAdviceNoticeFn } from "@/lib/co-buyer-members.functions";
+import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { HOLD_HARMLESS_VERSION, HOLD_HARMLESS_VERSIONS } from "@/lib/hold-harmless";
 
 const db = () => harness.db;
@@ -15,7 +18,8 @@ const as = (u: string) => (harness.userId = u);
 const ALICE = IDS.b1m1;
 const BOB = IDS.b1m2;
 const buyer = { intent: "personal_use", primary_target_market: "Lusk, WY" };
-const praText = (name: string) => buildPRA(name, buyer);
+const NAMES: Record<string, string> = { [ALICE]: "Alice One", [BOB]: "Bob One" };
+const signedPra = () => db().table("signed_documents").find((d) => d.document_type === "PRA")!;
 
 beforeEach(() => {
   seedPod(db());
@@ -23,13 +27,14 @@ beforeEach(() => {
 });
 
 const ack = (memberId: string, o: Partial<{ hash: string; version: string; reachedEnd: boolean }> = {}) =>
-  acknowledgePraReview({ data: { actingMemberId: memberId, documentVersion: o.version ?? PRA_VERSION, documentHash: o.hash ?? hashDocument(praText("Alice One")), reachedEnd: o.reachedEnd ?? true } });
+  acknowledgePraReview({ data: { actingMemberId: memberId, documentVersion: o.version ?? PRA_VERSION, documentHash: o.hash ?? sha256(buildPra({ name: NAMES[memberId]!, day: null })), reachedEnd: o.reachedEnd ?? true } });
 
 describe("Pre-Payment Review: the PRA read to the bottom and acknowledged, per member", () => {
   it("cannot be acknowledged without reaching the bottom, or against a version that is no longer current", async () => {
     as(USERS.b1);
     await expect(ack(ALICE, { reachedEnd: false })).rejects.toThrow(/bottom/);
-    await expect(ack(ALICE, { version: "v1" })).rejects.toThrow(/no longer current/);
+    await expect(ack(ALICE, { version: "v2" })).rejects.toThrow(/no longer current/);
+    await expect(ack(ALICE, { hash: "sha256_other" })).rejects.toThrow(/no longer current/);
     expect(db().table("document_review_acknowledgments")).toHaveLength(0);
   });
 
@@ -69,55 +74,63 @@ describe("Pre-Payment Review: the PRA read to the bottom and acknowledged, per m
 });
 
 describe("executed documents: pinned to what was signed", () => {
-  async function executePra(memberId = ALICE, name = "Alice One") {
-    const text = praText(name);
-    const hash = hashDocument(text);
-    await signMemberDocumentFn({ data: { actingMemberId: memberId, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hash, typedName: name } });
-    return { text, hash };
-  }
+  const praRow = async () => (await listMyExecutedDocuments({ data: { role: "buyer" } })).documents.find((d) => d.kind === "pra")!;
 
-  it("the hash on the signing screen is the hash stored with the signature, and the executed copy hashes to it", async () => {
+  it("the server builds the text, hashes it with SHA-256 and keeps it with the signature", async () => {
     as(USERS.b1);
-    const { text, hash } = await executePra();
-    expect(db().table("signed_documents").at(-1)!.document_hash).toBe(hash);
-    await keepExecutedText({ data: { documentType: "PRA", documentVersion: PRA_VERSION, text } });
-    const { documents } = await listMyExecutedDocuments({ data: { role: "buyer" } });
-    const pra = documents.find((d) => d.kind === "pra")!;
-    expect(pra.hash).toBe(hash);
-    const copy = await getMyExecutedCopy({ data: { role: "buyer", id: pra.id } });
-    expect(copy.text).toBe(text);
-    expect(hashDocument(copy.text)).toBe(hash);
+    const doc = await getPraToSign({ data: { actingMemberId: ALICE } });
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
+    expect(signedPra()).toMatchObject({ document_version: "v16", document_hash: doc.hash });
+    expect(doc.hash).toBe(sha256(doc.text));
+    expect(doc.text).toMatch(/Acceptance Date: \w+ \d+, \d{4}\nPreferred Member: Alice One\nPrinted Name: Alice One\n/);
+    const pra = await praRow();
+    expect(pra.hash).toBe(doc.hash);
+    expect((await getMyExecutedCopy({ data: { role: "buyer", id: pra.id } })).text).toBe(doc.text);
+    expect(db().table("executed_document_texts")).toHaveLength(1);
   });
 
-  it("text that is not what was signed is not kept", async () => {
+  it("another text, an old version or a stale page is refused, and nothing is recorded", async () => {
     as(USERS.b1);
-    await executePra();
-    await expect(keepExecutedText({ data: { documentType: "PRA", documentVersion: PRA_VERSION, text: `${praText("Alice One")}\nA quiet change.` } })).rejects.toThrow(/No executed document of yours matches/);
+    await acceptAdviceNoticeFn({ data: { actingMemberId: ALICE } });
+    const doc = await getPraToSign({ data: { actingMemberId: ALICE } });
+    const sign = (o: object) => signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: doc.version, documentHash: doc.hash, day: doc.day, typedName: "Alice One", ...o } });
+    await expect(sign({ documentHash: "sha256_x" })).rejects.toThrow(PRA_CHANGED);
+    await expect(sign({ documentVersion: "v2" })).rejects.toThrow(PRA_CHANGED);
+    // The text for the other person is not the text for this one.
+    await expect(sign({ documentHash: (await getPraToSign({ data: { actingMemberId: BOB } })).hash })).rejects.toThrow(PRA_CHANGED);
+    expect(signedPra()).toBeUndefined();
     expect(db().table("executed_document_texts")).toHaveLength(0);
   });
 
-  it("an executed document never changes after a template revision: the copy is the kept text, whatever the template says now", async () => {
+  it("Block 5 comes first, from each person themselves", async () => {
     as(USERS.b1);
-    const { text } = await executePra();
-    await keepExecutedText({ data: { documentType: "PRA", documentVersion: PRA_VERSION, text } });
-    const id = (await listMyExecutedDocuments({ data: { role: "buyer" } })).documents.find((d) => d.kind === "pra")!.id;
-    // A revised template: a different text for the same person from now on.
-    const revised = `${praText("Alice One")}\n13. A NEW CLAUSE\nAdded in a later revision.`;
-    expect(revised).not.toBe(text);
-    const copy = await getMyExecutedCopy({ data: { role: "buyer", id } });
-    expect(copy.text).toBe(text);
-    expect(copy.text).not.toContain("A NEW CLAUSE");
-    // The kept text cannot be overwritten, even by the same document hash with different content.
-    const wrote = await saveExecutedSnapshot(db() as never, { userId: USERS.b1, documentType: "PRA", documentVersion: PRA_VERSION, text });
-    expect(wrote.saved).toBe(false);
-    expect(db().table("executed_document_texts")).toHaveLength(1);
-    expect(db().table("executed_document_texts")[0]!.body).toBe(text);
+    await acceptAdviceNoticeFn({ data: { actingMemberId: BOB } });
+    const doc = await getPraToSign({ data: { actingMemberId: ALICE } });
+    await expect(signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: doc.version, documentHash: doc.hash, day: doc.day, typedName: "Alice One" } })).rejects.toThrow(/Block 5/);
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
+    const notices = db().table("signed_documents").filter((d) => d.document_type === "block_5_independent_advice");
+    expect(notices.map((d) => [d.account_member_id, d.document_version])).toEqual([[BOB, "v2"], [ALICE, "v2"]]);
+    const listed = (await listMyExecutedDocuments({ data: { role: "buyer" } })).documents.filter((d) => d.kind === "block5");
+    expect(listed.every((d) => d.copyAvailable)).toBe(true);
+  });
+
+  it("someone who signed the earlier agreement is not asked again, and their copy opens with the old text", async () => {
+    as(USERS.b1);
+    Object.assign(db().table("buyer_accounts").find((a) => a.id === IDS.b1)!, buyer);
+    const old = buildPraV2("Alice One", buyer);
+    db().seed("signed_documents", [{ id: "old-pra", buyer_account_id: IDS.b1, account_member_id: ALICE, document_type: "PRA", document_version: PRA_VERSION_V2, signed_name: "Alice One", document_hash: hashDocument(old), created_at: "2026-11-20T00:00:00Z" }]);
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
+    expect(db().table("signed_documents").filter((d) => d.document_type === "PRA")).toHaveLength(1);
+    // Its text was never kept: the old template hashes to exactly what was signed, so it is kept now.
+    const pra = await praRow();
+    expect(pra.version).toBe("v2");
+    expect((await getMyExecutedCopy({ data: { role: "buyer", id: pra.id } })).text).toBe(old);
   });
 
   it("with no kept text and no proof the text is identical, no copy is offered rather than a rebuilt one", async () => {
     as(USERS.b1);
-    await executePra();
-    const pra = (await listMyExecutedDocuments({ data: { role: "buyer" } })).documents.find((d) => d.kind === "pra")!;
+    db().seed("signed_documents", [{ id: "old-pra", buyer_account_id: IDS.b1, account_member_id: ALICE, document_type: "PRA", document_version: PRA_VERSION_V2, signed_name: "Alice One", document_hash: "djb2_other_9", created_at: "2026-11-20T00:00:00Z" }]);
+    const pra = await praRow();
     expect(pra.copyAvailable).toBe(false);
     expect(pra.copyNote).toMatch(/rebuilt copy could differ/);
     await expect(getMyExecutedCopy({ data: { role: "buyer", id: pra.id } })).rejects.toThrow(/rebuilt copy could differ/);
@@ -139,13 +152,11 @@ describe("executed documents: pinned to what was signed", () => {
 describe("Member Documents", () => {
   it("lists every executed document with its version, date, signers, hash and Audit Vault reference", async () => {
     as(USERS.b1);
-    const text = praText("Alice One");
-    const hash = hashDocument(text);
-    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hash, typedName: "Alice One" } });
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
     const { documents } = await listMyExecutedDocuments({ data: { role: "buyer" } });
-    expect(documents).toHaveLength(1);
-    const d = documents[0]!;
-    expect(d).toMatchObject({ kind: "pra", title: "Priority Reservation Agreement", version: PRA_VERSION, hash });
+    expect(documents.map((x) => x.kind).sort()).toEqual(["block5", "pra"]);
+    const d = documents.find((x) => x.kind === "pra")!;
+    expect(d).toMatchObject({ title: "Priority Reservation Agreement", version: PRA_VERSION, hash: signedPra().document_hash });
     expect(d.signers[0]!.name).toBe("Alice One");
     expect(new Date(d.executedAt).getTime()).not.toBeNaN();
     const entry = db().table("audit_log").find((a) => a.action_type === "buyer.pra_signed")!;
@@ -154,7 +165,7 @@ describe("Member Documents", () => {
 
   it("a member sees their own account's documents only", async () => {
     as(USERS.b1);
-    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hashDocument(praText("Alice One")), typedName: "Alice One" } });
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
     as(USERS.b2);
     expect((await listMyExecutedDocuments({ data: { role: "buyer" } })).documents).toHaveLength(0);
     const id = db().table("signed_documents")[0]!.id;
@@ -163,15 +174,13 @@ describe("Member Documents", () => {
 
   it("an owner keeps access to every executed document whatever the account's status (Rev 48 floor)", async () => {
     as(USERS.b1);
-    const text = praText("Alice One");
-    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hashDocument(text), typedName: "Alice One" } });
-    await keepExecutedText({ data: { documentType: "PRA", documentVersion: PRA_VERSION, text } });
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
     Object.assign(db().table("buyer_accounts").find((a) => a.id === IDS.b1)!, { onboarding_status: "held", held: true, status: "suspended", golden_ticket_issued: false });
     db().seed("cap_table_entries", [{ property_id: IDS.property, share_number: 1, holder_type: "buyer_account", buyer_account_id: IDS.b1 }]);
     db().seed("entity_genesis", [{ id: "g1", property_id: IDS.property, llc_name: "Lusk LLC", final_oa_status: "executed", final_oa_text: "OA TEXT", final_oa_hash: "oa-hash", oa_executed_at: "2026-11-01T00:00:00Z" }]);
     const { documents } = await listMyExecutedDocuments({ data: { role: "buyer" } });
-    expect(documents.map((d) => d.kind).sort()).toEqual(["pra"]);
-    expect(documents[0]!.copyAvailable).toBe(true);
+    expect(documents.map((d) => d.kind).sort()).toEqual(["block5", "pra"]);
+    expect(documents.every((d) => d.copyAvailable)).toBe(true);
   });
 
   it("an executed Operating Agreement is listed with its signers, and its text is kept the moment it is listed", async () => {
@@ -244,9 +253,7 @@ describe("Member Documents", () => {
 
   it("downloading an executed copy is itself recorded", async () => {
     as(USERS.b1);
-    const text = praText("Alice One");
-    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hashDocument(text), typedName: "Alice One" } });
-    await keepExecutedText({ data: { documentType: "PRA", documentVersion: PRA_VERSION, text } });
+    await signPra({ actingMemberId: ALICE, typedName: "Alice One" });
     const id = (await listMyExecutedDocuments({ data: { role: "buyer" } })).documents[0]!.id;
     await getMyExecutedCopy({ data: { role: "buyer", id } });
     expect(db().table("audit_log").some((a) => a.action_type === "document.executed_copy_downloaded")).toBe(true);

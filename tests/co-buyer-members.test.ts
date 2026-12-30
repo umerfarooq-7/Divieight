@@ -279,12 +279,12 @@ describe("each login sees its own steps", () => {
     const memberId = await joinedWithShare();
     const { acceptAdviceNotice, adviceNoticeState, accountRowForLogin } = await import("@/lib/co-buyer-members.server");
     expect((await adviceNoticeState(db as never, { userId: COBUYER, actingMemberId: memberId })).accepted).toBe(false);
-    await acceptAdviceNotice(db as never, { userId: COBUYER, actingMemberId: memberId, documentHash: "h", documentVersion: "v1", ip: null });
-    await acceptAdviceNotice(db as never, { userId: COBUYER, actingMemberId: memberId, documentHash: "h", documentVersion: "v1", ip: null });
+    await acceptAdviceNotice(db as never, { userId: COBUYER, actingMemberId: memberId, request: { ip: null, userAgent: null } });
+    await acceptAdviceNotice(db as never, { userId: COBUYER, actingMemberId: memberId, request: { ip: null, userAgent: null } });
     expect(db.table("signed_documents").filter((d) => d.document_type === "block_5_independent_advice")).toHaveLength(1);
     expect((await adviceNoticeState(db as never, { userId: COBUYER, actingMemberId: memberId })).accepted).toBe(true);
     // The holder's login can't record it for the co-buyer.
-    await expect(acceptAdviceNotice(db as never, { userId: HOLDER, actingMemberId: memberId, documentHash: "h", documentVersion: "v1", ip: null })).rejects.toThrow();
+    await expect(acceptAdviceNotice(db as never, { userId: HOLDER, actingMemberId: memberId, request: { ip: null, userAgent: null } })).rejects.toThrow();
     const row = await accountRowForLogin(db as never, { userId: COBUYER });
     expect(row?.coBuyer).toBe(true);
     expect(row?.id).toBe(accountId);

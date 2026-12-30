@@ -1,16 +1,16 @@
 /**
  * The platform-generated documents, built in ONE place so the Pre-Signing Review, the signing screen and the executed copy are the same text, and so the hash
- * the signing screen shows is the hash that is stored. A template change is a new version (the PRA_VERSION below): it applies only to
+ * the signing screen shows is the hash that is stored. A template change is a new version: it applies only to
  * documents made after it. An executed document is never rebuilt from a template; it is read back from executed_document_texts.
  *
- * The Listing Agreement now lives in listing-agreement.ts. The v2 text below is kept only for the signatures made on it: never edit it.
+ * The Listing Agreement now lives in listing-agreement.ts and the Priority Reservation Agreement in pra.ts. The v2 texts below are kept only for the signatures made on them: never edit them.
  *
  * The Effective Date is the template's own (fixed per version), not "today": the same member, market and intent always give the same text and the same hash.
  */
 
 /** v1 was dated by the day it was shown; executed v1 copies are untouched. v2 carries the template's own fixed effective date. */
-export const PRA_VERSION = "v2";
-export const PRA_EFFECTIVE = "November 13, 2026";
+export const PRA_VERSION_V2 = "v2";
+const PRA_EFFECTIVE_V2 = "November 13, 2026";
 export const LISTING_VERSION_V2 = "v2";
 const LISTING_EFFECTIVE_V2 = "November 13, 2026";
 
@@ -27,7 +27,7 @@ export function hashDocument(text: string) {
   return `djb2_${(hash >>> 0).toString(16)}_${text.length}`;
 }
 
-export function buildPRA(name: string, buyer: PraBuyer | null) {
+export function buildPraV2(name: string, buyer: PraBuyer | null) {
   const market = buyer?.primary_target_market?.trim() || "your declared target market";
   const intent =
     buyer?.intent === "short_term_rental"
@@ -35,8 +35,8 @@ export function buildPRA(name: string, buyer: PraBuyer | null) {
       : "Personal Use (long-term ownership)";
 
   return `PRIORITY RESERVATION AGREEMENT (PRA)
-Document Version: ${PRA_VERSION}
-Effective Date: ${PRA_EFFECTIVE}
+Document Version: ${PRA_VERSION_V2}
+Effective Date: ${PRA_EFFECTIVE_V2}
 
 BETWEEN: ${name || "Buyer"} ("Buyer")
 AND: divieight, LLC ("divieight", the "Platform", the "Manager")

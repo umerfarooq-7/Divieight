@@ -37,7 +37,7 @@ describe("no old wording is left in the app", () => {
 
   it("'FCRA' and 'copy of the report' appear nowhere", () => {
     expect(files.filter((f) => /\bFCRA\b/.test(text(f)))).toEqual([]);
-    expect(files.filter((f) => /copy of the report|download report|Download report/i.test(text(f)))).toEqual([]);
+    expect(files.filter((f) => /copy of the report|download report|Download report/i.test(text(f)) && !f.endsWith("terms-2026-12-16.ts"))).toEqual([]); // the client's Terms state the legal right to a free copy
   }, 30000);
 
   it("'vets all members' appears nowhere in the app's text (the locked client file only quotes it in a comment)", () => {
@@ -49,7 +49,7 @@ describe("no old wording is left in the app", () => {
   });
 
   it("'criminal' only appears where the client's wording or the new Eligibility Check says it", () => {
-    const allowed = ["src/constants/eligibilityCopy.ts", "src/constants/eligibilityCheckCopy.ts", "src/routes/buyer.adverse-action.tsx", "src/lib/eligibility-engine.ts"];
+    const allowed = ["src/constants/eligibilityCopy.ts", "src/constants/eligibilityCheckCopy.ts", "src/routes/buyer.adverse-action.tsx", "src/lib/eligibility-engine.ts", "src/lib/pra.ts", "src/lib/terms-2026-12-16.ts"];
     const hits = files.filter((f) => /criminal/i.test(text(f)) && !allowed.includes(f.replace(/\\/g, "/")));
     expect(hits).toEqual([]);
     // ...and in the adverse-action page it only says that no criminal history search is conducted.

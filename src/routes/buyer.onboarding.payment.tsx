@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -7,22 +7,16 @@ import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { BuyerEnrollmentCheckout } from "@/components/BuyerEnrollmentCheckout";
 import { formatUsd, getStripeEnvironment } from "@/lib/stripe";
-import { signsInSeparately } from "@/lib/account-members";
 import { loadAccountForPage } from "@/lib/buyer";
 import { getAdviceNoticeStateFn } from "@/lib/co-buyer-members.functions";
 import { enrollmentFeeCents } from "@/lib/buyer-fee";
 import { confirmBuyerEnrollmentPayment } from "@/utils/payments.functions";
 import { logAudit } from "@/lib/audit";
-import { buildPRA, hashDocument, PRA_VERSION } from "@/lib/legal-documents";
 import { ActingMemberGate } from "@/components/ActingMemberGate";
 import { getSignatureState, signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { DocumentReader } from "@/components/DocumentReader";
-import { getPraReviewState, keepExecutedText } from "@/lib/document-access.functions";
-import { PRA_EFFECTIVE } from "@/lib/legal-documents";
-import {
-  Block5AdviceNotice,
-  type Block5Member,
-} from "@/components/Block5AdviceNotice";
+import { getPraReviewState, getPraToSign } from "@/lib/document-access.functions";
+import { Block5AdviceNotice, Block5Notice } from "@/components/Block5AdviceNotice";
 
 export const Route = createFileRoute("/buyer/onboarding/payment")({
   validateSearch: (search: Record<string, unknown>): { session_id?: string } => ({
@@ -77,7 +71,8 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   const [buyer, setBuyer] = useState<BuyerRow | null>(null);
   // The second person signs here. The account has one fee and it is never theirs to pay, so nothing about it is shown to them.
   const [coBuyerLogin, setCoBuyerLogin] = useState(false);
-  const [memberName, setMemberName] = useState("");
+  const [pra, setPra] = useState<Awaited<ReturnType<typeof getPraToSign>> | null>(null);
+  const [failed, setFailed] = useState(false);
   const [checking, setChecking] = useState(true);
 
   const [scrolledEnd, setScrolledEnd] = useState(false);
@@ -97,8 +92,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   // Pre-Payment Review (its own screen, before this one): this member has read the PRA to the bottom and acknowledged it.
   const [reviewed, setReviewed] = useState(false);
 
-  // Block 5 — Independent Professional Advice gate (precedes PRA review).
-  const [members, setMembers] = useState<Block5Member[]>([]);
+  // Block 5 — Independent Professional Advice: this person accepts it before the agreement is shown.
   const [adviceAccepted, setAdviceAccepted] = useState(false);
 
   useEffect(() => {
@@ -126,21 +120,16 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
         if (!cancelled) setPaidCents((paidRows?.[0] as { amount_cents?: number } | undefined)?.amount_cents ?? null);
       }
 
-      const { data: roster } = await supabase
-          .from("account_members")
-          .select("*")
-          .eq("buyer_account_id", account.id)
-          .eq("status", "active")
-          .order("created_at", { ascending: true });
-      if (cancelled) return;
-      // Each login acknowledges and signs for itself.
-      const list = ((roster as Array<Block5Member & { auth_user_id?: string | null; invite_token_hash?: string | null }>) ?? []).filter((m) => account.coBuyer || !signsInSeparately(m));
-      const me = list.find((m) => m.id === actingMemberId) ?? list[0];
-      setMembers(list);
-      const adv = await getAdviceNoticeStateFn({ data: { actingMemberId } }).catch(() => ({ accepted: false }));
-      if (cancelled) return;
-      setAdviceAccepted(adv.accepted);
-      setMemberName(me?.full_name ?? "");
+      try {
+        // Dated this person's own calendar day. The server builds the text, and signs only what it built.
+        const [doc, adv] = await Promise.all([getPraToSign({ data: { actingMemberId, day: new Date().toLocaleDateString("en-CA") } }), getAdviceNoticeStateFn({ data: { actingMemberId } })]);
+        if (cancelled) return;
+        setPra(doc);
+        setAdviceAccepted(adv.accepted);
+      } catch {
+        if (!cancelled) setFailed(true);
+        return;
+      }
       setSignedName("");
       try {
         const sig = await getSignatureState({ data: { actingMemberId, documentType: "PRA" } });
@@ -205,12 +194,9 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
   // One fee for the account, however many people are on it.
   const feeCents = enrollmentFeeCents();
 
-  const pra = useMemo(() => buildPRA(memberName, buyer), [memberName, buyer]);
-  const documentHash = useMemo(() => hashDocument(pra), [pra]);
-
 
   async function handleConfirmSign() {
-    if (!user || !buyer) return;
+    if (!user || !buyer || !pra) return;
     const typed = signedName.trim();
     if (typed.length < 2) {
       toast.error("Please type your full legal name.");
@@ -221,7 +207,7 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     // Checked on the server against this member's own name; recorded against this member only.
     let waitingOn: string[] = [];
     try {
-      ({ waitingOn } = await signMemberDocumentFn({ data: { actingMemberId, documentType: "PRA", documentVersion: PRA_VERSION, documentHash, typedName: typed } }));
+      ({ waitingOn } = await signMemberDocumentFn({ data: { actingMemberId, documentType: "PRA", documentVersion: pra.version, documentHash: pra.hash, day: pra.day, typedName: typed } }));
     } catch (e) {
       setSubmitting(false);
       toast.error(e instanceof Error ? e.message : "The PRA wasn't signed.");
@@ -229,8 +215,6 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
     }
     setPraSigned(true);
     setPraWaitingOn(waitingOn);
-    // The exact text just executed is kept, so the executed copy never depends on a template. Best effort: the signature is already recorded.
-    void keepExecutedText({ data: { documentType: "PRA", documentVersion: PRA_VERSION, text: pra } }).catch(() => undefined);
     setSubmitting(false);
     setModalOpen(false);
     // One person at a time: each member carries on to their own vetting after signing. The second member signs theirs in their own turn.
@@ -260,25 +244,24 @@ function PaymentForMember({ actingMemberId, onSwitch }: { actingMemberId: string
           </p>
         </div>
 
-        {checking ? (
+        {failed ? (
+          <p role="alert" className="mt-10 rounded-xl border border-border bg-card p-6 text-base text-foreground">
+            We couldn't load the agreement. Reload the page.
+          </p>
+        ) : checking || !pra ? (
           <div className="mt-10 h-64 animate-pulse rounded-xl border border-border bg-muted/40" />
         ) : !adviceAccepted && buyer && user ? (
-          <Block5AdviceNotice
-            buyerAccountId={buyer.id}
-            actorId={user.id}
-            members={members}
-            onAccepted={() => setAdviceAccepted(true)}
-            viaServerFor={members.length > 1 ? undefined : actingMemberId}
-          />
+          <Block5AdviceNotice actingMemberId={actingMemberId} onAccepted={() => setAdviceAccepted(true)} />
         ) : (
           <>
-            <div className="mt-8">
+            <div className="mt-8 space-y-6">
+              <Block5Notice />
               <DocumentReader
                 title="Priority Reservation Agreement"
-                version={PRA_VERSION}
-                effectiveDate={PRA_EFFECTIVE}
-                text={pra}
-                hash={documentHash}
+                version={pra.version}
+                effectiveDate={pra.effective}
+                text={pra.text}
+                hash={pra.hash}
                 hashLabel="Document hash (the hash stored with your signature)"
                 crossRefs={{ terms: true, pra: false }}
                 onReachedEnd={(v) => v && setScrolledEnd(true)}

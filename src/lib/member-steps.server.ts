@@ -1,16 +1,18 @@
 /**
- * Member-level onboarding steps (server side): Block 1 (Plaid consent) and Block 2 (LPOA) per
+ * Member-level onboarding steps (server side): Block 1 (Plaid consent) and Block 2 (entity formation) per
  * member, the account-level Plaid link with combined assets, and the per-member typed-name
  * signatures for the PRA and the Hold Harmless. Every write names the acting member and touches
  * only that member's own records.
  */
-import { BLOCK1_VERSION, BLOCK2_VERSION, block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
+import { BLOCK1_VERSIONS, BLOCK2_VERSIONS, BLOCK3, BLOCK5_DOCUMENT_TYPE, type ConsentVersion } from "@/constants/authorizationsCopy";
 import { requireActingMember, type RequestContext } from "@/lib/account-members.server";
 import { legalNamesMatch } from "@/lib/eligibility-declaration";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { recordAuthorityUse, resolveAuthority } from "@/lib/member-authority.server";
 import { rejectAuthorityAttempt } from "@/lib/member-authority";
 import { CURRENT_HOLD_HARMLESS, HOLD_HARMLESS_CHANGED_MESSAGE } from "@/lib/hold-harmless";
+import { PRA_CHANGED } from "@/lib/pra";
+import { praToSign } from "@/lib/pra.server";
 import { BANK_CHECK_FIRST_MESSAGE, PLAID_SANDBOX, bankCheckComplete, meetsLiquidityThreshold, sandboxBalanceFor, totalAvailableBalance, type PlaidAccountBalance } from "@/lib/liquidity";
 
 type Db = { from: (t: string) => any };
@@ -31,28 +33,31 @@ async function audit(db: Db, userId: string, action: string, accountId: string, 
 }
 
 // ---------------------------------------------------------------------------
-// Blocks 1 and 2: one acceptance per member per version
+// Blocks 1 and 2: each member accepts the version in force once. An acceptance of an earlier version keeps counting.
 // ---------------------------------------------------------------------------
 
 const BLOCKS = {
-  block1: { table: "member_plaid_consents", version: BLOCK1_VERSION, text: block1ConsentText, action: "buyer.plaid_consent_given" },
-  block2: { table: "member_block2_authorizations", version: BLOCK2_VERSION, text: block2AuthorizationText, action: "buyer.block2_lpoa_accepted" },
+  block1: { table: "member_plaid_consents", versions: BLOCK1_VERSIONS, action: "buyer.plaid_consent_given" },
+  block2: { table: "member_block2_authorizations", versions: BLOCK2_VERSIONS, action: "buyer.block2_accepted" },
 } as const;
+const known = (all: ConsentVersion[]) => all.map((v) => v.version);
 export type AuthorizationBlock = keyof typeof BLOCKS;
 
 export async function acceptAuthorization(db: Db, params: { userId: string; actingMemberId: string; block: AuthorizationBlock; request: RequestContext }) {
   const spec = BLOCKS[params.block];
   if (!spec) throw new Error("Unknown authorization");
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
-  const { data: existing, error: readError } = await db.from(spec.table).select("id, accepted_at").eq("account_member_id", member.id).eq("text_version", spec.version).maybeSingle();
+  const { data: existing, error: readError } = await db.from(spec.table).select("id, accepted_at").eq("account_member_id", member.id).in("text_version", known(spec.versions)).limit(1);
   if (readError) throw new Error(MISSING_SCHEMA);
-  if (existing) return { acceptedAt: (existing as { accepted_at: string }).accepted_at, waitingOn: await waitingOnBlock(db, account.id, params.block) };
+  const before = ((existing ?? []) as Array<{ accepted_at: string }>)[0];
+  if (before) return { acceptedAt: before.accepted_at, waitingOn: await waitingOnBlock(db, account.id, params.block) };
   const acceptedAt = new Date().toISOString();
-  const hash = sha256(spec.text);
+  const now = spec.versions.at(-1)!;
+  const hash = sha256(now.text);
   const { error } = await db.from(spec.table).insert({
     account_member_id: member.id,
     buyer_account_id: account.id,
-    text_version: spec.version,
+    text_version: now.version,
     text_hash: hash,
     accepted_at: acceptedAt,
     ip: params.request.ip,
@@ -62,7 +67,7 @@ export async function acceptAuthorization(db: Db, params: { userId: string; acti
   // Kept for the account-level code that reads it: set once every active member has consented.
   const waitingOn = await waitingOnBlock(db, account.id, params.block);
   if (params.block === "block1" && waitingOn.length === 0) await db.from("buyer_accounts").update({ plaid_consent_at: acceptedAt }).eq("id", account.id).is("plaid_consent_at", null);
-  await audit(db, params.userId, spec.action, account.id, { account_member_id: member.id, acted_by_member_id: member.id, text_version: spec.version, text_hash: hash, ip_address: params.request.ip, user_agent: params.request.userAgent });
+  await audit(db, params.userId, spec.action, account.id, { account_member_id: member.id, acted_by_member_id: member.id, text_version: now.version, text_hash: hash, ip_address: params.request.ip, user_agent: params.request.userAgent });
   return { acceptedAt, waitingOn };
 }
 
@@ -73,7 +78,7 @@ export async function waitingOnBlock(db: Db, accountId: string, block: Authoriza
 
 async function waitingAmong(db: Db, accountId: string, block: AuthorizationBlock, members: Array<{ id: string; full_name: string | null; role: string }>): Promise<string[]> {
   const spec = BLOCKS[block];
-  const { data } = await db.from(spec.table).select("account_member_id").eq("buyer_account_id", accountId).eq("text_version", spec.version);
+  const { data } = await db.from(spec.table).select("account_member_id").eq("buyer_account_id", accountId).in("text_version", known(spec.versions));
   const done = new Set(((data ?? []) as Array<{ account_member_id: string }>).map((r) => r.account_member_id));
   return members.filter((m) => !done.has(m.id)).map(nameOf);
 }
@@ -82,8 +87,8 @@ export async function authorizationState(db: Db, params: { userId: string; actin
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
   const out: Record<AuthorizationBlock, { acceptedAt: string | null; waitingOn: string[] }> = { block1: { acceptedAt: null, waitingOn: [] }, block2: { acceptedAt: null, waitingOn: [] } };
   for (const block of Object.keys(BLOCKS) as AuthorizationBlock[]) {
-    const { data } = await db.from(BLOCKS[block].table).select("accepted_at").eq("account_member_id", member.id).eq("text_version", BLOCKS[block].version).maybeSingle();
-    out[block] = { acceptedAt: (data as { accepted_at: string } | null)?.accepted_at ?? null, waitingOn: await waitingOnBlock(db, account.id, block) };
+    const { data } = await db.from(BLOCKS[block].table).select("accepted_at").eq("account_member_id", member.id).in("text_version", known(BLOCKS[block].versions)).limit(1);
+    out[block] = { acceptedAt: ((data ?? []) as Array<{ accepted_at: string }>)[0]?.accepted_at ?? null, waitingOn: await waitingOnBlock(db, account.id, block) };
   }
   return out;
 }
@@ -96,6 +101,29 @@ export async function block2MissingFor(db: Db, accountIds: string[], propertyId:
     missing.push(...(await waitingAmong(db, id, "block2", await membersForProperty<{ id: string; full_name: string | null; role: string }>(db, id, propertyId))));
   }
   return missing;
+}
+
+// ---------------------------------------------------------------------------
+// Block 3: Member Perks. One choice for the account, optional, open to change at any time
+// ---------------------------------------------------------------------------
+
+export async function setPerksChoice(db: Db, params: { userId: string; consent: boolean; request: RequestContext }) {
+  const { data } = await db.from("buyer_accounts").select("id, lifestyle_perks_consent, lifestyle_perks_consent_at").eq("auth_user_id", params.userId).maybeSingle();
+  const acct = data as { id: string; lifestyle_perks_consent: boolean; lifestyle_perks_consent_at: string | null } | null;
+  if (!acct) throw new Error("Only the account holder can change this.");
+  if (params.consent && acct.lifestyle_perks_consent) return { consent: true, consentAt: acct.lifestyle_perks_consent_at };
+  const now = new Date().toISOString();
+  const consentAt = params.consent ? now : null;
+  const { error } = await db.from("buyer_accounts").update({ lifestyle_perks_consent: params.consent, lifestyle_perks_consent_at: consentAt, lifestyle_perks_prompt_dismissed_at: now }).eq("id", acct.id);
+  if (error) throw new Error("Your choice wasn't saved. Please try again.");
+  await audit(db, params.userId, params.consent ? "buyer.perks_consent_given" : acct.lifestyle_perks_consent ? "buyer.perks_consent_withdrawn" : "buyer.perks_consent_declined", acct.id, {
+    text_version: BLOCK3.version,
+    text_hash: sha256(BLOCK3.text),
+    consent: params.consent,
+    ip_address: params.request.ip,
+    user_agent: params.request.userAgent,
+  });
+  return { consent: params.consent, consentAt };
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +198,7 @@ export async function canSignOnBehalf(db: Db, accountId: string, grantorMemberId
 
 export async function signMemberDocument(
   db: Db,
-  params: { userId: string; actingMemberId: string; documentType: MemberDocument; documentVersion: string; documentHash: string; typedName: string; onBehalfOfMemberId?: string | null; request: RequestContext },
+  params: { userId: string; actingMemberId: string; documentType: MemberDocument; documentVersion: string; documentHash: string; typedName: string; onBehalfOfMemberId?: string | null; day?: string | null; request: RequestContext },
 ): Promise<{ id: string; waitingOn: string[] }> {
   if (params.documentType !== "PRA" && params.documentType !== "HOLD_HARMLESS") throw new Error("Unknown document");
   // The Hold Harmless is always the member's own. Authority can never cover it.
@@ -195,6 +223,13 @@ export async function signMemberDocument(
     if (!bankCheckComplete(acct ?? {})) throw new Error(BANK_CHECK_FIRST_MESSAGE);
     // What is recorded is the text in force now. A page left open since an earlier version has to be reloaded and read again.
     if (params.documentVersion !== CURRENT_HOLD_HARMLESS.version || params.documentHash !== CURRENT_HOLD_HARMLESS.hash) throw new Error(HOLD_HARMLESS_CHANGED_MESSAGE);
+  }
+  // The PRA is the text the server builds now, in force and dated today. It is kept before the signature is written. Someone who already signed is not asked again.
+  if (!id && params.documentType === "PRA") {
+    const doc = await praToSign(db, { userId: params.userId, actingMemberId: member.id, onBehalfOfMemberId: use?.onBehalfOfMemberId ?? null, day: params.day ?? null });
+    if (params.documentVersion !== doc.version || params.documentHash !== doc.hash) throw new Error(PRA_CHANGED);
+    if (!(await adviceAccepted(db, account.id, signerId))) throw new Error("The Independent Professional Advice notice (Block 5) comes first. Each person accepts it for themselves.");
+    await (await import("@/lib/document-access.server")).keepPraText(db, { userId: params.userId, document: doc });
   }
   if (!id) {
     const { data, error } = await db
@@ -235,6 +270,13 @@ export async function signMemberDocument(
   }
   if (params.documentType === "HOLD_HARMLESS") await moveOnWhenAllSigned(db, account.id);
   return { id: id!, waitingOn };
+}
+
+/** Whether this member accepted the Independent Professional Advice notice, in any version. One from before members were named on it is the account holder's. */
+export async function adviceAccepted(db: Db, accountId: string, memberId: string): Promise<boolean> {
+  const holder = (await activeMembers(db, accountId)).find((m) => m.role === "primary")?.id;
+  const { data } = await db.from("signed_documents").select("account_member_id").eq("buyer_account_id", accountId).eq("document_type", BLOCK5_DOCUMENT_TYPE);
+  return ((data ?? []) as Array<{ account_member_id: string | null }>).some((d) => (d.account_member_id ?? holder) === memberId);
 }
 
 /** The active members who have signed the Hold Harmless. A signature from before members were named on them belongs to the account holder. */

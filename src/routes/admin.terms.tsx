@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { TermsDiffView } from "@/components/TermsDiffView";
+import { TERMS_DRAFT } from "@/lib/terms-2026-12-16";
 import { getTermsAdminBoard, publishTerms, resendTermsNotices } from "@/lib/tc.functions";
 import { diffPath, publishProblem, today } from "@/lib/tc";
 
@@ -75,6 +76,25 @@ function AdminTerms() {
           <section className="mt-6 rounded-xl border border-border bg-card p-5">
             <h2 className="font-display text-lg font-semibold text-foreground">Publish a version</h2>
             <p className="mt-1 text-sm text-muted-foreground">The text starts from the current version ({current?.version}). Edit it below.</p>
+            {data.versions.some((v) => v.version === TERMS_DRAFT.version) ? null : (
+              <div className="mt-4 rounded-lg border border-border bg-muted/50 p-4">
+                <p className="text-base text-foreground">
+                  <strong>{TERMS_DRAFT.title}</strong> is ready to publish as version {TERMS_DRAFT.version}. Load it, choose the effective date, check it, then publish.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVersion(TERMS_DRAFT.version);
+                    setBody(TERMS_DRAFT.body);
+                    setSummary(TERMS_DRAFT.summary);
+                    setIsMaterial(true);
+                  }}
+                  className="mt-3 inline-flex h-10 items-center rounded-md border border-border bg-background px-4 text-sm font-medium text-foreground hover:bg-muted"
+                >
+                  Load the new Terms
+                </button>
+              </div>
+            )}
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className="block text-sm font-medium text-foreground">
                 Version

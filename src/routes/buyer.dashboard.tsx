@@ -674,7 +674,7 @@ function BuyerDashboardPage() {
 
       {authUserId && people?.isHolder ? (
         <div className={SECTION}>
-          <LifestylePerksConsent buyerAccountId={account.id} authUserId={authUserId} />
+          <LifestylePerksConsent buyerAccountId={account.id} />
         </div>
       ) : null}
 

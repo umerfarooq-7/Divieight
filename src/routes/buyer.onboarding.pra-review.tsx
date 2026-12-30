@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { ActingMemberGate } from "@/components/ActingMemberGate";
 import { loadAccountForPage } from "@/lib/buyer";
 import { BuyerOnboardingStepper } from "@/components/BuyerOnboardingStepper";
+import { Block5AdviceNotice } from "@/components/Block5AdviceNotice";
 import { DocumentReader } from "@/components/DocumentReader";
+import { getAdviceNoticeStateFn } from "@/lib/co-buyer-members.functions";
 import { acknowledgePraReview, getPraReviewState } from "@/lib/document-access.functions";
-import { buildPRA, hashDocument, PRA_EFFECTIVE, PRA_VERSION, type PraBuyer } from "@/lib/legal-documents";
 
 /** Pre-Payment: after the Eligibility Decision page, before the fee. Payment stays closed until this member has read the PRA to the bottom and acknowledged it. */
 export const Route = createFileRoute("/buyer/onboarding/pra-review")({
@@ -33,8 +33,9 @@ function PraReviewScreen() {
 function ReviewForMember({ actingMemberId, onSwitch, multi }: { actingMemberId: string; onSwitch: () => void; multi: boolean }) {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
-  const [buyer, setBuyer] = useState<PraBuyer | null>(null);
-  const [memberName, setMemberName] = useState("");
+  const [pra, setPra] = useState<Awaited<ReturnType<typeof getPraReviewState>>["document"] | null>(null);
+  const [adviceAccepted, setAdviceAccepted] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [acknowledgedAt, setAcknowledgedAt] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [reachedEnd, setReachedEnd] = useState(false);
@@ -55,31 +56,27 @@ function ReviewForMember({ actingMemberId, onSwitch, multi }: { actingMemberId: 
         navigate({ to: "/buyer/register" });
         return;
       }
-      setBuyer(account as PraBuyer);
-      const { data: m } = await supabase.from("account_members").select("full_name").eq("id", actingMemberId).maybeSingle();
-      if (cancelled) return;
-      setMemberName((m as { full_name: string | null } | null)?.full_name ?? "");
       try {
-        const s = await getPraReviewState({ data: { actingMemberId } });
-        if (!cancelled) setAcknowledgedAt(s.acknowledgedAt);
+        const [s, advice] = await Promise.all([getPraReviewState({ data: { actingMemberId } }), getAdviceNoticeStateFn({ data: { actingMemberId } })]);
+        if (cancelled) return;
+        setAcknowledgedAt(s.acknowledgedAt);
+        setPra(s.document);
+        setAdviceAccepted(advice.accepted);
+        setReady(true);
       } catch {
-        /* shown as not yet acknowledged */
+        if (!cancelled) setFailed(true);
       }
-      if (!cancelled) setReady(true);
     })();
     return () => {
       cancelled = true;
     };
   }, [user, loading, navigate, actingMemberId]);
 
-  // The same text the payment and signing screen builds, so the hash on both screens is the same.
-  const pra = useMemo(() => buildPRA(memberName, buyer), [memberName, buyer]);
-  const hash = useMemo(() => hashDocument(pra), [pra]);
-
   async function acknowledge() {
+    if (!pra) return;
     setSaving(true);
     try {
-      await acknowledgePraReview({ data: { actingMemberId, documentVersion: PRA_VERSION, documentHash: hash, reachedEnd } });
+      await acknowledgePraReview({ data: { actingMemberId, documentVersion: pra.version, documentHash: pra.hash, reachedEnd } });
       toast.success("Acknowledged. You can now continue to payment.");
       navigate({ to: "/buyer/onboarding/payment" });
     } catch (e) {
@@ -100,17 +97,23 @@ function ReviewForMember({ actingMemberId, onSwitch, multi }: { actingMemberId: 
         </p>
       </div>
 
-      {!ready ? (
+      {failed ? (
+        <p role="alert" className="mt-8 rounded-xl border border-border bg-card p-6 text-base text-foreground">
+          We couldn't load the agreement. Reload the page.
+        </p>
+      ) : ready && !adviceAccepted ? (
+        <Block5AdviceNotice actingMemberId={actingMemberId} onAccepted={() => setAdviceAccepted(true)} />
+      ) : !ready || !pra ? (
         <div className="mt-8 h-64 animate-pulse rounded-xl border border-border bg-muted/40" />
       ) : (
         <>
           <div className="mt-6">
             <DocumentReader
               title="Priority Reservation Agreement"
-              version={PRA_VERSION}
-              effectiveDate={PRA_EFFECTIVE}
-              text={pra}
-              hash={hash}
+              version={pra.version}
+              effectiveDate={pra.effective}
+              text={pra.text}
+              hash={pra.hash}
               crossRefs={{ terms: true, pra: true }}
               onReachedEnd={(v) => v && setReachedEnd(true)}
               heightClass="h-[60vh] min-h-[300px]"

@@ -49,7 +49,9 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Onboarding", "ID scan", "covered", { actions: ["buyer.id_scanned"], files: ["src/lib/account-members.server.ts"] }),
   E("Onboarding", "Liveness check", "covered", { actions: ["buyer.liveness_checked"], files: ["src/lib/liveness.server.ts"] }),
   E("Onboarding", "Plaid consent (Block 1)", "covered", { actions: ["buyer.plaid_consent_given"], files: ["src/lib/member-steps.server.ts"] }),
-  E("Onboarding", "LPOA acceptance (Block 2)", "covered", { actions: ["buyer.block2_lpoa_accepted"], files: ["src/lib/member-steps.server.ts"] }),
+  E("Onboarding", "Entity formation authorization (Block 2)", "covered", { actions: ["buyer.block2_accepted"], files: ["src/lib/member-steps.server.ts"], note: "Logged as buyer.block2_lpoa_accepted before December 2026." }),
+  E("Onboarding", "Member Perks choice (Block 3)", "covered", { actions: ["buyer.perks_consent_given", "buyer.perks_consent_declined", "buyer.perks_consent_withdrawn"], files: ["src/lib/member-steps.server.ts"] }),
+  E("Onboarding", "Independent advice notice (Block 5)", "covered", { actions: ["buyer.advice_notice_accepted"], files: ["src/lib/co-buyer-members.server.ts"], tables: ["signed_documents"] }),
   E("Onboarding", "W-9 submitted", "covered", { actions: ["buyer.w9_submitted"], files: ["src/lib/w9.server.ts"] }),
   E("Onboarding", "Golden Ticket issued", "covered", { actions: ["buyer.golden_ticket_issued"], files: ["src/lib/golden-ticket.server.ts"], tables: ["buyer_accounts"] }),
   // ---- Declarations and results -------------------------------------------------------------------

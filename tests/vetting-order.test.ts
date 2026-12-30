@@ -64,7 +64,7 @@ describe("the Hold Harmless waits for the bank check", () => {
 
   it("the checklist shows the bank check, then the Hold Harmless, last", async () => {
     const keys = (await getMyAccountMembers()).members[0]!.checklist.map((c) => c.key);
-    expect(keys).toEqual(["identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9", "block1", "block2", "bank_check", "hold_harmless"]);
+    expect(keys).toEqual(["identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9", "block2", "block1", "bank_check", "hold_harmless"]);
   });
 });
 

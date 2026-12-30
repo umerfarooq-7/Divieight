@@ -35,7 +35,7 @@ export const Route = createFileRoute("/buyer/onboarding/hold-harmless")({
 /** Signed by each member, after the account's bank check. The server refuses the signature before that. */
 function HoldHarmlessPage() {
   return (
-    <ActingMemberGate step="Step 7 · Hold Harmless" journey>
+    <ActingMemberGate step="Step 8 · Hold Harmless" journey>
       {({ member }) => <HoldHarmlessForMember key={member.id} member={member} />}
     </ActingMemberGate>
   );
@@ -105,10 +105,10 @@ function HoldHarmlessForMember({ member }: { member: AccountMemberView }) {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
-      <BuyerOnboardingStepper current={7} />
+      <BuyerOnboardingStepper current={8} />
 
       <div className="mt-10">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Step 7 · Hold Harmless</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Step 8 · Hold Harmless</p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">Hold Harmless</h1>
         <p className="mt-3 text-base text-muted-foreground">The last step before your Golden Ticket. Each person on the account signs their own.</p>
       </div>

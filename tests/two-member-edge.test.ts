@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { signPra } from "./helpers/pra";
 import { addAccountMember } from "./helpers/shared-member";
 import { latency } from "./fake-db";
 import { seedPod, IDS, USERS } from "./fixtures";
@@ -435,7 +436,7 @@ describe("6. changing members after the Golden Ticket or the cap-table lock is b
 
 describe("7. a wrong typed name is refused on the server, and so is another account's account_member_id", () => {
   const WRONG = "Somebody Else";
-  const signDoc = (acting: string, typedName: string, documentType = "PRA") => (as(USERS.b1), signMemberDocumentFn({ data: { actingMemberId: acting, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "v1", documentHash: "djb2_x" }), typedName } as never }));
+  const signDoc = (acting: string, typedName: string, documentType = "PRA") => (as(USERS.b1), documentType === "PRA" ? signPra({ actingMemberId: acting, typedName }) : signMemberDocumentFn({ data: { actingMemberId: acting, documentType, documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName } as never }));
 
   it("PRA, Hold Harmless, the eligibility declaration, the W-9 and a documented-authority grant each refuse a name that isn't the member's", async () => {
     const mismatch = /signature must be|exactly as|legal name/i;
@@ -445,7 +446,7 @@ describe("7. a wrong typed name is refused on the server, and so is another acco
     await expect(submitEligibilityDeclaration({ data: { actingMemberId: ALICE, answers: yes, attestedPersonally: true, signedName: WRONG, supersedesId: null } as never })).rejects.toThrow();
     await expect(submitW9Fn({ data: { actingMemberId: ALICE, legalName: "Alice Real", taxClassification: "individual", address: "1 Main", tinKind: "ssn", tin: "123-45-6789", signedName: WRONG } as never })).rejects.toThrow(mismatch);
     await expect(grantAuthorityFn({ data: { actingMemberId: ALICE, granteeMemberId: BOB, scope: ["pra"], typedName: WRONG } as never })).rejects.toThrow(mismatch);
-    expect(db().table("signed_documents")).toHaveLength(0);
+    expect(db().table("signed_documents").filter((d) => d.document_type !== "block_5_independent_advice")).toHaveLength(0);
     expect(db().table("member_w9")).toHaveLength(0);
     expect(db().table("eligibility_declarations")).toHaveLength(0);
     expect(db().table("member_authority_grants")).toHaveLength(0);
@@ -616,8 +617,8 @@ describe("9. one person in two Buyer Accounts (two properties) never sees one ac
 
   it("what he signs in one account is recorded on that account only", async () => {
     as(USERS.b1);
-    await signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob Real" } as never });
-    const docs = db().table("signed_documents");
+    await signPra({ actingMemberId: BOB, typedName: "Bob Real" });
+    const docs = db().table("signed_documents").filter((d) => d.document_type === "PRA");
     expect(docs).toHaveLength(1);
     expect(docs[0]).toMatchObject({ buyer_account_id: ACCOUNT, account_member_id: BOB });
     expect(docs.some((d) => d.buyer_account_id === B2_ACCOUNT || d.account_member_id === BOB_IN_B2)).toBe(false);
@@ -628,9 +629,9 @@ describe("9. one person in two Buyer Accounts (two properties) never sees one ac
 
   it("an id from one of his accounts can't be used through the other account's login, in either direction", async () => {
     as(USERS.b1);
-    await expect(signMemberDocumentFn({ data: { actingMemberId: BOB_IN_B2, documentType: "PRA", documentVersion: "v1", documentHash: "h", typedName: "Bob Real" } as never })).rejects.toThrow("isn't on your account");
+    await expect(signPra({ actingMemberId: BOB_IN_B2, typedName: "Bob Real" })).rejects.toThrow("isn't on your account");
     as(USERS.b2);
-    await expect(signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "PRA", documentVersion: "v1", documentHash: "h", typedName: "Bob Real" } as never })).rejects.toThrow("isn't on your account");
+    await expect(signPra({ actingMemberId: BOB, typedName: "Bob Real" })).rejects.toThrow("isn't on your account");
     expect(db().table("signed_documents")).toHaveLength(0);
   });
 
@@ -701,8 +702,8 @@ describe("10. both members acting at the same moment overwrite nothing", () => {
   it("both sign the PRA at once: each signature is its own row, keyed by member, with its own name", async () => {
     as(USERS.b1);
     const results = await atOnce(
-      () => signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Alice Real" } as never }),
-      () => signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob Real" } as never }),
+      () => signPra({ actingMemberId: ALICE, typedName: "Alice Real" }),
+      () => signPra({ actingMemberId: BOB, typedName: "Bob Real" }),
     );
     expect(settled(results)).toEqual(["fulfilled", "fulfilled"]);
     const docs = db().table("signed_documents").filter((d) => d.document_type === "PRA");
@@ -742,7 +743,7 @@ describe("10. both members acting at the same moment overwrite nothing", () => {
 
   it("the same member acting twice at once (a double click) never overwrites: every row left is theirs and says the same thing", async () => {
     as(USERS.b1);
-    const go = () => signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Alice Real" } as never });
+    const go = () => signPra({ actingMemberId: ALICE, typedName: "Alice Real" });
     await atOnce(go, go);
     const mineRows = db().table("signed_documents").filter((d) => d.document_type === "PRA" && d.account_member_id === ALICE);
     expect(mineRows.length).toBeGreaterThanOrEqual(1);
@@ -753,7 +754,7 @@ describe("10. both members acting at the same moment overwrite nothing", () => {
   it("one member signing while the holder removes the other: the member and any signature both survive", async () => {
     as(USERS.b1);
     await atOnce(
-      () => signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob Real" } as never }),
+      () => signPra({ actingMemberId: BOB, typedName: "Bob Real" }),
       () => removeAccountMember({ data: { actingMemberId: ALICE, memberId: BOB } }),
     );
     expect(member(BOB).status).toBe("removed");
@@ -796,7 +797,7 @@ describe("11. a password reset changes only the login and never touches signed r
     complete(ALICE);
     complete(BOB);
     as(USERS.b1);
-    await signMemberDocumentFn({ data: { actingMemberId: ALICE, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Alice Real" } as never });
+    await signPra({ actingMemberId: ALICE, typedName: "Alice Real" });
     const rows = JSON.stringify([db().table("signed_documents"), db().table("eligibility_declarations"), db().table("member_w9")]);
     expect(rows).not.toMatch(/password|session|refresh_token|access_token|jwt/i);
   });
@@ -805,7 +806,7 @@ describe("11. a password reset changes only the login and never touches signed r
     complete(ALICE);
     complete(BOB);
     as(USERS.b1);
-    await signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "PRA", documentVersion: "v1", documentHash: "djb2_x", typedName: "Bob Real" } as never });
+    await signPra({ actingMemberId: BOB, typedName: "Bob Real" });
     const tables = ["signed_documents", "account_members", "eligibility_declarations", "eligibility_results", "member_w9", "member_plaid_consents", "member_block2_authorizations", "buyer_accounts", "audit_log"];
     const snap = () => JSON.stringify(tables.map((t) => db().table(t)));
     const before = snap();
@@ -874,7 +875,7 @@ describe("12. a removed member's historical records stay intact, and the admin c
     const steps = await loadMemberSteps(db(), ACCOUNT);
     expect(steps.map((s) => s.memberId)).toEqual([ALICE]);
     expect((await mine()).members.map((m) => m.id)).toEqual([ALICE]);
-    await expect(signMemberDocumentFn({ data: { actingMemberId: BOB, documentType: "PRA", documentVersion: "v1", documentHash: "h", typedName: "Bob Real" } as never })).rejects.toThrow("isn't on your account");
+    await expect(signPra({ actingMemberId: BOB, typedName: "Bob Real" })).rejects.toThrow("isn't on your account");
     await expect(remindAccountMember({ data: { actingMemberId: ALICE, memberId: BOB } })).rejects.toThrow("isn't on your account");
     // Notices stop going to a removed member's address.
     sent.length = 0;

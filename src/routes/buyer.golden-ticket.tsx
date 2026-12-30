@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, Sparkles, Ticket } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { LifestylePerksConsent } from "@/components/LifestylePerksConsent";
 import { loadAccountForPage } from "@/lib/buyer";
 import { useAuth } from "@/hooks/use-auth";
 import { issueGoldenTicketFn } from "@/lib/buyer-status.functions";
@@ -33,6 +33,8 @@ function GoldenTicketPage() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const [state, setState] = useState<"checking" | "issued" | "blocked">("checking");
+  // The account holder's account: the perks choice is theirs to make.
+  const [accountId, setAccountId] = useState<string | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
   const [members, setMembers] = useState<MemberSteps[]>([]);
   const [others, setOthers] = useState<Array<{ name: string; done: boolean }>>([]);
@@ -51,6 +53,7 @@ function GoldenTicketPage() {
         navigate({ to: "/buyer/register", replace: true });
         return;
       }
+      if (!acct.coBuyer) setAccountId(acct.id);
       // The server reads every step and issues the ticket. Nothing from this page decides it.
       const result = await issueGoldenTicketFn().catch(() => null);
       if (cancelled) return;
@@ -140,6 +143,12 @@ function GoldenTicketPage() {
       </ul>
 
       <MemberStatuses members={members} others={others} />
+
+      {accountId ? (
+        <div className="mx-auto mt-8 max-w-md">
+          <LifestylePerksConsent buyerAccountId={accountId} />
+        </div>
+      ) : null}
 
       <div className="mt-10 flex flex-wrap justify-center gap-3">
         <Link

@@ -47,14 +47,15 @@ export const acknowledgePraReview = createServerFn({ method: "POST" })
     (await import("@/lib/document-access.server")).recordPraReviewAck(await adminDb(), { userId: context.userId, ...data, request: await request() }),
   );
 
-/** Called by the signing screen right after the signature succeeds: keeps the exact executed text. Accepted only if it hashes to the signed hash. */
-export const keepExecutedText = createServerFn({ method: "POST" })
+/** The agreement one member signs, dated their own calendar day: the text, and the hash the signature has to carry. */
+export const getPraToSign = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { documentType: string; documentVersion: string; text: string }) => {
-    if (input?.documentType !== "PRA") throw new Error("Unknown document");
-    return { documentType: input.documentType as "PRA", documentVersion: str(input.documentVersion, "version", 40), text: String(input.text ?? "") };
-  })
-  .handler(async ({ data, context }) => (await import("@/lib/document-access.server")).saveExecutedSnapshot(await adminDb(), { userId: context.userId, ...data }));
+  .inputValidator((input: { actingMemberId: string; onBehalfOfMemberId?: string | null; day?: string | null }) => ({
+    actingMemberId: str(input?.actingMemberId, "member", 64),
+    onBehalfOfMemberId: input?.onBehalfOfMemberId ? str(input.onBehalfOfMemberId, "member", 64) : null,
+    day: input?.day ? str(input.day, "date", 10) : null,
+  }))
+  .handler(async ({ data, context }) => (await import("@/lib/pra.server")).praToSign(await adminDb(), { userId: context.userId, ...data }));
 
 export const listMyExecutedDocuments = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

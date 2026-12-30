@@ -180,11 +180,11 @@ export async function requestAtlas(db: Db, actorId: string, propertyId: string, 
   if (g.atlas_request_status !== "not_requested") throw new Error("Stripe Atlas was already requested for this LLC.");
   // The filing record names every member, account by account, from the locked cap table.
   const roster = await filingRoster(db, propertyId);
-  // Block 2 (LPOA): every active member of every Buyer Account on the cap table authorizes the filing first.
+  // Block 2: every active member of every Buyer Account on the cap table authorizes the filing first.
   const signers = await oaSigners(db, propertyId);
   const { block2MissingFor } = await import("@/lib/member-steps.server");
-  const missingLpoa = await block2MissingFor(db, [...new Set(signers.map((s) => s.buyerAccountId))], propertyId);
-  if (missingLpoa.length) throw new Error(`Every Account Member must give the entity formation authorization (Block 2) first. Waiting on: ${missingLpoa.join(", ")}.`);
+  const missingBlock2 = await block2MissingFor(db, [...new Set(signers.map((s) => s.buyerAccountId))], propertyId);
+  if (missingBlock2.length) throw new Error(`Every Account Member must give the entity formation authorization (Block 2) first. Waiting on: ${missingBlock2.join(", ")}.`);
   await update(db, propertyId, {
     atlas_request_status: "requested",
     atlas_requested_at: new Date().toISOString(),

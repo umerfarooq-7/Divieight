@@ -31,6 +31,15 @@ export const getMyAccountRowFn = createServerFn({ method: "GET" })
     }
   });
 
+async function request() {
+  try {
+    const { getRequest, getRequestIP } = await import("@tanstack/react-start/server");
+    return { ip: getRequestIP({ xForwardedFor: true }) ?? null, userAgent: getRequest().headers.get("user-agent") };
+  } catch {
+    return { ip: null, userAgent: null };
+  }
+}
+
 export const getAdviceNoticeStateFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { actingMemberId: string }) => ({ actingMemberId: text(input?.actingMemberId, "who is acting", 64) }))
@@ -38,14 +47,9 @@ export const getAdviceNoticeStateFn = createServerFn({ method: "POST" })
 
 export const acceptAdviceNoticeFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { actingMemberId: string; documentHash: string; documentVersion: string; ip?: string | null }) => ({
-    actingMemberId: text(input?.actingMemberId, "who is acting", 64),
-    documentHash: text(input?.documentHash, "the document", 200),
-    documentVersion: text(input?.documentVersion, "the version", 64),
-    ip: input?.ip ? String(input.ip).slice(0, 64) : null,
-  }))
+  .inputValidator((input: { actingMemberId: string }) => ({ actingMemberId: text(input?.actingMemberId, "who is acting", 64) }))
   .handler(async ({ data, context }) => {
-    await (await server()).acceptAdviceNotice(await adminDb(), { userId: context.userId, ...data });
+    await (await server()).acceptAdviceNotice(await adminDb(), { userId: context.userId, ...data, request: await request() });
     return { ok: true };
   });
 

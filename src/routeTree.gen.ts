@@ -205,6 +205,7 @@ import { Route as BuyerCommissionReviewIdRouteImport } from './routes/buyer.comm
 import { Route as BuyerDueDiligenceIdRouteImport } from './routes/buyer.due-diligence.$id'
 import { Route as BuyerOnboardingIndexRouteImport } from './routes/buyer.onboarding.index'
 import { Route as BuyerOnboardingEligibilityRouteImport } from './routes/buyer.onboarding.eligibility'
+import { Route as BuyerOnboardingEntityFormationRouteImport } from './routes/buyer.onboarding.entity-formation'
 import { Route as BuyerOnboardingHoldHarmlessRouteImport } from './routes/buyer.onboarding.hold-harmless'
 import { Route as BuyerOnboardingIdentityRouteImport } from './routes/buyer.onboarding.identity'
 import { Route as BuyerOnboardingLifestyleRouteImport } from './routes/buyer.onboarding.lifestyle'
@@ -1270,6 +1271,12 @@ const BuyerOnboardingEligibilityRoute =
     path: '/buyer/onboarding/eligibility',
     getParentRoute: () => rootRouteImport,
   } as any)
+const BuyerOnboardingEntityFormationRoute =
+  BuyerOnboardingEntityFormationRouteImport.update({
+    id: '/buyer/onboarding/entity-formation',
+    path: '/buyer/onboarding/entity-formation',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const BuyerOnboardingHoldHarmlessRoute =
   BuyerOnboardingHoldHarmlessRouteImport.update({
     id: '/buyer/onboarding/hold-harmless',
@@ -1722,6 +1729,7 @@ export interface FileRoutesByFullPath {
   '/buyer/commission-review/$id': typeof BuyerCommissionReviewIdRoute
   '/buyer/due-diligence/$id': typeof BuyerDueDiligenceIdRoute
   '/buyer/onboarding/eligibility': typeof BuyerOnboardingEligibilityRoute
+  '/buyer/onboarding/entity-formation': typeof BuyerOnboardingEntityFormationRoute
   '/buyer/onboarding/hold-harmless': typeof BuyerOnboardingHoldHarmlessRoute
   '/buyer/onboarding/identity': typeof BuyerOnboardingIdentityRoute
   '/buyer/onboarding/lifestyle': typeof BuyerOnboardingLifestyleRoute
@@ -1959,6 +1967,7 @@ export interface FileRoutesByTo {
   '/buyer/commission-review/$id': typeof BuyerCommissionReviewIdRoute
   '/buyer/due-diligence/$id': typeof BuyerDueDiligenceIdRoute
   '/buyer/onboarding/eligibility': typeof BuyerOnboardingEligibilityRoute
+  '/buyer/onboarding/entity-formation': typeof BuyerOnboardingEntityFormationRoute
   '/buyer/onboarding/hold-harmless': typeof BuyerOnboardingHoldHarmlessRoute
   '/buyer/onboarding/identity': typeof BuyerOnboardingIdentityRoute
   '/buyer/onboarding/lifestyle': typeof BuyerOnboardingLifestyleRoute
@@ -2204,6 +2213,7 @@ export interface FileRoutesById {
   '/buyer/commission-review/$id': typeof BuyerCommissionReviewIdRoute
   '/buyer/due-diligence/$id': typeof BuyerDueDiligenceIdRoute
   '/buyer/onboarding/eligibility': typeof BuyerOnboardingEligibilityRoute
+  '/buyer/onboarding/entity-formation': typeof BuyerOnboardingEntityFormationRoute
   '/buyer/onboarding/hold-harmless': typeof BuyerOnboardingHoldHarmlessRoute
   '/buyer/onboarding/identity': typeof BuyerOnboardingIdentityRoute
   '/buyer/onboarding/lifestyle': typeof BuyerOnboardingLifestyleRoute
@@ -2450,6 +2460,7 @@ export interface FileRouteTypes {
     | '/buyer/commission-review/$id'
     | '/buyer/due-diligence/$id'
     | '/buyer/onboarding/eligibility'
+    | '/buyer/onboarding/entity-formation'
     | '/buyer/onboarding/hold-harmless'
     | '/buyer/onboarding/identity'
     | '/buyer/onboarding/lifestyle'
@@ -2687,6 +2698,7 @@ export interface FileRouteTypes {
     | '/buyer/commission-review/$id'
     | '/buyer/due-diligence/$id'
     | '/buyer/onboarding/eligibility'
+    | '/buyer/onboarding/entity-formation'
     | '/buyer/onboarding/hold-harmless'
     | '/buyer/onboarding/identity'
     | '/buyer/onboarding/lifestyle'
@@ -2931,6 +2943,7 @@ export interface FileRouteTypes {
     | '/buyer/commission-review/$id'
     | '/buyer/due-diligence/$id'
     | '/buyer/onboarding/eligibility'
+    | '/buyer/onboarding/entity-formation'
     | '/buyer/onboarding/hold-harmless'
     | '/buyer/onboarding/identity'
     | '/buyer/onboarding/lifestyle'
@@ -3091,6 +3104,7 @@ export interface RootRouteChildren {
   BuyerCommissionReviewIdRoute: typeof BuyerCommissionReviewIdRoute
   BuyerDueDiligenceIdRoute: typeof BuyerDueDiligenceIdRoute
   BuyerOnboardingEligibilityRoute: typeof BuyerOnboardingEligibilityRoute
+  BuyerOnboardingEntityFormationRoute: typeof BuyerOnboardingEntityFormationRoute
   BuyerOnboardingHoldHarmlessRoute: typeof BuyerOnboardingHoldHarmlessRoute
   BuyerOnboardingIdentityRoute: typeof BuyerOnboardingIdentityRoute
   BuyerOnboardingLifestyleRoute: typeof BuyerOnboardingLifestyleRoute
@@ -4499,6 +4513,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BuyerOnboardingEligibilityRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/buyer/onboarding/entity-formation': {
+      id: '/buyer/onboarding/entity-formation'
+      path: '/buyer/onboarding/entity-formation'
+      fullPath: '/buyer/onboarding/entity-formation'
+      preLoaderRoute: typeof BuyerOnboardingEntityFormationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/buyer/onboarding/hold-harmless': {
       id: '/buyer/onboarding/hold-harmless'
       path: '/buyer/onboarding/hold-harmless'
@@ -5215,6 +5236,7 @@ const rootRouteChildren: RootRouteChildren = {
   BuyerCommissionReviewIdRoute: BuyerCommissionReviewIdRoute,
   BuyerDueDiligenceIdRoute: BuyerDueDiligenceIdRoute,
   BuyerOnboardingEligibilityRoute: BuyerOnboardingEligibilityRoute,
+  BuyerOnboardingEntityFormationRoute: BuyerOnboardingEntityFormationRoute,
   BuyerOnboardingHoldHarmlessRoute: BuyerOnboardingHoldHarmlessRoute,
   BuyerOnboardingIdentityRoute: BuyerOnboardingIdentityRoute,
   BuyerOnboardingLifestyleRoute: BuyerOnboardingLifestyleRoute,

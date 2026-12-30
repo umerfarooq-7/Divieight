@@ -1049,14 +1049,6 @@
   },
   {
    "tablename": "signed_documents",
-   "policyname": "Buyers can create their own signed documents",
-   "cmd": "INSERT",
-   "roles": "{authenticated}",
-   "using_": "",
-   "check_": "((document_type = 'block_5_independent_advice'::text) AND is_my_buyer_account(buyer_account_id) AND may_read_member_records(account_member_id))"
-  },
-  {
-   "tablename": "signed_documents",
    "policyname": "Buyers can view their own signed documents",
    "cmd": "SELECT",
    "roles": "{authenticated}",

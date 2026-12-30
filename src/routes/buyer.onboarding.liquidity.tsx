@@ -22,7 +22,7 @@ import { budgetBucketLabel } from "@/lib/budget-buckets";
 import { LIQUIDITY_MULTIPLIER, PLAID_SANDBOX, bankCheckComplete } from "@/lib/liquidity";
 import { ActingMemberGate } from "@/components/ActingMemberGate";
 import { JourneyHandoverCard } from "@/components/JourneyHandoverCard";
-import { block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
+import { block1ConsentText, PLAID_POLICY } from "@/constants/authorizationsCopy";
 import { acceptAuthorizationFn, getAuthorizationState, recordPlaidLinkFn } from "@/lib/member-steps.functions";
 import { recordFailedLinkFn, submitLiquidityDocumentsFn } from "@/lib/buyer-status.functions";
 
@@ -68,21 +68,22 @@ interface BuyerRow {
 }
 
 
-/** Block 1 and Block 2 are given by each member (through the picker); the Plaid link is the account's. */
+/** Block 1 is given by each member (through the picker); the Plaid link is the account's. */
 function LiquidityGatePage() {
   return (
-    <ActingMemberGate step="Step 6 · Liquidity" journey>
+    <ActingMemberGate step="Step 7 · Liquidity" journey>
       {({ member, switchPerson }) => <LiquidityForMember key={member.id} actingMemberId={member.id} holdHarmlessSigned={member.checklist.some((c) => c.key === "hold_harmless" && c.done)} onSwitch={switchPerson} />}
     </ActingMemberGate>
   );
 }
+
+const [beforePolicy, afterPolicy] = block1ConsentText.split(PLAID_POLICY.label);
 
 type AuthState = Awaited<ReturnType<typeof getAuthorizationState>>;
 
 function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { actingMemberId: string; holdHarmlessSigned: boolean; onSwitch: () => void }) {
   const navigate = useNavigate();
   const [auth, setAuth] = useState<AuthState | null>(null);
-  const [savingBlock2, setSavingBlock2] = useState(false);
   const { user, loading } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -163,19 +164,6 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
       toast.error(e instanceof Error ? e.message : "Consent wasn't recorded.");
     } finally {
       setSavingConsent(false);
-    }
-  }
-
-  async function saveBlock2() {
-    if (auth?.block2.acceptedAt) return;
-    setSavingBlock2(true);
-    try {
-      const r = await acceptAuthorizationFn({ data: { actingMemberId, block: "block2" } });
-      setAuth((a) => (a ? { ...a, block2: { acceptedAt: r.acceptedAt, waitingOn: r.waitingOn } } : a));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "The authorization wasn't recorded.");
-    } finally {
-      setSavingBlock2(false);
     }
   }
 
@@ -296,11 +284,11 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
-      <BuyerOnboardingStepper current={6} />
+      <BuyerOnboardingStepper current={7} />
 
       <div className="mt-10">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
-          Step 6 · Liquidity
+          Step 7 · Liquidity
         </p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
           Liquidity verification
@@ -314,9 +302,18 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
       </div>
 
       {/* Two members go one at a time: when this member has finished everything, hand over to the other. */}
-      <JourneyHandoverCard actingMemberId={actingMemberId} refreshKey={`${auth?.block1.acceptedAt ?? ""}|${auth?.block2.acceptedAt ?? ""}`} />
+      <JourneyHandoverCard actingMemberId={actingMemberId} refreshKey={auth?.block1.acceptedAt ?? ""} />
 
-      {/* Block 1 — Plaid consent */}
+      {auth && !auth.block2.acceptedAt ? (
+        <p className="mt-6 rounded-xl border border-border bg-card p-5 text-sm text-foreground">
+          Your entity formation authorization is still open.{" "}
+          <Link to="/buyer/onboarding/entity-formation" className="font-medium text-primary underline">
+            Open it
+          </Link>
+        </p>
+      ) : null}
+
+      {/* Block 1 — Plaid consent, right above the bank connection */}
       <section className="mt-8 rounded-xl border border-border bg-card p-6 shadow-sm">
         <h2 className="font-display text-lg font-semibold text-foreground">
           Financial account linking consent
@@ -328,7 +325,13 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
             disabled={savingConsent || Boolean(auth?.block1.acceptedAt)}
             className="mt-0.5"
           />
-          <span className="text-sm text-foreground">{block1ConsentText}</span>
+          <span className="text-sm text-foreground">
+            {beforePolicy}
+            <a href={PLAID_POLICY.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-primary underline">
+              {PLAID_POLICY.label}
+            </a>
+            {afterPolicy}
+          </span>
         </label>
         {auth?.block1.acceptedAt ? (
           <p className="mt-2 text-xs text-muted-foreground">Your consent was recorded {new Date(auth.block1.acceptedAt).toLocaleString()}.</p>
@@ -343,16 +346,6 @@ function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitch }: { 
             ) : null}
           </div>
         ) : null}
-      </section>
-
-      {/* Block 2 — Limited Power of Attorney for entity formation (each member; needed before the LLC is filed) */}
-      <section className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm">
-        <h2 className="font-display text-lg font-semibold text-foreground">Entity formation authorization</h2>
-        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background p-4">
-          <Checkbox checked={Boolean(auth?.block2.acceptedAt)} onCheckedChange={(v) => v === true && void saveBlock2()} disabled={savingBlock2 || Boolean(auth?.block2.acceptedAt)} className="mt-0.5" />
-          <span className="text-sm text-foreground">{block2AuthorizationText}</span>
-        </label>
-        {auth?.block2.acceptedAt ? <p className="mt-2 text-xs text-muted-foreground">Recorded {new Date(auth.block2.acceptedAt).toLocaleString()}.</p> : null}
       </section>
 
       {/* Plaid Link */}

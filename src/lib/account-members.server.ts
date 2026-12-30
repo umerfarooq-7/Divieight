@@ -175,8 +175,8 @@ export async function myAccountMembers(db: Db, userId: string): Promise<{ accoun
         { key: "pra", label: "Priority Reservation Agreement", done: Boolean(stepsOf(m.id)?.pra) },
         { key: "declaration", label: "Eligibility declaration", done: declared.has(m.id) },
         { key: "w9", label: "W-9", done: Boolean(stepsOf(m.id)?.w9) },
-        { key: "block1", label: "Account linking consent", done: Boolean(stepsOf(m.id)?.block1) },
         { key: "block2", label: "Entity formation authorization", done: Boolean(stepsOf(m.id)?.block2) },
+        { key: "block1", label: "Account linking consent", done: Boolean(stepsOf(m.id)?.block1) },
         // Done once for the account, so it reads the same for both people.
         { key: "bank_check", label: "Bank check (once for the account)", done: bankCheckComplete(account) },
         { key: "hold_harmless", label: "Hold Harmless", done: signedBy("HOLD_HARMLESS", m) },

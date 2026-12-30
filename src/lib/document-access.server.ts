@@ -10,7 +10,10 @@
  */
 import { requireActingMember, type RequestContext } from "@/lib/account-members.server";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
-import { buildListingAgreementV2, hashDocument, LISTING_VERSION_V2, PRA_VERSION } from "@/lib/legal-documents";
+import { BLOCK5_DOCUMENT_TYPE as BLOCK5_TYPE, BLOCK5_VERSIONS } from "@/constants/authorizationsCopy";
+import { buildListingAgreementV2, buildPraV2, hashDocument, LISTING_VERSION_V2, PRA_VERSION_V2, type PraBuyer } from "@/lib/legal-documents";
+import { PRA_VERSION } from "@/lib/pra";
+import { praDocument, type PraDocument } from "@/lib/pra.server";
 import { electionText } from "@/lib/listing-agreement";
 import { PRE_PAYMENT_BLOCKED, TITLES, type DocKind, type ExecutedDoc, type ExecutedCopy } from "@/lib/document-access";
 
@@ -23,8 +26,8 @@ const MISSING_SCHEMA = "Database is missing the document access tables: run docu
 export async function recordPraReviewAck(db: Db, p: { userId: string; actingMemberId: string; documentVersion: string; documentHash: string; reachedEnd: boolean; request: RequestContext }) {
   if (!p.reachedEnd) throw new Error("Read the whole agreement to the bottom before acknowledging it.");
   if (p.documentVersion !== PRA_VERSION) throw new Error("This version of the Priority Reservation Agreement is no longer current: reload the page.");
-  if (!p.documentHash || p.documentHash.length > 200) throw new Error("Missing document hash");
   const { account, member } = await requireActingMember(db, p.userId, p.actingMemberId);
+  if (p.documentHash !== praDocument({ name: member.full_name, day: null }).hash) throw new Error("This version of the Priority Reservation Agreement is no longer current: reload the page.");
   const { data: existing, error: readError } = await db.from("document_review_acknowledgments").select("id, acknowledged_at, document_hash").eq("account_member_id", member.id).eq("document_type", "PRA").eq("document_version", p.documentVersion).maybeSingle();
   if (readError) throw new Error(MISSING_SCHEMA);
   if (existing) return { acknowledgedAt: (existing as { acknowledged_at: string }).acknowledged_at, already: true };
@@ -56,7 +59,7 @@ export async function praReviewState(db: Db, p: { userId: string; actingMemberId
   const { account, member } = await requireActingMember(db, p.userId, p.actingMemberId);
   const { data } = await db.from("document_review_acknowledgments").select("acknowledged_at").eq("account_member_id", member.id).eq("document_type", "PRA").eq("document_version", PRA_VERSION).maybeSingle();
   const at = (data as { acknowledged_at: string } | null)?.acknowledged_at ?? null;
-  return { acknowledged: !!at, acknowledgedAt: at, accountId: account.id, memberName: member.full_name ?? "", version: PRA_VERSION };
+  return { acknowledged: !!at, acknowledgedAt: at, accountId: account.id, memberName: member.full_name ?? "", version: PRA_VERSION, document: praDocument({ name: member.full_name, day: null }) };
 }
 
 /** The server's own check at the moment the payment is started. */
@@ -82,23 +85,26 @@ async function writeSnapshot(db: Db, p: { hash: string; type: string; version: s
   return !error;
 }
 
+/** The Priority Reservation Agreement's text, kept before the signature is written: the server built it, so there is nothing to check. */
+export async function keepPraText(db: Db, p: { userId: string; document: PraDocument }) {
+  await writeSnapshot(db, { hash: p.document.hash, type: "PRA", version: p.document.version, body: p.document.text, userId: p.userId });
+}
+
 /**
- * Keep the exact text just executed. The text is accepted only if it hashes to the hash the signature carries, and only for a document the caller signed:
- * what is stored is what was signed, never a later rebuild.
+ * The text of one signed Priority Reservation Agreement. A v2 signature whose text was never kept is matched against the v2 template: the result counts only
+ * when it hashes to exactly what was signed, and it is then kept.
  */
-export async function saveExecutedSnapshot(db: Db, p: { userId: string; documentType: "PRA"; documentVersion: string; text: string }) {
-  if (!p.text || p.text.length > 200_000) throw new Error("Missing document text");
-  const hash = hashDocument(p.text);
-  let found = false;
-  const { buyerAccountByLogin } = await import("@/lib/property-members.server");
-  const acct = await buyerAccountByLogin<{ id: string }>(db, p.userId, "id");
-  if (acct) {
-    const { data } = await db.from("signed_documents").select("id").eq("buyer_account_id", (acct as { id: string }).id).eq("document_type", "PRA").eq("document_hash", hash).limit(1);
-    found = ((data ?? []) as unknown[]).length > 0;
+async function praText(db: Db, row: { document_hash: string | null; document_version: string | null; buyer_account_id?: string | null; signed_name?: string | null }, names: Array<string | null>): Promise<string | null> {
+  const kept = await executedText(db, { type: "PRA", hash: row.document_hash, version: row.document_version });
+  if (kept || !row.document_hash || row.document_version !== PRA_VERSION_V2) return kept;
+  const { data: buyer } = await db.from("buyer_accounts").select("intent, primary_target_market").eq("id", row.buyer_account_id ?? "").maybeSingle();
+  for (const name of new Set([...names, row.signed_name ?? null])) {
+    const text = buildPraV2(name ?? "", (buyer as PraBuyer | null) ?? null);
+    if (hashDocument(text) !== row.document_hash) continue;
+    await writeSnapshot(db, { hash: row.document_hash, type: "PRA", version: PRA_VERSION_V2, body: text, userId: null }).catch(() => false);
+    return text;
   }
-  if (!found) throw new Error("No executed document of yours matches this text.");
-  const saved = await writeSnapshot(db, { hash, type: p.documentType, version: p.documentVersion, body: p.text, userId: p.userId });
-  return { hash, saved };
+  return null;
 }
 
 /** The Listing Agreement's text, kept before the signature is written: the server built it, so there is nothing to check. */
@@ -150,7 +156,6 @@ type SignedRow = {
   buyer_account_id?: string | null;
 };
 
-const BLOCK5_TYPE = "block_5_independent_advice";
 const KIND_OF: Record<string, DocKind> = {
   PRA: "pra",
   HOLD_HARMLESS: "hold_harmless",
@@ -162,12 +167,8 @@ async function constantTexts(): Promise<Array<{ kind: DocKind; type: string; ver
   const hh = await import("@/lib/hold-harmless");
   // Every version ever signed, by the hash its signature carries: an earlier signature opens the text it was made on.
   const out = hh.HOLD_HARMLESS_VERSIONS.map((v) => ({ kind: "hold_harmless" as DocKind, type: "HOLD_HARMLESS", version: v.version, text: v.text, hash: v.hash }));
-  try {
-    const b5 = await import("@/components/Block5AdviceNotice");
-    out.push({ kind: "block5" as DocKind, type: b5.BLOCK_5_DOCUMENT_TYPE, version: b5.BLOCK_5_VERSION, text: b5.BLOCK_5_TEXT, hash: b5.BLOCK_5_HASH });
-  } catch {
-    /* the advice acknowledgment is listed without a copy */
-  }
+  // The first notice was hashed with the old checksum; every later one with SHA-256.
+  for (const v of BLOCK5_VERSIONS) out.push({ kind: "block5", type: BLOCK5_TYPE, version: v.version, text: v.text, hash: v.version === "v1" ? hashDocument(`v1::${v.text}`) : sha256(v.text) });
   return out;
 }
 
@@ -212,7 +213,7 @@ async function buyerRows(db: Db, userId: string): Promise<ExecutedDoc[]> {
   const out: ExecutedDoc[] = [];
   for (const r of ((data ?? []) as SignedRow[]).filter((x) => x.document_type !== "nar_referral_agreement" && (x.account_member_id ? !theirs.has(x.account_member_id) : isHolder))) {
     const kind: DocKind = KIND_OF[r.document_type] ?? (r.document_type === BLOCK5_TYPE ? "block5" : "other");
-    const text = await executedText(db, { type: r.document_type, hash: r.document_hash, version: r.document_version });
+    const text = kind === "pra" ? await praText(db, r, [...names.values()]) : await executedText(db, { type: r.document_type, hash: r.document_hash, version: r.document_version });
     const signer = r.signed_name ?? "";
     const onBehalf = r.on_behalf_of_member_id ? `on behalf of ${names.get(r.on_behalf_of_member_id) ?? "a member"} under documented authority` : null;
     out.push({

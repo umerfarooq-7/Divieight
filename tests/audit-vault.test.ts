@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync, existsSync } from "node:fs";
 import { harness } from "./setup";
+import { signPra } from "./helpers/pra";
 import { seedPod, IDS, USERS } from "./fixtures";
 import { seedClosing } from "./closing-fixture";
 import { AUDIT_INVENTORY, PROTECTED_TABLES } from "@/lib/audit-inventory";
@@ -21,7 +22,7 @@ import { signMemberDocumentFn } from "@/lib/member-steps.functions";
 import { publishTcVersion } from "@/lib/tc.server";
 import { TERMS_TEXT } from "@/lib/terms";
 import { exportReport } from "@/lib/analytics.server";
-import { buildPRA, hashDocument, PRA_VERSION } from "@/lib/legal-documents";
+import { getPraReviewState } from "@/lib/document-access.functions";
 import { generateAndTransmit, latestSourceOfTruth } from "@/lib/settlement.server";
 import { simulateMilestone } from "@/lib/title-escrow.server";
 import * as serverRuntime from "@tanstack/react-start/server";
@@ -125,7 +126,6 @@ describe("a registered critical action that produces no audit row fails the test
     if (missing.length) throw new Error(`${name}: no audit row for ${missing.join(", ")}`);
     return written;
   }
-  const praText = (name: string) => buildPRA(name, { intent: "personal_use", primary_target_market: "Lusk, WY" });
 
   it("the check itself catches an action that writes nothing", async () => {
     await expect(expectAudited("a silent action", ["x.silent"], async () => undefined)).rejects.toThrow(/no audit row for x\.silent/);
@@ -134,9 +134,9 @@ describe("a registered critical action that produces no audit row fails the test
 
   it("onboarding signatures and acknowledgments", async () => {
     as(USERS.b1);
-    const text = praText("Alice One");
-    await expectAudited("PRA review", ["buyer.pra_review_acknowledged"], () => acknowledgePraReview({ data: { actingMemberId: IDS.b1m1, documentVersion: PRA_VERSION, documentHash: hashDocument(text), reachedEnd: true } }));
-    await expectAudited("PRA signature", ["buyer.pra_signed"], () => signMemberDocumentFn({ data: { actingMemberId: IDS.b1m1, documentType: "PRA", documentVersion: PRA_VERSION, documentHash: hashDocument(text), typedName: "Alice One" } }));
+    const { document } = await getPraReviewState({ data: { actingMemberId: IDS.b1m1 } });
+    await expectAudited("PRA review", ["buyer.pra_review_acknowledged"], () => acknowledgePraReview({ data: { actingMemberId: IDS.b1m1, documentVersion: document.version, documentHash: document.hash, reachedEnd: true } }));
+    await expectAudited("PRA signature", ["buyer.advice_notice_accepted", "buyer.pra_signed"], () => signPra({ actingMemberId: IDS.b1m1, typedName: "Alice One" }));
     await expectAudited("Hold Harmless signature", ["buyer.hold_harmless_signed"], () => signMemberDocumentFn({ data: { actingMemberId: IDS.b1m1, documentType: "HOLD_HARMLESS", documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName: "Alice One" } }));
   });
 

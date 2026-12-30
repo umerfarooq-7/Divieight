@@ -61,7 +61,7 @@ beforeAll(async () => {
     GRANT INSERT, UPDATE ON public.account_members TO authenticated;
     CREATE POLICY "Buyers update their own account members" ON public.account_members FOR UPDATE TO authenticated
       USING (EXISTS (SELECT 1 FROM public.buyer_accounts b WHERE b.id = buyer_account_id AND b.auth_user_id = auth.uid()));
-    DROP POLICY "Buyers can create their own signed documents" ON public.signed_documents;
+    DROP POLICY IF EXISTS "Buyers can create their own signed documents" ON public.signed_documents;
     CREATE POLICY "Buyers can create their own signed documents" ON public.signed_documents FOR INSERT TO authenticated
       WITH CHECK (EXISTS (SELECT 1 FROM public.buyer_accounts b WHERE b.id = buyer_account_id AND b.auth_user_id = auth.uid()));
     SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '${ALICE}', true);`);
@@ -147,11 +147,11 @@ describe.skipIf(!PGLITE_AVAILABLE)("protect-buyer-status.sql", () => {
     });
   });
 
-  it("the PRA and the Hold Harmless can't be written directly; the advice notice still can", async () => {
+  it("the PRA and the Hold Harmless can't be written directly, and neither can the advice notice", async () => {
     await as("authenticated", ALICE, async () => {
       expect(await sign("PRA")).toMatch(/row-level security/);
       expect(await sign("HOLD_HARMLESS")).toMatch(/row-level security/);
-      expect(await sign("block_5_independent_advice")).toBe("");
+      expect(await sign("block_5_independent_advice")).toContain("row-level security");
       // Nor by calling it a seller's document.
       expect(await failure("INSERT INTO public.signed_documents (seller_id, buyer_account_id, account_member_id, document_type, document_version, signed_name) VALUES ($1, $2, $3, 'PRA', 'v1', 'Alice A')", [ALICE, ACCOUNT, MEMBER])).toMatch(/row-level security/);
     });

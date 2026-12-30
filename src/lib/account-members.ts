@@ -86,7 +86,7 @@ export interface AccountMemberView {
  * One member at a time. With two members on one login, the account holder completes the steps up to the bank check first, then the second member does
  * the same from the top. The bank check is done once for the account, and only then does each of them sign the Hold Harmless, the account holder first.
  */
-const BEFORE_BANK_CHECK = ["identity", "liveness", "standard", "pra", "declaration", "w9", "block1", "block2"] as const;
+const BEFORE_BANK_CHECK = ["identity", "liveness", "standard", "pra", "declaration", "w9", "block2", "block1"] as const;
 export const JOURNEY_KEYS = [...BEFORE_BANK_CHECK, "bank_check", "hold_harmless"] as const;
 
 const allDone = (m: Pick<AccountMemberView, "checklist">, keys: readonly string[]): boolean => keys.every((k) => m.checklist.some((c) => c.key === k && c.done));
@@ -97,15 +97,15 @@ export const journeyDone = (m: Pick<AccountMemberView, "checklist">): boolean =>
 export const lastStepsOpen = (members: Array<Pick<AccountMemberView, "checklist">>): boolean => members.every((m) => allDone(m, BEFORE_BANK_CHECK));
 
 /** The route that holds a checklist item, so a member can be sent to their first step that is still open. */
-const JOURNEY_PATHS: Record<(typeof JOURNEY_KEYS)[number], "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/liquidity" | "/buyer/onboarding/hold-harmless"> = {
+const JOURNEY_PATHS: Record<(typeof JOURNEY_KEYS)[number], "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/entity-formation" | "/buyer/onboarding/liquidity" | "/buyer/onboarding/hold-harmless"> = {
   identity: "/buyer/onboarding/identity",
   liveness: "/buyer/onboarding/liveness",
   standard: "/buyer/onboarding/eligibility",
   pra: "/buyer/onboarding/payment",
   declaration: "/buyer/onboarding/vetting",
   w9: "/buyer/onboarding/w9",
+  block2: "/buyer/onboarding/entity-formation",
   block1: "/buyer/onboarding/liquidity",
-  block2: "/buyer/onboarding/liquidity",
   bank_check: "/buyer/onboarding/liquidity",
   hold_harmless: "/buyer/onboarding/hold-harmless",
 };
@@ -127,7 +127,7 @@ export function nextJourneyPath(m: Pick<AccountMemberView, "checklist">): (typeo
  * What is still open for one buyer, in the order the onboarding goes, with the page that completes it. The dashboard says it at the top
  * and its button goes straight there. Null when everything is done.
  */
-const ONBOARDING_TODO: Array<{ key: string; label: string; path: "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/liquidity" | "/buyer/onboarding/hold-harmless" }> = [
+const ONBOARDING_TODO: Array<{ key: string; label: string; path: "/buyer/onboarding/identity" | "/buyer/onboarding/liveness" | "/buyer/onboarding/eligibility" | "/buyer/onboarding/payment" | "/buyer/onboarding/vetting" | "/buyer/onboarding/w9" | "/buyer/onboarding/entity-formation" | "/buyer/onboarding/liquidity" | "/buyer/onboarding/hold-harmless" }> = [
   { key: "identity", label: "Identity", path: "/buyer/onboarding/identity" },
   { key: "liveness", label: "Liveness check", path: "/buyer/onboarding/liveness" },
   { key: "standard", label: "Eligibility Standard", path: "/buyer/onboarding/eligibility" },
@@ -135,8 +135,8 @@ const ONBOARDING_TODO: Array<{ key: string; label: string; path: "/buyer/onboard
   { key: "pra", label: "Priority Reservation Agreement", path: "/buyer/onboarding/payment" },
   { key: "declaration", label: "Eligibility declaration", path: "/buyer/onboarding/vetting" },
   { key: "w9", label: "W-9", path: "/buyer/onboarding/w9" },
+  { key: "block2", label: "Entity formation authorization", path: "/buyer/onboarding/entity-formation" },
   { key: "block1", label: "Account linking consent", path: "/buyer/onboarding/liquidity" },
-  { key: "block2", label: "Entity formation authorization", path: "/buyer/onboarding/liquidity" },
   { key: "bank_check", label: "Bank check", path: "/buyer/onboarding/liquidity" },
   { key: "hold_harmless", label: "Hold Harmless", path: "/buyer/onboarding/hold-harmless" },
 ];

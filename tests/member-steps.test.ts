@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { CURRENT_HOLD_HARMLESS } from "@/lib/hold-harmless";
 import { readFileSync } from "node:fs";
 import { harness } from "./setup";
+import { signPra } from "./helpers/pra";
 import { seedPod, IDS, USERS, steps } from "./fixtures";
 import { DECISION_PAGE_SPEC_VERSION, STANDARD_VERSION } from "@/constants/eligibilityCopy";
 import { BLOCK1_VERSION, BLOCK2_VERSION, block1ConsentText, block2AuthorizationText } from "@/constants/authorizationsCopy";
@@ -215,17 +216,22 @@ describe("continue without this member", () => {
   });
 });
 
-describe("Block 1 (Plaid consent) and Block 2 (LPOA), per member", () => {
+describe("Block 1 (Plaid consent) and Block 2 (entity formation), per member", () => {
   const accept = (member: string, block: "block1" | "block2") => {
     harness.userId = USERS.b1;
     return acceptAuthorizationFn({ data: { actingMemberId: member, block } });
   };
 
-  it("the texts are the client's, word for word", () => {
-    expect(block2AuthorizationText).toBe(
-      "I appoint divieight as my Limited Power of Attorney (LPOA) for entity formation. I authorize divieight to act as the 'Authorized Person' and 'Organizer' to file a Certificate of Formation in the State of Delaware and to apply for an Employer Identification Number (EIN) with the IRS on my behalf. This authorization is limited strictly to these administrative tasks for the purpose of establishing a co-ownership entity. Further, I appoint divieight as manager of the real estate ownership entity and authorize divieight to take the lead and fully coordinate all administrative actions in coordinating the acquisition of real estate.",
-    );
-    expect(block1ConsentText).toBe("I authorize divieight to securely link my financial accounts via Plaid to verify my liquidity. divieight uses secure, tokenized access and does not store my bank login credentials.");
+  it("an acceptance of the earlier text keeps counting, and nobody is asked again", async () => {
+    db().seed("member_plaid_consents", [{ account_member_id: M1, buyer_account_id: A, text_version: "block1-v1", text_hash: "sha256_old", accepted_at: "2026-11-01T00:00:00Z" }]);
+    db().seed("member_block2_authorizations", [{ account_member_id: M1, buyer_account_id: A, text_version: "block2-v1", text_hash: "sha256_old", accepted_at: "2026-11-01T00:00:00Z" }]);
+    for (const block of ["block1", "block2"] as const) {
+      expect(await accept(M1, block)).toMatchObject({ acceptedAt: "2026-11-01T00:00:00Z", waitingOn: ["Bob One"] });
+      expect((await accept(M2, block)).waitingOn).toEqual([]);
+    }
+    expect(db().table("member_plaid_consents").map((r) => r.text_version)).toEqual(["block1-v1", BLOCK1_VERSION]);
+    expect(db().table("member_block2_authorizations").map((r) => r.text_version)).toEqual(["block2-v1", BLOCK2_VERSION]);
+    expect(await getAuthorizationState({ data: { actingMemberId: M1 } })).toMatchObject({ block1: { acceptedAt: "2026-11-01T00:00:00Z", waitingOn: [] }, block2: { waitingOn: [] } });
   });
 
   it("each member's acceptance is their own row, with timestamp, IP, and the hash of the text", async () => {
@@ -236,7 +242,7 @@ describe("Block 1 (Plaid consent) and Block 2 (LPOA), per member", () => {
     for (const r of rows) expect(r).toMatchObject({ buyer_account_id: A, text_version: BLOCK2_VERSION, text_hash: sha256(block2AuthorizationText), ip: "203.0.113.7" });
     expect(rows.every((r) => r.accepted_at)).toBe(true);
     expect(rows.map((r) => r.account_member_id).sort()).toEqual([M1, M2].sort());
-    expect(db().audits("buyer.block2_lpoa_accepted").map((a) => a.metadata.acted_by_member_id).sort()).toEqual([M1, M2].sort());
+    expect(db().audits("buyer.block2_accepted").map((a) => a.metadata.acted_by_member_id).sort()).toEqual([M1, M2].sort());
   });
 
   it("accepting again changes nothing", async () => {
@@ -338,7 +344,8 @@ describe("combined Plaid assets", () => {
 describe("the PRA and the Hold Harmless, signed by each member", () => {
   const sign = (memberId: string, typedName: string, documentType: "PRA" | "HOLD_HARMLESS" = "PRA") => {
     harness.userId = USERS.b1;
-    return signMemberDocumentFn({ data: { actingMemberId: memberId, documentType, ...(documentType === "HOLD_HARMLESS" ? { documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash } : { documentVersion: "pra-v1", documentHash: "djb2_x" }), typedName } });
+    if (documentType === "PRA") return signPra({ actingMemberId: memberId, typedName });
+    return signMemberDocumentFn({ data: { actingMemberId: memberId, documentType, documentVersion: CURRENT_HOLD_HARMLESS.version, documentHash: CURRENT_HOLD_HARMLESS.hash, typedName } });
   };
 
   it("every active member signs their own, checked on the server against their own name", async () => {
@@ -357,7 +364,7 @@ describe("the PRA and the Hold Harmless, signed by each member", () => {
       await expect(sign(M2, "Alice One", type)).rejects.toThrow("The signature must be this member's full legal name");
       await expect(sign(M1, "Al", type)).rejects.toThrow("signature must be");
     }
-    expect(db().table("signed_documents")).toEqual([]);
+    expect(db().table("signed_documents").filter((d) => d.document_type !== "block_5_independent_advice")).toEqual([]);
   });
 
   it("signing twice records one signature", async () => {

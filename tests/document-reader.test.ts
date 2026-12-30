@@ -15,7 +15,7 @@ import {
   downloadFileName,
 } from "@/lib/document-reader";
 import { TERMS_EFFECTIVE, TERMS_TEXT, TERMS_VERSION } from "@/lib/terms";
-import { buildListingAgreementV2, buildPRA, hashDocument, LISTING_VERSION_V2, PRA_VERSION } from "@/lib/legal-documents";
+import { buildListingAgreementV2, buildPraV2, hashDocument, LISTING_VERSION_V2, PRA_VERSION_V2 } from "@/lib/legal-documents";
 import { renderTextPdf } from "@/lib/simple-pdf";
 
 const src = (f: string) => readFileSync(f, "utf8");
@@ -30,7 +30,7 @@ describe("the table of contents", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
   it("the PRA and the Listing Agreement have their sections too", () => {
-    const pra = tableOfContents(parseBlocks(buildPRA("Alice One", { intent: "personal_use", primary_target_market: "Lusk, WY" })));
+    const pra = tableOfContents(parseBlocks(buildPraV2("Alice One", { intent: "personal_use", primary_target_market: "Lusk, WY" })));
     expect(pra.filter((t) => /^section-\d+$/.test(t.id))).toHaveLength(12);
     const listing = tableOfContents(parseBlocks(buildListingAgreementV2({ full_name: "Sam Seller", exit_type: "full_exit", retained_shares: 0 }, null)));
     expect(listing.filter((t) => /^section-\d+$/.test(t.id))).toHaveLength(12);
@@ -64,7 +64,7 @@ describe("live cross-references between documents", () => {
     expect(link("this is the same as Section 11 of the Priority Reservation Agreement.")[0]).toMatchObject({ href: "/buyer/onboarding/pra-review#section-11" });
   });
   it("the PRA text really carries the pointer to T&C section 11, and the Terms really carry section 11", () => {
-    const pra = buildPRA("Alice One", null);
+    const pra = buildPraV2("Alice One", null);
     expect(link(pra.split("\n").find((l) => /Terms and Conditions/.test(l))!)[0]).toMatchObject({ href: "/terms#section-11" });
     expect(TERMS_TEXT).toMatch(/\n11\. ELECTRONIC SIGNATURES AND RECORDS/);
   });
@@ -118,10 +118,10 @@ describe("reaching the bottom", () => {
 describe("the documents themselves", () => {
   it("the same inputs always give the same text and the same hash (the Effective Date is the template's, not today's)", () => {
     const buyer = { intent: "personal_use", primary_target_market: "Lusk, WY" };
-    expect(buildPRA("Alice One", buyer)).toBe(buildPRA("Alice One", buyer));
-    expect(hashDocument(buildPRA("Alice One", buyer))).toBe(hashDocument(buildPRA("Alice One", buyer)));
-    expect(hashDocument(buildPRA("Bob One", buyer))).not.toBe(hashDocument(buildPRA("Alice One", buyer)));
-    expect(buildPRA("Alice One", buyer)).toContain(`Document Version: ${PRA_VERSION}`);
+    expect(buildPraV2("Alice One", buyer)).toBe(buildPraV2("Alice One", buyer));
+    expect(hashDocument(buildPraV2("Alice One", buyer))).toBe(hashDocument(buildPraV2("Alice One", buyer)));
+    expect(hashDocument(buildPraV2("Bob One", buyer))).not.toBe(hashDocument(buildPraV2("Alice One", buyer)));
+    expect(buildPraV2("Alice One", buyer)).toContain(`Document Version: ${PRA_VERSION_V2}`);
     expect(buildListingAgreementV2(null, null)).toContain(`Document Version: ${LISTING_VERSION_V2}`);
   });
   it("the Terms carry a version and an effective date", () => {
@@ -177,7 +177,7 @@ describe("where the screens and links are", () => {
     expect(src("src/components/PreSigningReview.tsx")).toContain("Nothing is signed on this screen");
   });
   it("each signing screen shows the exact text in the reader with the full stored hash, and links back to the review", () => {
-    expect(src("src/routes/buyer.onboarding.payment.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{documentHash\}/);
+    expect(src("src/routes/buyer.onboarding.payment.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{pra\.hash\}/);
     expect(src("src/routes/onboarding.agreement.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{state\.hash\}/);
     expect(src("src/routes/buyer.operating-agreement.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{a\.documentHash\}/);
     expect(src("src/routes/agent.documents.$id.tsx")).toMatch(/<DocumentReader[\s\S]*hash=\{doc\.hash\}/);

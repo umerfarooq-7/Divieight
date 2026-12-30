@@ -47,7 +47,8 @@ describe("two members go one at a time", () => {
     expect(nextJourneyPath(member("member", ["identity", "liveness", "standard"]))).toBe("/buyer/onboarding/payment");
     expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra"]))).toBe("/buyer/onboarding/vetting");
     expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "declaration"]))).toBe("/buyer/onboarding/w9");
-    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "declaration", "w9"]))).toBe("/buyer/onboarding/liquidity");
+    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "declaration", "w9"]))).toBe("/buyer/onboarding/entity-formation");
+    expect(nextJourneyPath(member("member", ["identity", "liveness", "standard", "pra", "declaration", "w9", "block2"]))).toBe("/buyer/onboarding/liquidity");
     expect(nextJourneyPath(member("member", ALL))).toBeNull();
   });
 });
@@ -107,7 +108,8 @@ describe("what the dashboard says is still to do", () => {
     expect(nextOnboardingStep(done("identity", "liveness"))).toMatchObject({ key: "standard", path: "/buyer/onboarding/eligibility" });
     expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice"))).toMatchObject({ key: "pra", path: "/buyer/onboarding/payment" });
     expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra"))).toMatchObject({ key: "declaration", path: "/buyer/onboarding/vetting" });
-    expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9"))).toMatchObject({ key: "block1", path: "/buyer/onboarding/liquidity" });
+    expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9"))).toMatchObject({ key: "block2", path: "/buyer/onboarding/entity-formation" });
+    expect(nextOnboardingStep(done("identity", "liveness", "standard", "independent_advice", "pra", "declaration", "w9", "block2"))).toMatchObject({ key: "block1", path: "/buyer/onboarding/liquidity" });
     expect(nextOnboardingStep(done(...ALL_KEYS.filter((k) => k !== "bank_check" && k !== "hold_harmless")))).toMatchObject({ key: "bank_check", path: "/buyer/onboarding/liquidity" });
     expect(nextOnboardingStep(done(...ALL_KEYS.filter((k) => k !== "hold_harmless")))).toMatchObject({ key: "hold_harmless", path: "/buyer/onboarding/hold-harmless" });
   });
@@ -118,8 +120,8 @@ describe("what the dashboard says is still to do", () => {
 });
 
 describe("the onboarding screens", () => {
-  it("W-9 is a numbered step between Vetting and Liquidity, and vetting leads to it", () => {
-    expect(readFileSync("src/components/BuyerOnboardingStepper.tsx", "utf8")).toContain('["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Liquidity", "Hold Harmless"]');
+  it("W-9 is a numbered step between Vetting and Entity Formation, and vetting leads to it", () => {
+    expect(readFileSync("src/components/BuyerOnboardingStepper.tsx", "utf8")).toContain('["Identity", "Lifestyle", "Payment", "Vetting", "W-9", "Entity", "Liquidity", "Hold Harmless"]');
     expect(readFileSync("src/routes/buyer.onboarding.vetting.tsx", "utf8")).toContain('navigate({ to: "/buyer/onboarding/w9" })');
     const w9 = readFileSync("src/routes/buyer.onboarding.w9.tsx", "utf8");
     expect(w9).toContain("<BuyerOnboardingStepper current={5} />");
