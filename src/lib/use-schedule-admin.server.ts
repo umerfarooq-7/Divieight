@@ -25,6 +25,7 @@ import {
   type UseScheduleDb,
   type YearRow,
 } from "@/lib/use-schedule.server";
+import { managerMessages, sendManagerSchedule } from "@/lib/use-schedule-manager.server";
 import { tellLongerWindow, tellPublished } from "@/lib/use-schedule-run.server";
 
 type Db = UseScheduleDb;
@@ -123,6 +124,7 @@ const ACTIONS: Record<string, string> = {
   draft_saved: "Draft saved",
   published: "Schedule published",
   weeks_changed: "Published weeks changed",
+  credits_added: "Credits added for a set-aside week",
   closing_date_changed: "Closing date changed",
   closing_date_failed: "The closing date could not be applied",
   run_failed: "The scheduled run failed",
@@ -163,6 +165,7 @@ export async function adminPage(db: Db, propertyId: string, now = new Date()) {
   return {
     ...base,
     label: homeLabel(home),
+    manager: await managerMessages(db, propertyId, await loadYears(db, propertyId)),
     plannedDateFromTitle: Boolean(home.anticipated_closing_date),
     automatic,
     names: await ownerNames(
@@ -329,7 +332,7 @@ export async function publishYear(
     }),
   );
   if (result === "stale") throw new Error(STALE);
-  if (result === "already") return { result, told: 0 };
+  if (result === "already") return { result, told: 0, manager: "already" as const };
   const year = (await loadYear(db, input.yearId))!;
   let told = 0;
   try {
@@ -338,7 +341,13 @@ export async function publishYear(
     // It is published. The scheduled run sends what is still missing.
     console.error("[use-schedule] telling the Owners failed:", (e as Error).message);
   }
-  return { result, told };
+  let manager: "sent" | "failed" | "none" | "already" = "failed";
+  try {
+    manager = await sendManagerSchedule(db, year.id, now);
+  } catch (e) {
+    console.error("[use-schedule] writing to the property manager failed:", (e as Error).message);
+  }
+  return { result, told, manager };
 }
 
 /** Year 1: when the admin wants. A later year opens by itself; by hand only when that is overdue, and then at once. An open window only gets longer. */

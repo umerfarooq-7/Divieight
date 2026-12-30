@@ -14,6 +14,7 @@ import {
   getUseYearReview,
   publishUseYear,
   saveUseScheduleSettings,
+  sendScheduleToManager,
   setUseWindow,
 } from "@/lib/use-schedule.functions";
 import { ordinal } from "@/lib/use-schedule/ranking";
@@ -75,6 +76,7 @@ function AdminUseSchedule() {
             data={data}
             propertyId={id}
           />
+          <ManagerMail data={data} propertyId={id} />
           <Order data={data} />
           <History data={data} />
           <EarlierCalendar propertyId={id} />
@@ -182,7 +184,7 @@ function Years({ data, propertyId }: { data: Page; propertyId: string }) {
                 });
                 return r.result === "already"
                   ? "This schedule was already published."
-                  : `Published. ${r.told} Owners were told.`;
+                  : `Published. ${r.told} Owners were told.${r.manager === "none" ? " Property manager not notified: no email is entered." : r.manager === "failed" ? " The email to the property manager failed. It is tried again." : ""}`;
               })
             }
           />
@@ -277,6 +279,13 @@ function SettingsForm({ data, propertyId }: { data: Page; propertyId: string }) 
           />
         </label>
       </div>
+      {data.settings &&
+      data.settings.administrator_compensation_cents === null &&
+      data.years.some((y) => y.status === "published") ? (
+        <p className="mt-3 text-sm font-medium text-destructive">
+          Enter the Administrator Compensation to apply the credit for set-aside weeks.
+        </p>
+      ) : null}
       {locked ? (
         <p className="mt-3 text-sm text-muted-foreground">
           The off-season dates are fixed since the first selection window opened. They stay the same
@@ -464,6 +473,70 @@ function WindowForm({ data, propertyId }: { data: Page; propertyId: string }) {
           ))}
         </ul>
       ) : null}
+    </section>
+  );
+}
+
+const MAIL: Record<string, string> = { sent: "sent", failed: "not sent", pending: "being sent" };
+
+function ManagerMail({ data, propertyId }: { data: Page; propertyId: string }) {
+  const send = useServerFn(sendScheduleToManager);
+  const { busy, change } = useChange(propertyId);
+  const zone = data.settings?.time_zone;
+  const published = data.years.filter((y) => y.status === "published");
+  if (!zone || !published.length) return null;
+  const email = data.settings?.property_manager_email;
+  return (
+    <section className={CARD}>
+      <h2 className="text-sm font-semibold text-foreground">
+        Messages to the Local Property Manager
+      </h2>
+      {data.manager.notNotified.length ? (
+        <p className="mt-2 text-sm font-medium text-destructive">
+          Property manager not notified of use year {data.manager.notNotified.join(" and ")}.
+        </p>
+      ) : null}
+      {email ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {published.slice(-2).map((y) => (
+            <Button
+              key={y.id}
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void change(async () => {
+                  const r = await send({ data: { yearId: y.id } });
+                  if (r.result !== "sent")
+                    throw new Error(
+                      "The email could not be sent. Check the address and try again.",
+                    );
+                  return `The schedule was sent to ${email}.`;
+                })
+              }
+            >
+              Send the schedule of use year {y.year_number}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Enter the email of the Local Property Manager in the settings, then send the schedule
+          here.
+        </p>
+      )}
+      <ul className="mt-3 max-h-64 divide-y divide-border overflow-y-auto text-sm">
+        {data.manager.list.map((m) => (
+          <li
+            key={m.id}
+            className={cn("py-2", m.status === "failed" ? "text-destructive" : "text-foreground")}
+          >
+            {m.what} to {m.to}: {MAIL[m.status]}
+            <span className="block text-xs text-muted-foreground">{momentText(m.at, zone)}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

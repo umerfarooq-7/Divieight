@@ -40,7 +40,8 @@ export function UseScheduleSelection({
     queryFn: () => load({ data: { propertyId } }),
   });
 
-  if (embedded && !data?.selection && !data?.opensAt) return null;
+  if (embedded && (!data?.selection || data.selection.status === "published") && !data?.opensAt)
+    return null;
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (isError || !data)
     return (
@@ -111,7 +112,7 @@ export function UseScheduleView({
       >
         Use Schedule
       </Title>
-      {s ? (
+      {s?.status === "published" ? null : s ? (
         <Selection key={s.yearId} s={s} onSave={onSave} onClosed={onClosed} />
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">
@@ -182,9 +183,7 @@ function Selection({
         </>
       ) : (
         <p className="mt-4 rounded-lg border border-border bg-secondary p-4 text-sm font-medium text-foreground">
-          {s.status === "published"
-            ? "The schedule for this year is published."
-            : "The window is closed. The schedule is being prepared."}
+          The window is closed. The schedule is being prepared.
         </p>
       )}
       {problem ? (

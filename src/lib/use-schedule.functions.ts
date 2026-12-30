@@ -171,6 +171,26 @@ export const getUseScheduleOverview = createServerFn({ method: "GET" })
     return (await adminServer()).overview(await adminDb());
   });
 
+/** Sends the published schedule to the Local Property Manager again, or for the first time when one was entered later. */
+export const sendScheduleToManager = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { yearId: string }) => ({ yearId: required(input?.yearId, "year") }))
+  .handler(async ({ data, context }) => {
+    await requireAdmin(context);
+    const { sendManagerSchedule } = await import("@/lib/use-schedule-manager.server");
+    return { result: await sendManagerSchedule(await adminDb(), data.yearId, new Date(), true) };
+  });
+
+export const getOwnerSchedule = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { propertyId: string }) => ({
+    propertyId: required(input?.propertyId, "property"),
+  }))
+  .handler(async ({ data, context }) => {
+    const { ownerSchedule } = await import("@/lib/use-schedule-owner.server");
+    return ownerSchedule(await adminDb(), context.userId, data.propertyId);
+  });
+
 export const getMyHolidayLists = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { propertyId: string }) => ({

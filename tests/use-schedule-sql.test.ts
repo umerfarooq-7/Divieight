@@ -9,6 +9,7 @@ import {
   OTHER_HOME,
   SECOND_LOGIN,
   SELLER,
+  USE_SCHEDULE_CREDITS_SQL,
   USE_SCHEDULE_SQL,
   as,
   setClock,
@@ -122,6 +123,7 @@ describe.skipIf(!PGLITE_AVAILABLE)("use-schedule.sql", () => {
   beforeAll(async () => {
     pg = await useScheduleDb();
     await pg.exec(USE_SCHEDULE_SQL); // twice, without error
+    await pg.exec(USE_SCHEDULE_CREDITS_SQL);
     await setClock(pg, "2027-03-01T12:00:00Z");
   }, 60_000);
 

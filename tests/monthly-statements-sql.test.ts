@@ -404,4 +404,32 @@ describe.skipIf(!pg)("monthly-statements.sql", () => {
       expect(code.replace(/CHECK \(email_enabled[^;]*;/, "")).not.toMatch(/overdue|retention|eligib|capital_call|expense_allocations|votes/i);
     });
   });
+
+  describe("credits for set-aside weeks (use-schedule-credits.sql)", () => {
+    it("are on the statement of their month, for the seller too, and leave the books and every other statement as they are", async () => {
+      const p = await april();
+      const others = await april();
+      await gen(p);
+      await gen(others);
+      const before = await stmts(others);
+      // Only the columns the credits need: use-schedule.sql has its own tests.
+      await pg!.exec(`
+        CREATE FUNCTION public.is_own_holder_key(_user uuid, _key text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+        CREATE TABLE use_schedule_years (id uuid PRIMARY KEY, property_id uuid); CREATE TABLE use_schedule_settings (property_id uuid);`);
+      await ok("INSERT INTO use_schedule_years VALUES ($1, $2)", [U(900), p]);
+      const credits = readFileSync("use-schedule-credits.sql", "utf8");
+      await pg!.exec(credits);
+      await pg!.exec(credits); // safe to run again
+      for (const [place, owner] of [[1, A1], [2, A1], [8, SK]])
+        await ok("INSERT INTO use_schedule_credits (property_id, year_id, week_start, place_number, owner_key, amount_cents, yearly_compensation_cents, weeks_in_year, credited_on) VALUES ($1, $2, '2025-04-11', $3, $4, 5000, 260000, 52, '2025-04-18')", [p, U(900), place, owner]);
+      await gen(p);
+      await gen(others);
+      const of = async (key: string) => (await stmts(p)).find((s) => s.member_key === key)!.data_snapshot;
+      expect((await of(A1)).set_aside_credits).toEqual({ total_cents: 10000, items: [{ week_start: "2025-04-11", amount_cents: 5000 }, { week_start: "2025-04-11", amount_cents: 5000 }] });
+      expect((await of(SELLER)).set_aside_credits.total_cents).toBe(5000);
+      expect(await of(A2)).not.toHaveProperty("set_aside_credits");
+      expect((await stmts(others)).map((s) => [s.id, s.snapshot_hash])).toEqual(before.map((s) => [s.id, s.snapshot_hash]));
+      expect((await ok("SELECT reconciles FROM statement_reconciliation($1, $2)", [p, PERIOD])).every((r) => r.reconciles)).toBe(true);
+    });
+  });
 });

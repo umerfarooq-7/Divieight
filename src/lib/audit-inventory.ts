@@ -132,6 +132,7 @@ export const AUDIT_INVENTORY: InventoryEvent[] = [
   E("Use Schedule", "Selection order set, window set and opened", "new", { actions: ["use_schedule.places_set", "use_schedule.window_set", "use_schedule.window_opened"], files: ["use-schedule.sql"] }),
   E("Use Schedule", "Holiday list saved", "new", { actions: ["use_schedule.list_saved"], files: ["use-schedule.sql"], note: "Who and when, never the list: nobody reads it before the window closes." }),
   E("Use Schedule", "Dates moved with the closing, draft saved, schedule published", "new", { actions: ["use_schedule.dates_moved", "use_schedule.draft_saved", "use_schedule.published"], files: ["use-schedule.sql"] }),
+  E("Use Schedule", "Credits for a set-aside week", "new", { actions: ["use_schedule.credits_added"], files: ["use-schedule-credits.sql"] }),
   E("Use Schedule", "Published weeks exchanged, transferred or corrected", "new", { actions: ["use_schedule.weeks_changed"], files: ["use-schedule.sql"], note: "The change log use_schedule_changes keeps before and after." }),
   // ---- Know Your Owner retention ------------------------------------------------------------------
   E("KYO retention", "Account archived", "new", { actions: ["retention.account_archived"], files: ["src/lib/kyo-retention.server.ts"] }),

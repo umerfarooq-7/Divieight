@@ -102,6 +102,25 @@ export function StatementView({ snapshot: s, holder, version, status, issuedAt }
         ) : null}
       </section>
 
+      {s.set_aside_credits ? (
+        <section className="rounded-xl border border-border bg-card p-5">
+          <h3 className="text-lg font-semibold">Credits for set-aside weeks</h3>
+          <p className="text-muted-foreground">Your part of the Administrator Compensation for weeks the home was set aside. It is not part of your capital account.</p>
+          <ul className="mt-2 space-y-1">
+            {s.set_aside_credits.items.map((i, n) => (
+              <li key={n} className={ROW}>
+                <span>Week of {i.week_start}</span>
+                <span>{statementMoney(i.amount_cents)}</span>
+              </li>
+            ))}
+            <li className={`${ROW} border-t border-border pt-1 font-semibold`}>
+              <span>Total credits</span>
+              <span>{statementMoney(s.set_aside_credits.total_cents)}</span>
+            </li>
+          </ul>
+        </section>
+      ) : null}
+
       <section className="rounded-xl border border-border bg-card p-5">
         <h3 className="text-lg font-semibold">The LLC&apos;s income and expense, {periodLabel(s.period)}</h3>
         <p className="text-muted-foreground">Property-level activity of the LLC itself, before it is passed on to the owners.</p>

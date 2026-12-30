@@ -141,6 +141,13 @@ export function renderStatementPdf(input: StatementPdfInput): Uint8Array<ArrayBu
     for (const l of s.capital.lines!) doc.item(l.date, `${CAPITAL_TYPE_LABELS[l.type] ?? l.type}${l.memo ? `: ${l.memo}` : ""}`, statementMoney(l.amount_cents));
   }
 
+  if (s.set_aside_credits) {
+    doc.heading("Credits for set-aside weeks");
+    doc.text("Your part of the Administrator Compensation for weeks the home was set aside. It is not part of your capital account.");
+    for (const c of s.set_aside_credits.items) doc.item(c.week_start, "Set-aside week", statementMoney(c.amount_cents));
+    doc.row("Total credits", statementMoney(s.set_aside_credits.total_cents), { bold: true });
+  }
+
   doc.heading(`The LLC's income and expense, ${periodLabel(s.period)}`);
   doc.text("Property-level activity of the LLC itself, before it is passed on to the owners.", { size: BODY });
   accountBlock(doc, "Income", s.llc_month.income, s.llc_month.income_cents, 1, true);

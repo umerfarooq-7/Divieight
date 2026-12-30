@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { PublishedSchedule } from "@/components/PublishedSchedule";
 import { UseScheduleSelection } from "@/components/UseScheduleSelection";
 import { OwnerLoading, OwnerPageShell } from "@/components/owner/useOwnerProperty";
 import { useAuth } from "@/hooks/use-auth";
@@ -80,6 +81,7 @@ function OwnerCalendarPage() {
         ) : (
           <>
             <UseScheduleSelection propertyId={propertyId} userId={user.id} />
+            <PublishedSchedule propertyId={propertyId} userId={user.id} />
             {year ? (
               <section className="mt-10 border-t border-border pt-6">
                 <h2 className="font-display text-lg font-semibold text-foreground">

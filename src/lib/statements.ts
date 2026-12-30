@@ -100,6 +100,8 @@ export interface StatementSnapshot {
   property: { property_id: string; address: string | null; city: string | null; state: string | null; zip: string | null; llc_name: string | null; shares: number; total_shares: number; interest_percent: string };
   member_key: string;
   capital: StatementCapital;
+  /** Operating Agreement 5.a.4: this month's credits against the Administrator Compensation. Not part of the capital account. Only when there are any. */
+  set_aside_credits?: { total_cents: number; items: Array<{ week_start: string; amount_cents: number }> };
   llc_month: StatementLlcActivity;
   ytd: { year: number; capital: Omit<StatementCapital, "opening_cents" | "lines"> & { beginning_cents: number }; llc: StatementLlcActivity };
   generated_at: string;

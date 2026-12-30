@@ -288,6 +288,9 @@ interface ShareRow {
   since: string | null;
 }
 
+export const holdsShare = async (db: Db, propertyId: string, keys: string[]) =>
+  (await shareHolders(db, propertyId)).some((s) => keys.includes(s.ownerKey));
+
 async function shareHolders(db: Db, propertyId: string): Promise<ShareRow[]> {
   type Cap = {
     share_number: number;
@@ -574,7 +577,7 @@ export function automaticWindow(
 // ---------------------------------------------------------------------------
 
 /** The owner keys a person acts for: their Buyer Account (either login of it), and themselves as a seller. */
-async function ownerKeys(db: Db, userId: string): Promise<string[]> {
+export async function ownerKeys(db: Db, userId: string): Promise<string[]> {
   const { buyerAccountByLogin } = await import("@/lib/property-members.server");
   const account = await buyerAccountByLogin<{ id: string }>(db, userId, "id");
   return [...(account ? [account.id] : []), `seller:${userId}`];
@@ -631,7 +634,7 @@ export async function myUseSchedule(
   now = new Date(),
 ): Promise<MyUseSchedule> {
   const keys = await ownerKeys(db, userId);
-  if (!(await shareHolders(db, propertyId)).some((s) => keys.includes(s.ownerKey)))
+  if (!(await holdsShare(db, propertyId, keys)))
     return { allowed: false, opensAt: null, timeZone: null, selection: null };
   const selection = await mySelection(db, userId, propertyId, now);
   if (selection) return { allowed: true, opensAt: null, timeZone: selection.timeZone, selection };

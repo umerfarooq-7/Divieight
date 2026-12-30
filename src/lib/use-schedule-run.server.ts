@@ -7,6 +7,8 @@ import {
   deliver,
   type AuthorizationRecipient,
 } from "@/lib/authorization.notify.server";
+import { managerRun } from "@/lib/use-schedule-manager.server";
+import { sendOnce } from "@/lib/use-schedule-notices.server";
 import { buildUseYear } from "@/lib/use-schedule/dates";
 import { localDate, localMoment, momentText } from "@/lib/use-schedule/time-zones";
 import {
@@ -35,9 +37,6 @@ const HOUR_MS = 3_600_000;
 export const REMINDER_DAYS = 3;
 /** A window that opens later than this after its time gets its 21 days from when it really opened. */
 const LATE_MS = HOUR_MS;
-/** Another run is sending it: after this long it is taken to have stopped halfway. */
-const CLAIM_MS = 10 * 60_000;
-const ATTEMPTS = 3;
 
 interface Home {
   id: string;
@@ -57,73 +56,6 @@ export interface SweepResult {
 // ---------------------------------------------------------------------------
 // Notices
 // ---------------------------------------------------------------------------
-
-/** Sends one notice once. The row is claimed first, so two runs at the same moment send one; a notice that failed is tried again, three times in all. */
-async function sendOnce(
-  db: Db,
-  notice: {
-    propertyId: string;
-    yearId: string | null;
-    kind: string;
-    recipient: string;
-    key: string;
-  },
-  now: Date,
-  send: () => Promise<boolean>,
-): Promise<number> {
-  const at = now.toISOString();
-  const { error } = await db.from("use_schedule_notices").insert({
-    property_id: notice.propertyId,
-    year_id: notice.yearId,
-    kind: notice.kind,
-    recipient: notice.recipient,
-    dedupe_key: notice.key,
-    attempts: 1,
-    created_at: at,
-  });
-  if (error) {
-    const existing = await read<{
-      id: string;
-      status: string;
-      attempts: number;
-      created_at: string;
-    } | null>(
-      db
-        .from("use_schedule_notices")
-        .select("id, status, attempts, created_at")
-        .eq("dedupe_key", notice.key)
-        .maybeSingle(),
-    );
-    if (!existing) throw new Error((error as { message: string }).message);
-    const stopped =
-      existing.status === "pending" && now.getTime() - Date.parse(existing.created_at) > CLAIM_MS;
-    if (existing.attempts >= ATTEMPTS || !(existing.status === "failed" || stopped)) return 0;
-    const claimed = await read<unknown[] | null>(
-      db
-        .from("use_schedule_notices")
-        .update({ status: "pending", attempts: existing.attempts + 1, created_at: at })
-        .eq("id", existing.id)
-        .eq("attempts", existing.attempts)
-        .select("id"),
-    );
-    if (!claimed?.length) return 0;
-  }
-  let sent = false;
-  let detail: string | null = null;
-  try {
-    sent = await send();
-    if (!sent) detail = "Neither the portal nor the email accepted it.";
-  } catch (e) {
-    detail = (e as Error).message.slice(0, 300);
-  }
-  await read(
-    db
-      .from("use_schedule_notices")
-      .update({ status: sent ? "sent" : "failed", detail, sent_at: sent ? at : null })
-      .eq("dedupe_key", notice.key),
-  );
-  return sent ? 1 : 0;
-}
 
 const accepted = (r: { portal: boolean; emailed: boolean; duplicate?: boolean }) =>
   r.portal || r.emailed || Boolean(r.duplicate);
@@ -475,6 +407,47 @@ async function runHome(db: Db, propertyId: string, now: Date, out: SweepResult):
     // Publishing tells the Owners at once; this finishes the job when that stopped halfway.
     if (year.status === "published" && now.getTime() - Date.parse(year.published_at!) < 7 * DAY_MS)
       out.notices += await tellPublished(db, propertyId, year, now);
+  }
+  const latest = await loadYears(db, propertyId);
+  await addCredits(db, home, latest, now);
+  out.notices += await managerRun(db, propertyId, latest, now);
+}
+
+/**
+ * Operating Agreement 5.a.4: when a set-aside week has ended, every share gets its credit, once. Without an amount there is none: it is never guessed. An amount
+ * that is entered later counts for the use year that is running, not for one that is over.
+ */
+async function addCredits(db: Db, home: Home, years: YearRow[], now: Date): Promise<void> {
+  if (!home.settings.administrator_compensation_cents) return;
+  for (const y of years) {
+    if (y.status !== "published" || now.getTime() > Date.parse(y.end_date) + 7 * DAY_MS) continue;
+    const { data: done, error } = await db
+      .from("use_schedule_credits")
+      .select("week_start")
+      .eq("year_id", y.id);
+    if (error) {
+      console.error(
+        "[use-schedule] no credits were added. Has use-schedule-credits.sql been run?",
+        error.message,
+      );
+      return;
+    }
+    const weeks =
+      (await read<Array<{ start_date: string; end_date: string }> | null>(
+        db
+          .from("use_schedule_weeks")
+          .select("start_date, end_date")
+          .eq("year_id", y.id)
+          .eq("kind", "set_aside"),
+      )) ?? [];
+    for (const w of weeks) {
+      const ended = now.getTime() >= localMoment(w.end_date, "10:00", home.zone).getTime();
+      if (
+        ended &&
+        !(done as Array<{ week_start: string }>).some((d) => d.week_start === w.start_date)
+      )
+        await read(db.rpc("add_set_aside_credits", { _year: y.id, _week_start: w.start_date }));
+    }
   }
 }
 

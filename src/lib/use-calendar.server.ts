@@ -388,6 +388,10 @@ export async function selectWeek(
 
 /** Dashboard snapshot: this holder's next stays. */
 export async function nextStays(db: Db, propertyId: string, holderKey: string, limit = 3) {
+  // From its first published Use Schedule on, a home uses that one.
+  const { nextUseWeeks } = await import("@/lib/use-schedule-next.server");
+  const scheduled = await nextUseWeeks(db as never, propertyId, holderKey, limit);
+  if (scheduled) return scheduled;
   const { data, error } = await db
     .from("use_calendar_weeks")
     .select("year, week_number, start_date, end_date")
