@@ -1,3 +1,4 @@
+import { BANK_CHECK_MESSAGES } from "@/lib/bank-check";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Clock3 } from "lucide-react";
@@ -35,6 +36,10 @@ export function SubstitutionInvitations() {
               ? "This share has already been filled."
               : res.reason === "in_another_group"
                 ? "You have a share in another home. Withdraw from that group first, then accept."
+              : res.reason === "bank_check_unavailable"
+                ? BANK_CHECK_MESSAGES.unavailable
+              : res.reason === "bank_check"
+                ? "Your bank check needs your attention first. Open the bank check on your dashboard. Only you can see this."
               : res.reason === "not_liquidity_verified"
                 ? "Your verified liquidity needs to be in place before you can accept."
                 : "We couldn't record your response. Please try again.",

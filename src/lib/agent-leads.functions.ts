@@ -136,7 +136,8 @@ export const listMyTetheredBuyers = createServerFn({ method: "POST" })
         // Rev 49 counsel items D2(a)/D2(b): the agent sees only what they saw before; a held account reads as Pending.
         onboardingStatus: agentVisibleStage(r.onboarding_status ?? "unknown", heldAccounts.has(r.id), Boolean(r.golden_ticket_issued)),
         liquidityVerified: Boolean(r.liquidity_verified),
-        liquidityStatus: r.liquidity_status ?? "pending",
+        // After the Golden Ticket the 30-day checks are between the buyer and divieight: the agent sees nothing of them.
+        liquidityStatus: r.golden_ticket_issued ? "verified" : (r.liquidity_status ?? "pending"),
         pefStatus: pef,
         tetheredAt: r.tethered_at ?? null,
         residency: residencyFor(agent.markets, (r.primary_target_market ?? "").trim()),

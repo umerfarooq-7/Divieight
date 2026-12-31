@@ -41,7 +41,9 @@ export interface ReservationResult {
     | "invalid_replacement_agent"
     // The buyer has a rank or a share in another home: they agree to give it up first, or can't.
     | "needs_confirmation"
-    | "locked_in_group";
+    | "locked_in_group"
+    // The 30-day bank check: a no, or it needs a new connection. Only this buyer is told.
+    | "bank_check";
   reservationId: string | null;
   composition: PodComposition | null;
   systemLocked: boolean;
@@ -78,7 +80,7 @@ export interface MyReservation {
 export const LAST_SHARE_TAKEN = "The last share was just taken.";
 
 export const RESERVATION_BLOCK_COPY: Record<
-  Exclude<ReservationEligibility["reason"], "ok">,
+  Exclude<ReservationEligibility["reason"], "ok"> | "bank_check",
   { title: string; body: string }
 > = {
   no_buyer_account: {
@@ -88,6 +90,10 @@ export const RESERVATION_BLOCK_COPY: Record<
   not_liquidity_verified: {
     title: "Liquidity verification required",
     body: "Your funds haven't cleared the Liquidity Gate yet. Verified liquidity of at least 1.2× your target budget is required before you can hold a share.",
+  },
+  bank_check: {
+    title: "Your bank check needs your attention",
+    body: "",
   },
   no_golden_ticket: {
     title: "Finish your vetting first",

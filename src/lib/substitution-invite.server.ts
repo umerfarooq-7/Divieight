@@ -360,6 +360,9 @@ export async function respondToInvitation(
   // One group at a time. A rank without a share elsewhere simply ends (the database does it).
   const { otherHomes } = await import("@/lib/priority-rank.server");
   if ((await otherHomes(db as never, params.buyerAccountId, invitation.property_id)).some((h) => h.reservationId)) return { ok: false, reason: "in_another_group" as const };
+  const { ensureBankCheck } = await import("@/lib/bank-check.server");
+  const check = await ensureBankCheck(db as never, { accountId: params.buyerAccountId, reason: "join", propertyId: invitation.property_id });
+  if (check !== "yes") return { ok: false, reason: check === "unavailable" ? ("bank_check_unavailable" as const) : ("bank_check" as const) };
 
   const { data: inserted, error: insertError } = await db
     .from("pod_reservations")

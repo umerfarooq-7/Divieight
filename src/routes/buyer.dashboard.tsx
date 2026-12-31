@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { AccountMembersCard } from "@/components/AccountMembersCard";
 import { nextOnboardingStep, memberDisplayName } from "@/lib/account-members";
 import { getMyAccountMembers } from "@/lib/account-members.functions";
-import { issueGoldenTicketFn } from "@/lib/buyer-status.functions";
+import { getMyBankCheck, issueGoldenTicketFn } from "@/lib/buyer-status.functions";
 import { verificationRequestCopy } from "@/constants/eligibilityCheckCopy";
 import { accountVettingDisplay } from "@/lib/eligibility-engine";
 import { LifestylePerksConsent } from "@/components/LifestylePerksConsent";
@@ -151,6 +151,8 @@ function BuyerDashboardPage() {
     retry: false,
     queryFn: () => fetchMyReservations(),
   });
+  const fetchBankCheck = useServerFn(getMyBankCheck);
+  const { data: bankCheck } = useQuery({ queryKey: ["my-bank-check", authUserId], enabled: !!authUserId, retry: false, queryFn: () => fetchBankCheck() });
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const [confirmingWithdrawId, setConfirmingWithdrawId] = useState<string | null>(null);
   // After the Closing Ping Saga issues Digital Keys, the portal speaks as a Co-owner.
@@ -333,6 +335,15 @@ function BuyerDashboardPage() {
             className="justify-self-start rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90 sm:justify-self-end"
           >
             {todo.step.key === "bank_check" && account.liquidity_status === "manual_review_pending" ? "See my documents" : `Complete ${todo.step.label}`}
+          </Link>
+        </div>
+      ) : null}
+
+      {bankCheck?.paused ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-5 text-sm">
+          <p className="min-w-0 flex-1 text-foreground">Your last bank check didn&apos;t pass. You can try again, or upload recent statements. Only you can see this.</p>
+          <Link to="/buyer/onboarding/liquidity" className="font-medium text-primary underline">
+            Open bank check
           </Link>
         </div>
       ) : null}

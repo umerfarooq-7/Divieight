@@ -3,6 +3,7 @@
  * in-memory FakeDb, as whichever user `harness.userId` names.
  */
 import { vi, beforeEach } from "vitest";
+import { setBankCheckProviderForTesting } from "@/lib/bank-check-provider";
 import { FakeDb } from "./fake-db";
 
 export const harness = {
@@ -14,6 +15,8 @@ export const harness = {
 beforeEach(() => {
   harness.db = new FakeDb();
   harness.userId = "";
+  // Every bank says yes unless a test asks otherwise (tests/bank-check.test.ts).
+  setBankCheckProviderForTesting({ name: "test", check: async () => ({ result: "yes", reference: "test" }) });
   delete process.env.RESEND_API_KEY; // never send real email from tests
   for (const k of ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE"]) delete process.env[k];
 });

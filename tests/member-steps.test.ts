@@ -11,7 +11,9 @@ import { accountRollup, loadMemberSteps, missingSteps, ACCOUNT_STATUS_LABELS } f
 import { evaluateGoldenTicket } from "@/lib/golden-ticket";
 import { issueGoldenTicketIfEligible } from "@/lib/golden-ticket.server";
 import { acceptAuthorizationFn, getAuthorizationState, getSignatureState, recordPlaidLinkFn, signMemberDocumentFn } from "@/lib/member-steps.functions";
-import { canSignOnBehalf, combinedAvailable, combinedLiquidityPasses, waitingOnBlock } from "@/lib/member-steps.server";
+import { setBankCheckProviderForTesting } from "@/lib/bank-check-provider";
+import { combinedAvailable } from "@/lib/liquidity";
+import { canSignOnBehalf, waitingOnBlock } from "@/lib/member-steps.server";
 import { getMyAccountMembers, removeAccountMember } from "@/lib/account-members.functions";
 import { sha256 } from "@/lib/entity-genesis-stage2.server";
 import { requestAtlas } from "@/lib/entity-genesis-stage2.server";
@@ -303,16 +305,9 @@ describe("combined Plaid assets", () => {
     expect(combinedAvailable([])).toBe(0);
   });
 
-  it("two links that each fall short pass together: the check is on the combined total", () => {
-    const link = (available: number) => ({ balances: [{ name: "x", mask: "1", available }] });
-    expect(combinedLiquidityPasses([link(70000)], 100000)).toBe(false);
-    expect(combinedLiquidityPasses([link(60000)], 100000)).toBe(false);
-    expect(combinedLiquidityPasses([link(70000), link(60000)], 100000)).toBe(true);
-    expect(combinedLiquidityPasses([link(70000), link(60000)], null)).toBe(false);
-    expect(readFileSync("src/lib/member-steps.server.ts", "utf8")).toContain("combinedLiquidityPasses((links ?? [])");
-  });
-
-  it("a second link by the other member adds to the account's total; no figure is logged anywhere", async () => {
+  it("a second link by the other member adds to the account's total; no figure is saved or logged anywhere", async () => {
+    const asked: number[] = [];
+    setBankCheckProviderForTesting({ name: "test", check: async (q) => (asked.push(q.links.length), { result: "yes", reference: "r" }) });
     for (const id of [M1, M2]) {
       harness.userId = USERS.b1;
       await acceptAuthorizationFn({ data: { actingMemberId: id, block: "block1" } });
@@ -323,11 +318,11 @@ describe("combined Plaid assets", () => {
     await recordPlaidLinkFn({ data: { actingMemberId: M2 } });
     const links = db().table("account_liquidity_links");
     expect(links.map((l) => l.linked_by_member_id)).toEqual([M1, M2]);
-    const total = combinedAvailable(links as never);
-    expect(total).toBe(2 * (35000 + 95000));
+    // The provider is asked about every link of the account, whoever made it.
+    expect(asked).toEqual([1, 2]);
+    expect(links.every((l) => !("balances" in l))).toBe(true);
     expect(account().liquidity_verified).toBe(true);
     const audits = JSON.stringify(db().audits("buyer.liquidity_verified"));
-    expect(audits).not.toContain(String(total));
     expect(audits).not.toMatch(/balance|available|130000/);
     expect(db().audits("buyer.liquidity_verified").at(-1)!.metadata).toMatchObject({ links: 2, result: "verified" });
   });

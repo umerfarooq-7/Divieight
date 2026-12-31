@@ -77,6 +77,12 @@ export async function indicateInterest(db: Db, params: { userId: string; account
     metadata: { buyer_account_id: params.accountId, gave_up: others.map((h) => h.propertyId) },
   });
   await afterGroupsLeft(db, params.userId, data.left);
+  // An older bank check is made again. The interest and its rank stay whatever the answer is: a share is reserved only with a current check.
+  const { data: vetted } = await db.from("buyer_accounts").select("golden_ticket_issued").eq("id", params.accountId).maybeSingle();
+  if (vetted?.golden_ticket_issued) {
+    const { backgroundBankCheck } = await import("@/lib/bank-check.server");
+    await backgroundBankCheck(db, { accountId: params.accountId, propertyId: params.propertyId, reason: "interest", what: "You showed interest in a home. You need a current bank check before you can reserve a share." });
+  }
   return result(data.reason, { ok: true, rankedAt: data.ranked_at });
 }
 

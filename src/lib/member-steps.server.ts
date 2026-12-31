@@ -13,7 +13,9 @@ import { rejectAuthorityAttempt } from "@/lib/member-authority";
 import { CURRENT_HOLD_HARMLESS, HOLD_HARMLESS_CHANGED_MESSAGE } from "@/lib/hold-harmless";
 import { PRA_CHANGED } from "@/lib/pra";
 import { praToSign } from "@/lib/pra.server";
-import { BANK_CHECK_FIRST_MESSAGE, PLAID_SANDBOX, bankCheckComplete, meetsLiquidityThreshold, sandboxBalanceFor, totalAvailableBalance, type PlaidAccountBalance } from "@/lib/liquidity";
+import { BANK_CHECK_MESSAGES } from "@/lib/bank-check";
+import { runBankCheck } from "@/lib/bank-check.server";
+import { BANK_CHECK_FIRST_MESSAGE, PLAID_SANDBOX, bankCheckComplete } from "@/lib/liquidity";
 
 type Db = { from: (t: string) => any };
 
@@ -130,20 +132,10 @@ export async function setPerksChoice(db: Db, params: { userId: string; consent: 
 // The Plaid link: account-level, either member, assets combined
 // ---------------------------------------------------------------------------
 
-/** The account's combined available assets across every linked account, whoever linked it. */
-export function combinedAvailable(links: Array<{ balances: PlaidAccountBalance[] }>): number {
-  return links.reduce((sum, l) => sum + totalAvailableBalance(l.balances), 0);
-}
-
-/** Whether the account's combined assets across every link meet the liquidity threshold for its budget. */
-export function combinedLiquidityPasses(links: Array<{ balances: PlaidAccountBalance[] }>, budget: number | null): boolean {
-  return meetsLiquidityThreshold(links.flatMap((l) => l.balances ?? []), budget);
-}
-
 /**
- * Records one Plaid link for the account (simulated sandbox balances) and re-runs the liquidity
+ * Records one Plaid link for the account (simulated) and runs the bank
  * check on the combined total. Allowed only once every active member has given Block 1 consent.
- * Balances are kept server-side only; nobody but this check ever sees a figure.
+ * No balance is saved: the provider answers yes or no.
  */
 export async function recordPlaidLink(db: Db, params: { userId: string; actingMemberId: string; request: RequestContext }) {
   const { account, member } = await requireActingMember(db, params.userId, params.actingMemberId);
@@ -152,14 +144,17 @@ export async function recordPlaidLink(db: Db, params: { userId: string; actingMe
   // A seller who keeps shares: the check is made against the value of those shares.
   if (account.sellerVetting) await (await import("@/lib/seller-vetting.server")).setBankFigure(db, params.userId);
   const { data: acct } = await db.from("buyer_accounts").select("id, target_budget, golden_ticket_issued").eq("id", account.id).maybeSingle();
-  const budget = (acct as { target_budget: number | null } | null)?.target_budget ?? null;
-  const balances = sandboxBalanceFor(budget);
-  const { error } = await db.from("account_liquidity_links").insert({ buyer_account_id: account.id, linked_by_member_id: member.id, institution: PLAID_SANDBOX.institution, balances, linked_at: new Date().toISOString() });
+  const ticket = Boolean((acct as { golden_ticket_issued?: boolean } | null)?.golden_ticket_issued);
+  const link = { id: crypto.randomUUID(), institution: PLAID_SANDBOX.institution };
+  // After the Golden Ticket this is a new check on a finished vetting, and it changes nothing that others can see.
+  const outcome = await runBankCheck(db, { accountId: account.id, reason: ticket ? "retry" : "vetting", newLink: link });
+  if (outcome === "unavailable" || outcome === "reconnect") throw new Error(BANK_CHECK_MESSAGES[outcome]);
+  const passed = outcome === "yes";
+  const { error } = await db.from("account_liquidity_links").insert({ ...link, buyer_account_id: account.id, linked_by_member_id: member.id, linked_at: new Date().toISOString() });
   if (error) throw new Error(MISSING_SCHEMA);
-  const { data: links } = await db.from("account_liquidity_links").select("balances").eq("buyer_account_id", account.id);
-  const passed = combinedLiquidityPasses((links ?? []) as Array<{ balances: PlaidAccountBalance[] }>, budget);
+  const { data: links } = await db.from("account_liquidity_links").select("id").eq("buyer_account_id", account.id);
   const now = new Date().toISOString();
-  await db
+  if (!ticket || passed) await db
     .from("buyer_accounts")
     .update({
       liquidity_verified: passed,
@@ -169,7 +164,7 @@ export async function recordPlaidLink(db: Db, params: { userId: string; actingMe
       last_activity_at: now,
       stall_warning_sent_at: null,
       // An account that already has its Golden Ticket is never sent back.
-      ...((acct as { golden_ticket_issued?: boolean } | null)?.golden_ticket_issued ? {} : { onboarding_status: passed ? await statusAfterBankCheck(db, account.id) : "liquidity_pending" }),
+      ...(ticket ? {} : { onboarding_status: passed ? await statusAfterBankCheck(db, account.id) : "liquidity_pending" }),
     })
     .eq("id", account.id);
   // Binary outcome only: no balance, total or threshold figure in the audit trail.

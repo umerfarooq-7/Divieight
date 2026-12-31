@@ -24,7 +24,8 @@ import type { SellerBank } from "@/components/HoldHarmlessForMember";
 import { JourneyHandoverCard } from "@/components/JourneyHandoverCard";
 import { block1ConsentText, PLAID_POLICY } from "@/constants/authorizationsCopy";
 import { acceptAuthorizationFn, getAuthorizationState, recordPlaidLinkFn } from "@/lib/member-steps.functions";
-import { recordFailedLinkFn, submitLiquidityDocumentsFn } from "@/lib/buyer-status.functions";
+import { BANK_CHECK_MESSAGES } from "@/lib/bank-check";
+import { getMyBankCheck, recordFailedLinkFn, retryBankCheckFn, submitLiquidityDocumentsFn } from "@/lib/buyer-status.functions";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -74,6 +75,10 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
   const [linkFailed, setLinkFailed] = useState(false);
   const [showFallback, setShowFallback] = useState(false);
 
+  /** Vetting is done, but the check is older than 30 days or didn't pass: this page renews it. */
+  const [renew, setRenew] = useState<{ paused: boolean } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+
   const [docs, setDocs] = useState<DocEntry[]>([]);
   const [uploading, setUploading] = useState(false);
 
@@ -103,6 +108,11 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
         return;
       }
       setBuyer(b as unknown as BuyerRow);
+      if (!own) {
+        const check = await getMyBankCheck().catch(() => null);
+        if (cancelled) return;
+        if (check?.needed) setRenew({ paused: check.paused });
+      }
       try {
         const a = await getAuthorizationState({ data: { actingMemberId } });
         if (cancelled) return;
@@ -195,10 +205,30 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
       liquidity_institution: PLAID_SANDBOX.institution,
     });
     if (!passed) setShowFallback(true);
+    if (renew) setRenew(passed ? null : { paused: true });
     seller?.onDone();
     toast[passed ? "success" : "error"](
       passed ? "Liquidity verified." : "Connected accounts don't meet the liquidity threshold.",
     );
+  }
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      const { outcome } = await retryBankCheckFn();
+      if (outcome === "yes") {
+        setRenew(null);
+        toast.success("Your bank check is current. You can go on with your step.");
+      } else {
+        if (outcome === "no") setRenew({ paused: true });
+        if (outcome !== "unavailable") setShowFallback(true);
+        toast.error(BANK_CHECK_MESSAGES[outcome]);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : BANK_CHECK_MESSAGES.unavailable);
+    } finally {
+      setRetrying(false);
+    }
   }
 
   async function handleFiles(files: FileList | null) {
@@ -255,7 +285,7 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
     );
   }
 
-  const verified = bankCheckComplete(buyer);
+  const verified = bankCheckComplete(buyer) && !renew;
   const manualPending = buyer.liquidity_status === "manual_review_pending";
 
   return (
@@ -287,6 +317,18 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
             Open it
           </Link>
         </p>
+      ) : null}
+
+      {renew ? (
+        <section className="mt-6 rounded-xl border border-accent/40 bg-accent/5 p-6">
+          <h2 className="font-display text-lg font-semibold text-foreground">{renew.paused ? "Your last bank check didn't pass" : "Your bank check is older than 30 days"}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            You need a current check to reserve a share or authorize an offer. Check again, connect your bank again, or upload recent statements. Only you can see this.
+          </p>
+          <Button className="mt-4" onClick={() => void retry()} disabled={retrying}>
+            {retrying ? "Checking…" : "Check again"}
+          </Button>
+        </section>
       ) : null}
 
       {/* Block 1 — Plaid consent, right above the bank connection */}
@@ -415,7 +457,9 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
 
       {/* Gate status */}
       <section className={seller && !manualPending ? "hidden" : "mt-6 rounded-xl border border-border bg-muted/30 p-5"}>
-        {verified ? (
+        {renew && !manualPending ? (
+          <p className="text-sm text-muted-foreground">Your Golden Ticket and your Priority Rank stay as they are.</p>
+        ) : verified ? (
           <>
             <p className="text-sm text-foreground">
               {holdHarmlessSigned ? "Your bank check is complete and your Hold Harmless is signed." : "Your bank check is complete. The last step is your Hold Harmless."}
@@ -430,8 +474,7 @@ export function LiquidityForMember({ actingMemberId, holdHarmlessSigned, onSwitc
               We're reviewing your documents
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Your documents are with our Broker of Record. The Hold Harmless, the last step, opens once
-              they are approved. You can sign back in any time to add more documents.
+              Your documents are with our Broker of Record. {renew ? "We count your bank check from the day they are approved." : "The Hold Harmless, the last step, opens once they are approved."} You can sign back in any time to add more documents.
             </p>
             <Button asChild variant="outline" className="mt-4">
               <Link to={seller ? "/dashboard" : "/buyer/dashboard"}>Go to dashboard</Link>

@@ -219,6 +219,13 @@ export const createReservation = createServerFn({ method: "POST" })
       const others = await otherHomes(adminDb as never, buyer.id, data.propertyId);
       const problem = leaveProblem(others, data.confirmedHomes);
       if (problem) return { ...fail(problem.reason), message: problem.message, otherHomes: others };
+      // A bank check counts for 30 days. An older one is made again now, on the existing connection.
+      const { ensureBankCheck } = await import("@/lib/bank-check.server");
+      const check = await ensureBankCheck(adminDb as never, { accountId: buyer.id, reason: "join", propertyId: data.propertyId });
+      if (check !== "yes") {
+        const { BANK_CHECK_MESSAGES } = await import("@/lib/bank-check");
+        return { ...fail(check === "unavailable" ? "error" : "bank_check"), message: BANK_CHECK_MESSAGES[check] };
+      }
       const leave = reservationsToLeave(others);
       const { data: made, error } = leave.length
         ? await (adminDb as any).rpc("reserve_share_and_leave", { p_property_id: data.propertyId, p_buyer_account_id: buyer.id, p_leave: leave })

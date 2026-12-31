@@ -32,6 +32,8 @@ export const CLOSING_KIND: FundingKind = {
   pra8Notice: CLOSING_PRA8_NOTICE,
   substituteNotice: CLOSING_SUBSTITUTE_NOTICE,
   issueLead: (where) => `Closing for ${where} is approaching.`,
+  // The bank check at the notice, against the amount this account still owes. It holds nothing up: the buyer is told privately.
+  afterNotice: async (db, o) => void (await (await import("@/lib/bank-check.server")).closingBankCheck(db, o)),
   // The wire instructions and the funding confirmation are locked until every member and the Resident Agent have acknowledged every Required document.
   wireGate: async (db, propertyId, buyerAccountId) => (await import("@/lib/ack-gate.server")).gateForWire(db, propertyId, buyerAccountId),
 };
@@ -45,8 +47,11 @@ export const markClosingFunded = (
   params: { obligationId: string; reference?: string | null },
 ) => markFunded(db, CLOSING_KIND, actorId, params);
 
-export const runClosingFundsSweep = (db: Db, actorId: string | null = null, limit = 100) =>
-  runSweep(db, CLOSING_KIND, actorId, limit);
+export async function runClosingFundsSweep(db: Db, actorId: string | null = null, limit = 100) {
+  const { retryClosingBankChecks } = await import("@/lib/bank-check.server");
+  await retryClosingBankChecks(db).catch(() => console.error("closing bank checks: not retried"));
+  return runSweep(db, CLOSING_KIND, actorId, limit);
+}
 
 export const createClosingSubstituteObligation = (
   db: Db,

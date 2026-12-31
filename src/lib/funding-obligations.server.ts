@@ -50,6 +50,8 @@ export interface FundingKind {
    * NOT where to wire, and the funding can't be confirmed. The message says what is missing.
    */
   wireGate?: (db: Db, propertyId: string, buyerAccountId: string) => Promise<{ clear: boolean; message: string }>;
+  /** Runs after a notice went out, for the amount that account still owes. */
+  afterNotice?: (db: Db, o: { obligationId: string; accountId: string; propertyId: string; owed: number }) => Promise<void>;
 }
 
 const DEFAULT_GRACE_HOURS = 24;
@@ -319,6 +321,8 @@ export async function issueObligations(
           },
         );
     }
+
+    if (obligationId) await kind.afterNotice?.(db, { obligationId, accountId: part.buyerAccountId, propertyId: input.propertyId, owed: amount });
 
     await audit(db, kind, {
       actorId,
@@ -678,6 +682,7 @@ export async function createSubstituteObligation(
       .maybeSingle();
     obligationId = (inserted as { id: string } | null)?.id ?? null;
   }
+  if (obligationId) await kind.afterNotice?.(db, { obligationId, accountId: params.buyerAccountId, propertyId: params.propertyId, owed: amount });
 
   const property = await propertyFor(db, params.propertyId);
   const buyer = await buyerRecipient(db, params.buyerAccountId, params.propertyId);

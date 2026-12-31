@@ -49,6 +49,14 @@ export const recordFailedLinkFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => (await status()).recordFailedLink(await adminDb(), { userId: context.userId }));
 
+export const getMyBankCheck = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => (await status()).myBankCheck(await adminDb(), { userId: context.userId }));
+
+export const retryBankCheckFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => (await status()).retryBankCheck(await adminDb(), { userId: context.userId }));
+
 export const submitLiquidityDocumentsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { documents: Array<{ path: string; name: string }> }) => ({ documents: documentsOf(input?.documents) }))

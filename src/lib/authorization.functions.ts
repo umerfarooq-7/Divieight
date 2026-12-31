@@ -305,6 +305,11 @@ export const createAuthorizationRequest = createServerFn({ method: "POST" })
       },
     );
 
+    // Every offer needs a new bank check, made now. The buyer alone hears when it needs attention: the agent and the group are told nothing.
+    const { OFFER_ACTIONS, backgroundBankCheck } = await import("@/lib/bank-check.server");
+    if (OFFER_ACTIONS.includes(data.actionType))
+      await backgroundBankCheck(db, { accountId: data.buyerAccountId, propertyId: data.propertyId, subjectId: created.id, reason: "authorization", what: "You were asked to authorize an offer." });
+
     // Parallel notice to the tethered Resident Agent so a recommendation can be attached.
     if (buyer.tethered_resident_agent_id) {
       const { data: agent } = await db
@@ -600,6 +605,7 @@ export const respondToAuthorization = createServerFn({ method: "POST" })
     if (data.onBehalfOfMemberId) {
       use = await authority.resolveAuthority(db as never, { accountId: buyer.id, actingMemberId: data.accountMemberId, onBehalfOfMemberId: data.onBehalfOfMemberId, scope: "authorizations" });
     }
+    if (data.decision === "confirmed") await (await import("@/lib/bank-check.server")).assertOfferBankCheck(db, row);
     const req = await requestContext();
     const { sha256 } = await import("@/lib/entity-genesis-stage2.server");
     const documentHash = sha256(JSON.stringify({ id: row.id, action: row.action_type, property: row.property_id, terms: row.terms ?? null }));

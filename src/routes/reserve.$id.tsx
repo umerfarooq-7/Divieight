@@ -148,6 +148,14 @@ function ReservePage() {
       toast.error("Choose a different agent", { description: result.message ?? undefined });
       return;
     }
+    if (!result.ok && result.reason === "bank_check") {
+      toast.error(RESERVATION_BLOCK_COPY.bank_check.title, {
+        description: result.message ?? undefined,
+        duration: 15_000,
+        action: { label: "Open bank check", onClick: () => void navigate({ to: "/buyer/onboarding/liquidity" }) },
+      });
+      return;
+    }
     if (!result.ok) {
       const copy = RESERVATION_BLOCK_COPY[result.reason as keyof typeof RESERVATION_BLOCK_COPY];
       toast.error(result.message ?? copy?.title ?? "Reservation failed", { description: copy?.body });

@@ -133,16 +133,35 @@ export async function recordFailedLink(db: Db, params: { userId: string }) {
   return { liquidityStatus: "link_failed" };
 }
 
+/** For the buyer's own bank page and dashboard. */
+export async function myBankCheck(db: Db, params: { userId: string }) {
+  const { account } = await bankAccount(db, params.userId);
+  const { bankCheckState } = await import("@/lib/bank-check.server");
+  return bankCheckState(db as never, account);
+}
+
+/** "Try again" on the bank page: the existing connection is asked once more. */
+export async function retryBankCheck(db: Db, params: { userId: string }) {
+  const { account } = await bankAccount(db, params.userId);
+  if (!account.golden_ticket_issued) throw new Error("Finish your vetting first.");
+  const { bankCheckState, runBankCheck } = await import("@/lib/bank-check.server");
+  if (!(await bankCheckState(db as never, account)).needed) return { outcome: "yes" as const };
+  return { outcome: await runBankCheck(db as never, { accountId: account.id, reason: "retry" }) };
+}
+
 /** Proof-of-funds documents, for divieight to review. */
 export async function submitLiquidityDocuments(db: Db, params: { userId: string; documents: Array<{ path: string; name: string }> }) {
   const { account, feeNeeded } = await bankAccount(db, params.userId);
   if (feeNeeded && !account.enrollment_paid_at) throw new Error("Pay the enrollment fee first.");
-  if (bankCheckComplete(account)) throw new Error("Your liquidity is already verified.");
+  // A finished check that is no longer current, or that didn't pass, can be renewed with documents.
+  const renewing = bankCheckComplete(account);
+  const { bankCheckState } = await import("@/lib/bank-check.server");
+  if (renewing && !(await bankCheckState(db as never, account)).needed) throw new Error("Your liquidity is already verified.");
   const documents = addDocuments(account.liquidity_documents, params.documents, params.userId);
   await change(db, account.id, {
     liquidity_documents: documents,
     liquidity_status: "manual_review_pending",
-    ...(["golden_ticket_pending", "hold_harmless_pending"].includes(account.onboarding_status) ? { onboarding_status: "liquidity_pending" } : {}),
+    ...(!renewing && ["golden_ticket_pending", "hold_harmless_pending"].includes(account.onboarding_status) ? { onboarding_status: "liquidity_pending" } : {}),
   });
   return { documents };
 }

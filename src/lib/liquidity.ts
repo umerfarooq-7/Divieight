@@ -14,6 +14,11 @@ export const bankCheckComplete = (a: { liquidity_verified?: boolean | null; liqu
   Boolean(a.golden_ticket_issued || a.liquidity_verified || a.liquidity_status === "manually_approved");
 export const BANK_CHECK_FIRST_MESSAGE = "The Hold Harmless opens once your account's bank check is complete.";
 
+/** The account's combined available assets across every linked account, whoever linked it. Only a bank check provider calls it: the figure never leaves there. */
+export function combinedAvailable(links: Array<{ balances: PlaidAccountBalance[] }>): number {
+  return links.reduce((sum, l) => sum + totalAvailableBalance(l.balances), 0);
+}
+
 export const PLAID_SANDBOX = {
   username: "user_good",
   password: "pass_good",
